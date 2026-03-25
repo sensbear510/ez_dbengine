@@ -1,0 +1,17 @@
+{
+    "terminal.integrated.env.windows": {
+        "LC_ALL": "zh_TW.UTF-8",
+        "LANG": "zh_TW.UTF-8"
+    },
+    
+    "terminal.integrated.profiles.windows": {
+        "PowerShell": {
+            "args": ["-NoExit", "-Command", "chcp 65001"]
+        }
+    },
+    
+    "terminal.integrated.detectLocale": "on",
+    "terminal.integrated.setLocaleVariables": true,
+    "cmake.buildLogEncoding": "utf8"
+
+}
