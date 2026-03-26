@@ -17,13 +17,7 @@
 	"dependencies" : 
 	[
 		{
-			"id" : "test_ez_core::@6890427a1f51a3e7e1df"
-		},
-		{
 			"id" : "ez_engine_core::@6890427a1f51a3e7e1df"
-		},
-		{
-			"id" : "test_io::@6890427a1f51a3e7e1df"
 		},
 		{
 			"id" : "ZERO_CHECK::@6890427a1f51a3e7e1df"

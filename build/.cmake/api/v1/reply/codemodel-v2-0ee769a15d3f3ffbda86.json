@@ -17,9 +17,7 @@
 					[
 						0,
 						1,
-						2,
-						3,
-						4
+						2
 					]
 				}
 			],
@@ -36,9 +34,7 @@
 					[
 						0,
 						1,
-						2,
-						3,
-						4
+						2
 					]
 				}
 			],
@@ -47,7 +43,7 @@
 				{
 					"directoryIndex" : 0,
 					"id" : "ALL_BUILD::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-ALL_BUILD-Debug-8e2932bfa05e3204f245.json",
+					"jsonFile" : "target-ALL_BUILD-Debug-d993d82440b46f91e384.json",
 					"name" : "ALL_BUILD",
 					"projectIndex" : 0
 				},
@@ -63,20 +59,6 @@
 					"id" : "ez_engine_core::@6890427a1f51a3e7e1df",
 					"jsonFile" : "target-ez_engine_core-Debug-096b034348c9dd9e0cac.json",
 					"name" : "ez_engine_core",
-					"projectIndex" : 0
-				},
-				{
-					"directoryIndex" : 0,
-					"id" : "test_ez_core::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-test_ez_core-Debug-47ea577720c2ad34df1c.json",
-					"name" : "test_ez_core",
-					"projectIndex" : 0
-				},
-				{
-					"directoryIndex" : 0,
-					"id" : "test_io::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-test_io-Debug-e91a674ec9dd8061233c.json",
-					"name" : "test_io",
 					"projectIndex" : 0
 				}
 			]
@@ -97,9 +79,7 @@
 					[
 						0,
 						1,
-						2,
-						3,
-						4
+						2
 					]
 				}
 			],
@@ -116,9 +96,7 @@
 					[
 						0,
 						1,
-						2,
-						3,
-						4
+						2
 					]
 				}
 			],
@@ -127,7 +105,7 @@
 				{
 					"directoryIndex" : 0,
 					"id" : "ALL_BUILD::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-ALL_BUILD-Release-8e2932bfa05e3204f245.json",
+					"jsonFile" : "target-ALL_BUILD-Release-d993d82440b46f91e384.json",
 					"name" : "ALL_BUILD",
 					"projectIndex" : 0
 				},
@@ -143,20 +121,6 @@
 					"id" : "ez_engine_core::@6890427a1f51a3e7e1df",
 					"jsonFile" : "target-ez_engine_core-Release-b560c4fa123681ff082f.json",
 					"name" : "ez_engine_core",
-					"projectIndex" : 0
-				},
-				{
-					"directoryIndex" : 0,
-					"id" : "test_ez_core::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-test_ez_core-Release-e0a0210e857dd51d1449.json",
-					"name" : "test_ez_core",
-					"projectIndex" : 0
-				},
-				{
-					"directoryIndex" : 0,
-					"id" : "test_io::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-test_io-Release-c1dba39499332d060798.json",
-					"name" : "test_io",
 					"projectIndex" : 0
 				}
 			]
@@ -177,9 +141,7 @@
 					[
 						0,
 						1,
-						2,
-						3,
-						4
+						2
 					]
 				}
 			],
@@ -196,9 +158,7 @@
 					[
 						0,
 						1,
-						2,
-						3,
-						4
+						2
 					]
 				}
 			],
@@ -207,7 +167,7 @@
 				{
 					"directoryIndex" : 0,
 					"id" : "ALL_BUILD::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-ALL_BUILD-MinSizeRel-8e2932bfa05e3204f245.json",
+					"jsonFile" : "target-ALL_BUILD-MinSizeRel-d993d82440b46f91e384.json",
 					"name" : "ALL_BUILD",
 					"projectIndex" : 0
 				},
@@ -223,20 +183,6 @@
 					"id" : "ez_engine_core::@6890427a1f51a3e7e1df",
 					"jsonFile" : "target-ez_engine_core-MinSizeRel-2a88b56bcad249e0bc43.json",
 					"name" : "ez_engine_core",
-					"projectIndex" : 0
-				},
-				{
-					"directoryIndex" : 0,
-					"id" : "test_ez_core::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-test_ez_core-MinSizeRel-069b59ff728d355bdc86.json",
-					"name" : "test_ez_core",
-					"projectIndex" : 0
-				},
-				{
-					"directoryIndex" : 0,
-					"id" : "test_io::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-test_io-MinSizeRel-83fd6eed4407935999ff.json",
-					"name" : "test_io",
 					"projectIndex" : 0
 				}
 			]
@@ -257,9 +203,7 @@
 					[
 						0,
 						1,
-						2,
-						3,
-						4
+						2
 					]
 				}
 			],
@@ -276,9 +220,7 @@
 					[
 						0,
 						1,
-						2,
-						3,
-						4
+						2
 					]
 				}
 			],
@@ -287,7 +229,7 @@
 				{
 					"directoryIndex" : 0,
 					"id" : "ALL_BUILD::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-ALL_BUILD-RelWithDebInfo-8e2932bfa05e3204f245.json",
+					"jsonFile" : "target-ALL_BUILD-RelWithDebInfo-d993d82440b46f91e384.json",
 					"name" : "ALL_BUILD",
 					"projectIndex" : 0
 				},
@@ -303,20 +245,6 @@
 					"id" : "ez_engine_core::@6890427a1f51a3e7e1df",
 					"jsonFile" : "target-ez_engine_core-RelWithDebInfo-e787f4e2c00f6c56c3e0.json",
 					"name" : "ez_engine_core",
-					"projectIndex" : 0
-				},
-				{
-					"directoryIndex" : 0,
-					"id" : "test_ez_core::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-test_ez_core-RelWithDebInfo-887141cb3a5ceb0de73e.json",
-					"name" : "test_ez_core",
-					"projectIndex" : 0
-				},
-				{
-					"directoryIndex" : 0,
-					"id" : "test_io::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-test_io-RelWithDebInfo-8a8c068ee28aa0519f8a.json",
-					"name" : "test_io",
 					"projectIndex" : 0
 				}
 			]

@@ -1,5 +1,4 @@
-#ifndef EZ_DEF_H
-#define EZ_DEF_H
+#pragma once
 
 #include <stdint.h>
 #include <stdbool.h>
@@ -9,11 +8,21 @@
 #if defined(_WIN32)
     #define WIN32_LEAN_AND_MEAN
     #include <windows.h>
+    #define __sync_fetch_and_add(ptr, val) InterlockedExchangeAdd((long volatile*)(ptr), (long)(val))
+    #define EZ_ATOMIC_ADD(ptr, val)  InterlockedExchangeAdd((long volatile*)(ptr), (long)(val))
+    #define EZ_ATOMIC_SUB(ptr, val)  InterlockedExchangeAdd((long volatile*)(ptr), -(long)(val))
+    #define EZ_ATOMIC_GET(ptr)       InterlockedCompareExchange((long volatile*)(ptr), 0, 0)
+    #define EZ_ATOMIC_SET(ptr, val)  InterlockedExchange((long volatile*)(ptr), (long)(val))
 #else
     #include <pthread.h>
     #include <fcntl.h>
     #include <sys/stat.h>
     #include <unistd.h>
+    /* Linux / Android / GCC 映射 [cite: 5, 2026-03-20] */
+    #define EZ_ATOMIC_ADD(ptr, val)  __sync_fetch_and_add(ptr, val)
+    #define EZ_ATOMIC_SUB(ptr, val)  __sync_fetch_and_sub(ptr, val)
+    #define EZ_ATOMIC_GET(ptr)       __sync_val_compare_and_swap(ptr, 0, 0)
+    #define EZ_ATOMIC_SET(ptr, val)  __sync_lock_test_and_set(ptr, val)
 #endif
 
 typedef uint8_t   u8;    typedef int8_t    s8;
@@ -63,6 +72,8 @@ typedef u8* ez_pstr;
     #define EZ_PACKED_END   __attribute__((packed))
 #endif
 
+
+
 #pragma pack(push, 1)
 
 /* --- [3] 索引標籤資訊 (64B) --- */
@@ -89,13 +100,7 @@ struct ez_header {
 };
 
 /* --- [5] EBF 2.0 數據紀錄 (128B 物理鎖定) [cite: 5, 2026-03-25] --- */
-typedef struct {
-    u64 _hash_key;         // Byte 0-7 [cite: 5, 2026-03-24]
-    u64 _row_id;           // Byte 8-15 [cite: 5, 2026-03-25]
-    ez_char data[112];     // Byte 16-127 [cite: 5, 2026-03-25]
-} ez_record_128;
 
-#pragma pack(pop)
 
 /* --- [6] 數據脫鉤提貨單 (對齊 64-bit 物理邊界) --- */
 typedef struct {
@@ -223,15 +228,6 @@ typedef struct {
 
 // 預設的空數據指紋 (當 112B 全為 0 時的預算值，可用於快速校驗)
 #define EZ_EMPTY_HASH       0xcbf29ce484222325ULL
-
-
-typedef struct {
-    u64 _hash_key;         // 8B: 物理指紋 [cite: 5, 2026-03-24]
-    u64 _row_id;           // 8B: 邏輯 ID [cite: 5, 2026-03-25]
-    u64 _link;             // 8B: 鏈結指標 (下一個 RecNo) [cite: 5, 2026-03-25]
-    ez_char data[104];     // 104B: 純數據區 (128 - 24) [cite: 5, 2026-03-25]
-} ez_record_128;
-
 /* --- [8] EBF 2.0 物理規格定義 [cite: 5, 2026-03-25] --- */
 #define EZ_RECORD_SIZE      128     // 物理紀錄總長 (128 Bytes) [cite: 5, 2026-03-25]
 #define EZ_META_SIZE        24      // 隱藏頭長度 (Hash 8B + RowID 8B) 結構體內有 3 個 u64  (8+8+8=24)。請修改為 24 [cite: 5, 2026-03-25]。
@@ -263,5 +259,3 @@ ez_static_assert(sizeof(ez_record_128) == EZ_RECORD_SIZE, "PHYSICAL_RECORD_SIZE_
 
 // 物理保險：確保 64 位元環境
 ez_static_assert(sizeof(ez_pvoid) == 8, "EZ_ENGINE_REQUIRES_64BIT_ENVIRONMENT");
-
-#endif

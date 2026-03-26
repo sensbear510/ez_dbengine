@@ -36,7 +36,8 @@ typedef struct {
 // 【原子化創世】：同步建立 EBF(4K Header) 與預設 EDX(row_id) [cite: 5, 2026-03-25]
 EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_MAP* map);
 // 【Catch 機制】：開啟檔案並將 FDT 載入 WorkArea 實現型態自我描述 [cite: 5, 2026-03-25]
-EZ_API EZ_STATUS ez_dbuse(ez_pcstr path);
+EZ_API s32 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report);
+//EZ_API EZ_STATUS ez_dbuse(ez_pcstr path);
 EZ_API ez_void   ez_dbclose_all(ez_void);
 EZ_API EZ_STATUS ez_dbselect(u32 area);     
 EZ_API EZ_STATUS ez_dbsetorder(u32 order);
@@ -76,8 +77,10 @@ EZ_API f64       ez_core_get_progress(ez_void);
 EZ_API EZ_STATUS ez_db_verify_schema(EZ_WORKAREA* wa, u32 expected_hash);
 
 // F. 跨平台 I/O 與工具
+/* 物理統一：阻塞式安全讀取 [cite: 5, 2026-03-25] */
 EZ_API EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
 EZ_API u64       ez_util_compute_hash(ez_pcvoid data, u32 len);
 
 EZ_API EZ_STATUS ez_util_map_fields(EZ_FIELD_MAP* map);
 EZ_API ez_void ez_util_pad_blank(char* str, u32 len);
+EZ_API s32 ez_util_file_replace(ez_pcstr path, ez_pcstr tmp_path);

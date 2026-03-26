@@ -1,5 +1,3 @@
 C:/Users/user/work/ezdbcore/build/CMakeFiles/ez_engine_core.dir
-C:/Users/user/work/ezdbcore/build/CMakeFiles/test_ez_core.dir
-C:/Users/user/work/ezdbcore/build/CMakeFiles/test_io.dir
 C:/Users/user/work/ezdbcore/build/CMakeFiles/ALL_BUILD.dir
 C:/Users/user/work/ezdbcore/build/CMakeFiles/ZERO_CHECK.dir

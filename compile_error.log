@@ -1,0 +1,16 @@
+.NET Framework 的 MSBuild 版本 17.12.12+1cce77968
+
+  ez_engine_core.c
+C:\Users\user\work\ezdbcore\ez_engine_core.c(134,9): warning C4996: 'strncpy': This function or variable may be unsafe. Consider using strncpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details. [C:\Users\user\work\ezdbcore\build\ez_engine_core.vcxproj]
+C:\Users\user\work\ezdbcore\ez_engine_core.c(156,12): warning C4029: 在函式宣告和函式定義中的型式參數清單不同 [C:\Users\user\work\ezdbcore\build\ez_engine_core.vcxproj]
+     正在建立程式庫 C:/Users/user/work/ezdbcore/Debug/ez_engine_core.lib 和物件 C:/Users/user/work/ezdbcore/Debug/ez_engine_core.exp
+  ez_engine_core.vcxproj -> C:\Users\user\work\ezdbcore\Debug\ez_engine_core.dll
+  test_ez_core.c
+C:\Users\user\work\ezdbcore\test_ez_core.c(19,36): error C2197: 'EZ_STATUS ez_dbuse(ez_pcstr)': 呼叫的引數太多 [C:\Users\user\work\ezdbcore\build\test_ez_core.vcxproj]
+C:\Users\user\work\ezdbcore\test_ez_core.c(37,36): error C2197: 'EZ_STATUS ez_dbuse(ez_pcstr)': 呼叫的引數太多 [C:\Users\user\work\ezdbcore\build\test_ez_core.vcxproj]
+C:\Users\user\work\ezdbcore\test_ez_core.c(26,10): warning C4996: 'fopen': This function or variable may be unsafe. Consider using fopen_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help for details. [C:\Users\user\work\ezdbcore\build\test_ez_core.vcxproj]
+  test_io.c
+C:\Users\user\work\ezdbcore\test_io.c(31,27): warning C4244: '=': 將 'u64' 轉換為 'u32'，由於類型不同，可能導致資料遺失 [C:\Users\user\work\ezdbcore\build\test_io.vcxproj]
+C:\Users\user\work\ezdbcore\test_io.c(49,21): warning C4244: '正在初始化': 將 'u64' 轉換為 'u32'，由於類型不同，可能導致資料遺失 [C:\Users\user\work\ezdbcore\build\test_io.vcxproj]
+  LINK : 最後的累加連結找不到或未建置 C:\Users\user\work\ezdbcore\Debug\test_io.exe，正在執行完整連結
+  test_io.vcxproj -> C:\Users\user\work\ezdbcore\Debug\test_io.exe

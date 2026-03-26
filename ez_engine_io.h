@@ -4,13 +4,9 @@
     // MSVC 即使開啟 C11，有時仍不喜歡 stdatomic.h
     // 我們改用更穩定的內建原子型別或直接定義
     #include <windows.h>    
-    #define EZ_ATOMIC_SET(ptr, val) InterlockedExchange((pvu32)(ptr), (long)(val))
-    #define EZ_ATOMIC_GET(ptr)      InterlockedExchangeAdd((pvu32)(ptr), 0)
 #else
     // Linux / Android / iOS (GCC & Clang)
     #include <stdatomic.h>    
-    #define EZ_ATOMIC_SET(ptr, val) atomic_store(ptr, val)
-    #define EZ_ATOMIC_GET(ptr)      atomic_load(ptr)
 #endif
 
 typedef enum {

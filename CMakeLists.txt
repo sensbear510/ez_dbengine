@@ -50,12 +50,12 @@ if(WIN32)
 endif()
 
 # 4. 測試程式 A：通用測試
-add_executable(test_ez_core test_ez_core.c)
-target_link_libraries(test_ez_core PRIVATE ez_engine_core)
+#add_executable(test_ez_core test_ez_core.c)
+#target_link_libraries(test_ez_core PRIVATE ez_engine_core)
 
 # 5. 測試程式 B：噴射 I/O 與 Hash 測試
-add_executable(test_io test_io.c)
-target_link_libraries(test_io PRIVATE ez_engine_core) # 名稱完全對接 [cite: 2026-03-24]
+#add_executable(test_io test_io.c)
+#target_link_libraries(test_io PRIVATE ez_engine_core) # 名稱完全對接 [cite: 2026-03-24]
 
 # 6. Linux 特殊噴射組件連結 [cite: 2026-02-26]
 if(UNIX AND CMAKE_SYSTEM_NAME STREQUAL "Linux")

@@ -1,11 +1,12 @@
 /* --- [0. 編譯與導出控制] --- */
+#define _CRT_SECURE_NO_WARNINGS
 #define EZ_ENGINE_EXPORTS   
 #define EZ_ENGINE_CORE_C    
-
-#include "ez_engine.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ez_engine.h"
+#include "ez_debug.h"
 
 /* --- [1. 外部模組交互作用] --- */
 extern s32 _ez_ioring_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len);
@@ -19,12 +20,18 @@ static u64  _platform_get_fsize(EZ_WORKAREA* wa);
 static s32  _platform_read_sync(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len);
 static s32  _platform_write_sync(EZ_WORKAREA* wa, u64 offset, ez_pcvoid buf, u32 len);
 static s32  _platform_open(EZ_WORKAREA* wa, ez_pcstr path);  // 確保這裡與第 185 行完全一致
+static ez_void _platform_file_delete(ez_pcstr path);
 static ez_void _platform_close(EZ_WORKAREA* wa);
-
+EZ_API s32 ez_util_file_replace(ez_pcstr path, ez_pcstr tmp_path);
+static ez_bool _platform_file_exists(ez_pcstr path);
+static ez_void _platform_file_delete(ez_pcstr path);
+static s32 _platform_file_rename(ez_pcstr old_p, ez_pcstr new_p);
+static s32 _platform_write_sync_tmp(ez_pcstr path, ez_pcvoid buf, u32 len);
 
 /* --- [3. 全域數據] --- */
 EZ_WORKAREA g_workareas[16]; 
 u32 g_current_area = 0;
+FILE* g_debug_log_out = NULL;
 
 /* --- [A] 物理轉值矩陣 (Casting Matrix) --- */
 typedef ez_void (*EZ_CAST_FUNC)(ez_pchar dest, ez_pcvoid val, u32 len, u32 dec);
@@ -542,11 +549,6 @@ static s32 _platform_write_sync(EZ_WORKAREA* wa, u64 offset, ez_pcvoid buf, u32 
     if (pwrite((s32)(intptr_t)wa->io.hFile, buf, len, (off_t)offset) == (ssize_t)len) return EZ_SUCCESS;
 #endif
     return EZ_ERR_IO_ERROR;
-}
-
-s32 io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size) {
-    EZ_WORKAREA tmp; tmp.io.hFile = hFile;
-    return _platform_read_sync(&tmp, offset, buffer, size);
 }
 
 /* --- [7.1 影子檔案寫入：專供 reconstruct 使用] --- */

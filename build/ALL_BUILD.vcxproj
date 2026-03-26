@@ -177,14 +177,6 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
       <Project>{DDAAA83B-7315-3EA2-8D5C-A62CFA90FC61}</Project>
       <Name>ez_engine_core</Name>
     </ProjectReference>
-    <ProjectReference Include="C:\Users\user\work\ezdbcore\build\test_ez_core.vcxproj">
-      <Project>{ECB93E0B-60E3-314C-9D47-260BBB990931}</Project>
-      <Name>test_ez_core</Name>
-    </ProjectReference>
-    <ProjectReference Include="C:\Users\user\work\ezdbcore\build\test_io.vcxproj">
-      <Project>{91A485D0-99FB-3554-864D-3D8129B35E6C}</Project>
-      <Name>test_io</Name>
-    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

@@ -47,3 +47,6 @@ extern FILE* g_debug_log_out;
     #define err_log(fmt, ...)   ((void)0)
     #define dbg_assert(cond)    ((void)0)
 #endif
+
+typedef void (*EZ_LOG_CALLBACK)(const char* msg);
+extern EZ_LOG_CALLBACK g_flutter_log_cb; // 這是給 Flutter 用的專線

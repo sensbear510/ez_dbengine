@@ -208,33 +208,35 @@ static s32 _core_bridge(EZ_WORKAREA* wa, u64 off, ez_pvoid buf, u32 len) {
 
 /* 在 ez_engine_io.c 中補上 [cite: 5, 2026-03-25] */
 /* [1] 阻塞式安全讀取：解決 dba.c 等同步 API 的提貨需求 [cite: 5, 2026-03-25] */
+/* 修正後的 ez_engine_io.c 實作 [cite: 5, 2026-03-25] */
 EZ_API EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size) {
-    if (!g_io_ring) return EZ_ERR_IO_INIT; [cite: 5, 2026-03-25]
+    u32 idx; // 提前宣告，解決 C2065
+    EZ_IO_SLOT* s;
+    EZ_STATUS status;
 
-    // 1. 自動叫號 (0~63 循環)，利用原子加法防止多線程碰撞 [cite: 5, 2026-03-25]
-    u32 idx = __sync_fetch_and_add(&g_next_slot, 1) % 64; 
+    if (!g_io_ring) return EZ_ERR_IO_INIT;
 
-    // 2. 物理碰撞等待：若該 Slot 正在忙碌（PENDING），收割直到空出 [cite: 5, 2026-03-25]
+    // 使用跨平台宏替代直接調用 __sync
+    idx = EZ_ATOMIC_ADD(&g_next_slot, 1) % 64; 
+
     while (EZ_ATOMIC_GET(&g_io_ring[idx].m_vu32_status) == EZ_IO_PENDING) {
         ez_io_poll(); 
     }
 
-    // 3. 裝載物理參數至 64-byte 對齊的 Slot [cite: 5, 2026-03-25]
-    EZ_IO_SLOT* s = &g_io_ring[idx];
+    s = &g_io_ring[idx];
     s->m_pfd_h = hFile; 
     s->m_u64_offset = offset; 
     s->m_pbuffer = buffer; 
     s->m_u32_length = size;
 
-    // 4. 提交噴射並「阻塞式收割」結果 (實現同步語義) [cite: 5, 2026-03-25]
-    EZ_STATUS status = ez_io_submit_read(idx);
+    status = ez_io_submit_read(idx);
     if (status != EZ_SUCCESS) return status;
 
+    // 阻塞式收割，確保函數返回時數據已就緒
     while (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_PENDING) {
         ez_io_poll(); 
     }
 
-    // 傳回最終物理狀態 (EZ_SUCCESS 或 EZ_ERR_IO_ERROR) [cite: 5, 2026-03-25]
     return (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_SUCCESS) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
 }
 
