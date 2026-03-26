@@ -56,3 +56,4 @@ EZ_API s32 ez_io_init();
 EZ_API s32 ez_io_submit_write(u32 slot_idx);
 EZ_API s32 ez_io_shutdown();
 EZ_API ez_void ez_io_poll();
+EZ_API EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);

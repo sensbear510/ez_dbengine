@@ -2,10 +2,10 @@
 	"artifacts" : 
 	[
 		{
-			"path" : "C:/Users/user/work/ezdbcore/Debug/test_io.exe"
+			"path" : "C:/Users/user/work/ezdbcore/Release/test_io.exe"
 		},
 		{
-			"path" : "C:/Users/user/work/ezdbcore/Debug/test_io.pdb"
+			"path" : "C:/Users/user/work/ezdbcore/Release/test_io.pdb"
 		}
 	],
 	"backtrace" : 1,
@@ -52,7 +52,7 @@
 			"compileCommandFragments" : 
 			[
 				{
-					"fragment" : "/DWIN32 /D_WINDOWS /W3 /utf-8 /MDd /Zi /Ob0 /Od /RTC1 -std:c11"
+					"fragment" : "/DWIN32 /D_WINDOWS /W3 /utf-8 /MD /O2 /Ob2 /DNDEBUG -std:c11"
 				},
 				{
 					"backtrace" : 3,
@@ -84,11 +84,11 @@
 	"dependencies" : 
 	[
 		{
-			"id" : "ZERO_CHECK::@6890427a1f51a3e7e1df"
-		},
-		{
 			"backtrace" : 2,
 			"id" : "ez_engine_core::@6890427a1f51a3e7e1df"
+		},
+		{
+			"id" : "ZERO_CHECK::@6890427a1f51a3e7e1df"
 		}
 	],
 	"id" : "test_io::@6890427a1f51a3e7e1df",
@@ -97,16 +97,16 @@
 		"commandFragments" : 
 		[
 			{
-				"fragment" : "/DWIN32 /D_WINDOWS /W3 /utf-8 /MDd /Zi /Ob0 /Od /RTC1",
+				"fragment" : "/DWIN32 /D_WINDOWS /W3 /utf-8 /MD /O2 /Ob2 /DNDEBUG",
 				"role" : "flags"
 			},
 			{
-				"fragment" : "/machine:x64 /nologo /debug /INCREMENTAL /subsystem:console",
+				"fragment" : "/machine:x64 /nologo /INCREMENTAL:NO /subsystem:console",
 				"role" : "flags"
 			},
 			{
 				"backtrace" : 2,
-				"fragment" : "C:\\Users\\user\\work\\ezdbcore\\Debug\\ez_engine_core.lib",
+				"fragment" : "C:\\Users\\user\\work\\ezdbcore\\Release\\ez_engine_core.lib",
 				"role" : "libraries"
 			},
 			{

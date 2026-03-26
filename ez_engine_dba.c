@@ -3,124 +3,156 @@
 #include <stdlib.h>
 #include <string.h>
 
-// [1] 外部 I/O 宣告
+/* [1] 外部 I/O 與工具宣告 */
 extern s32 io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
 
-// [2] 核心搜尋：在 B-Tree 節點中尋找第一個匹配的索引 (內部函數)
-// 放置於此，確保 ez_dbget_batch_alloc 呼叫時已完成定義
+/* [2] 內部搜尋：在索引檔 (.edx) 中定位第一個匹配項 [cite: 5, 2026-03-25] */
 static s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key, ez_pchar cmp_buf) {
-    u32 node_size = tag->key_len + 8; // Key + 8-byte RecNo
-    s64 low = 0;
-    s64 high = (s64)tag->node_count - 1;
-    s64 res_idx = -1;
-
-    if (tag->node_count == 0) return -1; // 物理邊界檢查
+    if (!wa || !tag || wa->io.hIndex == (ez_pvoid)INVALID_HANDLE_VALUE) return -1;
+    
+    u32 node_size = tag->key_len + 8; // Key + 8B RecNo
+    s64 low = 0, high = (s64)tag->node_count - 1, res_idx = -1;    
+    if (tag->node_count == 0) return -1; 
 
     while (low <= high) {
         s64 mid = low + (high - low) / 2;
         u64 offset = tag->root_ptr + (mid * node_size);
-
-        // 僅讀取 Key 長度進行比對，最大化 I/O 效率 [cite: 2026-03-20]
-        if (io_safe_read(wa->io.hIndex, offset, cmp_buf, tag->key_len) != EZ_SUCCESS) {
-            return -1;
-        }
-
+        
+        // 索引檔直接讀取 Key 進行比對
+        if (io_safe_read(wa->io.hIndex, offset, cmp_buf, tag->key_len) != EZ_SUCCESS) return -1;
+        
         int cmp = memcmp(key, cmp_buf, tag->key_len);
-        if (cmp == 0) {
-            res_idx = mid; // 記錄位置
-            high = mid - 1; // 物理鎖定：繼續往左找「第一個」匹配項 [cite: 2026-03-20]
-        } else if (cmp < 0) {
-            high = mid - 1;
-        } else {
-            low = mid + 1;
-        }
+        if (cmp == 0) { 
+            res_idx = mid; 
+            high = mid - 1; // 繼續往左找，確保是第一個匹配項 [cite: 5, 2026-03-25]
+        } 
+        else if (cmp < 0) high = mid - 1;
+        else low = mid + 1;
     }
     return res_idx;
 }
 
-EZ_API s32 ez_dbget_batch_alloc(EZ_RESULT_SET* out_set, ez_pcvoid key) {
+/* [3] 批量提貨 API：向量化交割純淨 112B 用戶數據 [cite: 5, 2026-03-25] */
+EZ_API EZ_STATUS ez_dbget_batch_alloc(EZ_RESULT_SET* out_set, ez_pcvoid key) {
     EZ_WORKAREA* wa = &g_workareas[g_current_area];
-    if (wa->io.hFile == NULL || wa->current_order == 0) return EZ_ERR_INVALID_WA;
-
-    EZ_TAG_INFO* tag = &wa->tags[wa->current_order - 1];
-    u32 node_size = tag->key_len + 8;
+    if (wa->io.hFile == NULL || wa->current_order == 0) return EZ_ERR_INVALID_WA;    
+    
+    // 從 8K WA 的 Header 抓取目前 Order 的索引標籤 [cite: 5, 2026-03-25]
+    EZ_TAG_INFO* tag = &wa->header.inline_tags[wa->current_order - 1];
+    u32 node_size = tag->key_len + 8;    
     ez_pchar cmp_buf = (ez_pchar)malloc(tag->key_len);
 
-    // [A] 二分搜尋定位
+    // 定位起點
     s64 first_idx = _internal_find_first(wa, tag, key, cmp_buf);
-    if (first_idx == -1) { free(cmp_buf); return EZ_ERR_NOT_FOUND; }
+    if (first_idx == -1) { 
+        free(cmp_buf); 
+        return EZ_ERR_NOT_FOUND; 
+    }
 
-    // [B] 向量化計數：分批計算匹配筆數 [cite: 2026-03-20]
-    u32 count = 0;
-    u32 batch_nodes = 128; // 減少磁碟敲門次數 [cite: 2026-03-20]
+    // 第一階段：計算匹配總筆數 (向量化掃描索引)
+    u32 count = 0; 
+    u32 batch_nodes = 128; // 索引掃描緩衝大小
     ez_pchar batch_idx_buf = (ez_pchar)malloc(node_size * batch_nodes);
-    
     bool stop_scan = false;
+
     for (u64 i = (u64)first_idx; i < tag->node_count; i += batch_nodes) {
         u32 nodes_to_read = (tag->node_count - i) > batch_nodes ? batch_nodes : (u32)(tag->node_count - i);
         if (io_safe_read(wa->io.hIndex, tag->root_ptr + (i * node_size), batch_idx_buf, node_size * nodes_to_read) != EZ_SUCCESS) {
-            stop_scan = true; break; // [防禦] I/O 錯誤即停 [cite: 2026-03-20]
+            stop_scan = true; break;
         }
         for (u32 k = 0; k < nodes_to_read; k++) {
-            if (memcmp(key, batch_idx_buf + (k * node_size), tag->key_len) != 0) {
-                stop_scan = true; break;
+            if (memcmp(key, batch_idx_buf + (k * node_size), tag->key_len) != 0) { 
+                stop_scan = true; break; 
             }
             count++;
         }
         if (stop_scan) break;
     }
 
-    // [C] 提貨單分配：僅在通過防禦後才分配記憶體
-    u32 total_bytes = count * wa->rec_size;
+    // 第二階段：分配交割緩衝區 (對齊 EZ_DATA_SIZE) [cite: 5, 2026-03-25]
+    u32 total_bytes = count * EZ_DATA_SIZE; 
     ez_pchar result_mem = (ez_pchar)malloc(total_bytes);
-    if (!result_mem) { free(cmp_buf); free(batch_idx_buf); return EZ_ERR_MALLOC; }
+    if (!result_mem) { 
+        free(cmp_buf); 
+        free(batch_idx_buf); 
+        return EZ_ERR_MALLOC; 
+    }
 
-    // [D] 穩定提貨：使用 64KB 大緩衝分批
-    u64 rec_cache[8192]; // 物理鎖定：8KB 緩衝區 (u64 * 8192)
+    // 第三階段：批量提貨與抽樣物理校驗
+    u64 rec_cache[EZ_BATCH_CACHE]; // 對齊 8192 [cite: 5, 2026-03-25]
     u32 processed = 0;
+
     while (processed < count) {
-        u32 current_batch = (count - processed) > 8192 ? 8192 : (count - processed);
+        u32 current_batch = (count - processed) > EZ_BATCH_CACHE ? EZ_BATCH_CACHE : (count - processed);
         
-        // 1. 批量抓取 RecNo [cite: 2026-03-20]
+        // 1. 批量抓取 RecNo (從索引檔提取)
         for (u32 m = 0; m < current_batch; m++) {
             u64 rec_pos = tag->root_ptr + ((u64)(first_idx + processed + m) * node_size) + tag->key_len;
             io_safe_read(wa->io.hIndex, rec_pos, &rec_cache[m], 8);
         }
 
-        // 2. 批量灌入資料 [cite: 2026-03-20]
+        // 2. 批量灌入資料：對齊 .ebf 物理位移與校驗 [cite: 5, 2026-03-24, 2026-03-25]
         for (u32 n = 0; n < current_batch; n++) {
-            if (rec_cache[n] == 0) continue; // [防禦] 略過無效 ID [cite: 2026-03-20]
-            u64 data_pos = 64 + ((rec_cache[n] - 1) * (u64)wa->rec_size);
-            io_safe_read(wa->io.hFile, data_pos, result_mem + ((processed + n) * wa->rec_size), wa->rec_size);
+            if (rec_cache[n] == 0) continue; 
+            
+            // 計算物理紀錄起點 (EZ_RECORD_SIZE = 128)
+            u64 data_pos = wa->data_start_ptr + ((rec_cache[n] - 1) * EZ_RECORD_SIZE);
+            // 計算結果緩衝區寫入點 (EZ_DATA_SIZE = 112)
+            ez_pchar target_ptr = result_mem + ((u64)(processed + n) * EZ_DATA_SIZE);
+
+            // [物理提貨]：跳過 EZ_META_SIZE (16B)，提取純淨數據 [cite: 5, 2026-03-25]
+            io_safe_read(wa->io.hFile, data_pos + EZ_META_SIZE, target_ptr, EZ_DATA_SIZE);
+
+            // [抽樣物理校驗] (每 100 筆抽查 1 筆) [cite: 5, 2026-03-25]
+            if ((processed + n) % 100 == 0) {
+                u64 disk_hash;
+                // 讀取該紀錄前 8B 的物理指紋 [cite: 5, 2026-03-24]
+                io_safe_read(wa->io.hFile, data_pos, &disk_hash, 8);
+                
+                u64 calc_hash = ez_util_compute_hash(target_ptr, EZ_DATA_SIZE);
+                if (calc_hash != disk_hash) {
+                    err_log("CRITICAL: Data Corruption at RecNo %llu (Hash Mismatch!)", rec_cache[n]);
+                    dbg_assert(calc_hash == disk_hash); 
+                    free(result_mem);
+                    free(cmp_buf); 
+                    free(batch_idx_buf);
+                    return EZ_ERR_VERIFY; // 回傳 -112
+                }
+            }
         }
         processed += current_batch;
     }
 
+    // 封裝提貨單
     out_set->data_ptr = result_mem;
     out_set->actual_count = count;
     out_set->total_bytes = total_bytes;
 
-    free(cmp_buf);
+    free(cmp_buf); 
     free(batch_idx_buf);
     return EZ_SUCCESS;
 }
 
-EZ_API s32 ez_db_verify_schema(EZ_WORKAREA* wa, u32 expected_hash) {
-    struct ez_header head;
+/* [4] 物理驗證：對齊 "EBF\0" 標記 [cite: 5, 2026-03-25] */
+EZ_API EZ_STATUS ez_db_verify_schema(EZ_WORKAREA* wa, u32 expected_hash) {
+    // 讀取 4K Header
+    if (io_safe_read(wa->io.hFile, 0, &wa->header, EZ_HEADER_SIZE) != EZ_SUCCESS) return EZ_ERR_IO_ERROR;
     
-    // [防禦 A]：物理讀取標頭，失敗即回傳 I/O 錯誤 [cite: 2026-03-20]
-    if (io_safe_read(wa->io.hFile, 0, &head, 64) != EZ_SUCCESS) {
-        return EZ_ERR_IO_ERROR;
-    }
-
-    // [防禦 B]：Magic Code 驗證 (0x455A5301)，確保檔案屬於 ezSteadyPoint 格式
-    if (head.magic != 0x455A5301) return EZ_ERR_MAGIC;
-
-    // [防禦 C]：Schema Hash 驗證，防止 Raw/Data/History 不同階段的資料混用 [cite: 2026-03-20]
-    if (head.schema_hash != expected_hash) return EZ_ERR_SCHEMA;
-
-    // [防禦 D]：一般化邊界檢查，確保單筆紀錄大小不超過 64KB 緩衝區上限 [cite: 2026-03-20]
-    if (head.rec_size > 65536 || head.rec_size == 0) return EZ_ERR_ALIGN;
-
+    // 魔術數字檢查 (0x00464245 = "EBF\0")
+    if (wa->header.magic != 0x00464245) return EZ_ERR_MAGIC;
+    // 結構校驗檢查
+    if (wa->header.schema_hash != expected_hash) return EZ_ERR_SCHEMA;
+    
     return EZ_SUCCESS;
+}
+
+/* [5] 提貨單銷毀：防止 Flutter 端記憶體洩漏 */
+EZ_API ez_void ez_free_result(EZ_RESULT_SET* set) {
+    if (set && set->data_ptr) {
+        dbg_print("Freeing Result Set: %u bytes", set->total_bytes);
+        free(set->data_ptr);
+        set->data_ptr = NULL;
+        set->actual_count = 0;
+        set->total_bytes = 0;
+    }
 }

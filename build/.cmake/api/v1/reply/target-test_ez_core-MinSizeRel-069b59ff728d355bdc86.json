@@ -2,10 +2,10 @@
 	"artifacts" : 
 	[
 		{
-			"path" : "C:/Users/user/work/ezdbcore/RelWithDebInfo/test_io.exe"
+			"path" : "C:/Users/user/work/ezdbcore/MinSizeRel/test_ez_core.exe"
 		},
 		{
-			"path" : "C:/Users/user/work/ezdbcore/RelWithDebInfo/test_io.pdb"
+			"path" : "C:/Users/user/work/ezdbcore/MinSizeRel/test_ez_core.pdb"
 		}
 	],
 	"backtrace" : 1,
@@ -29,13 +29,13 @@
 			{
 				"command" : 0,
 				"file" : 0,
-				"line" : 57,
+				"line" : 53,
 				"parent" : 0
 			},
 			{
 				"command" : 1,
 				"file" : 0,
-				"line" : 58,
+				"line" : 54,
 				"parent" : 0
 			},
 			{
@@ -52,7 +52,7 @@
 			"compileCommandFragments" : 
 			[
 				{
-					"fragment" : "/DWIN32 /D_WINDOWS /W3 /utf-8 /MD /Zi /O2 /Ob1 /DNDEBUG -std:c11"
+					"fragment" : "/DWIN32 /D_WINDOWS /W3 /utf-8 /MD /O1 /Ob1 /DNDEBUG -std:c11"
 				},
 				{
 					"backtrace" : 3,
@@ -84,29 +84,29 @@
 	"dependencies" : 
 	[
 		{
-			"id" : "ZERO_CHECK::@6890427a1f51a3e7e1df"
-		},
-		{
 			"backtrace" : 2,
 			"id" : "ez_engine_core::@6890427a1f51a3e7e1df"
+		},
+		{
+			"id" : "ZERO_CHECK::@6890427a1f51a3e7e1df"
 		}
 	],
-	"id" : "test_io::@6890427a1f51a3e7e1df",
+	"id" : "test_ez_core::@6890427a1f51a3e7e1df",
 	"link" : 
 	{
 		"commandFragments" : 
 		[
 			{
-				"fragment" : "/DWIN32 /D_WINDOWS /W3 /utf-8 /MD /Zi /O2 /Ob1 /DNDEBUG",
+				"fragment" : "/DWIN32 /D_WINDOWS /W3 /utf-8 /MD /O1 /Ob1 /DNDEBUG",
 				"role" : "flags"
 			},
 			{
-				"fragment" : "/machine:x64 /nologo /debug /INCREMENTAL /subsystem:console",
+				"fragment" : "/machine:x64 /nologo /INCREMENTAL:NO /subsystem:console",
 				"role" : "flags"
 			},
 			{
 				"backtrace" : 2,
-				"fragment" : "C:\\Users\\user\\work\\ezdbcore\\RelWithDebInfo\\ez_engine_core.lib",
+				"fragment" : "C:\\Users\\user\\work\\ezdbcore\\MinSizeRel\\ez_engine_core.lib",
 				"role" : "libraries"
 			},
 			{
@@ -116,8 +116,8 @@
 		],
 		"language" : "C"
 	},
-	"name" : "test_io",
-	"nameOnDisk" : "test_io.exe",
+	"name" : "test_ez_core",
+	"nameOnDisk" : "test_ez_core.exe",
 	"paths" : 
 	{
 		"build" : ".",
@@ -138,7 +138,7 @@
 		{
 			"backtrace" : 1,
 			"compileGroupIndex" : 0,
-			"path" : "test_io.c",
+			"path" : "test_ez_core.c",
 			"sourceGroupIndex" : 0
 		}
 	],
