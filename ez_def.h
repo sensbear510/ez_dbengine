@@ -100,8 +100,8 @@ typedef struct {
     u32     key_type;
     u64     root_ptr;      
     u64     node_count;    
-    u32     is_descending;
-    u32     reserved;
+    u32     is_descending;    
+    u32     h_slot;
 } EZ_TAG_INFO;
 
 /* --- 標頭物理空間分配審計 --- */
@@ -220,7 +220,7 @@ typedef struct {
     ez_bool   eof;            
     ez_bool   bof;            
     ez_bool   found;          
-    u8        _runtime_res[45]; // 預留空間給未來的動態 FDT 解析
+    u8        _runtime_res[64]; // 預留空間給未來的動態 FDT 解析
 
     /* [3] 98% 命中率核心 (Ghost + Catch) [cite: 5, 2026-03-25] */
     EZ_GHOST_SLOT ghost_buffer[16]; 
@@ -230,7 +230,8 @@ typedef struct {
     
     /* [4] 物理自動填充 (確保總長度為 8192) [cite: 5, 2026-03-20] */
     // 這保證了 4096 % sizeof(WA) 在陣列佈局上的絕對對齊
-    u8  __final_padding[908];
+    /* 物理對齊填充：原本是 908，現在減去 19 (64-45=19) */
+    u8  __final_padding[889];
 } EZ_WORKAREA EZ_PACKED_END;
 
 /* 物理保險：這行過了，代表你的 EBF 2.0 藍圖進了保險箱 [cite: 5, 2026-03-20] */

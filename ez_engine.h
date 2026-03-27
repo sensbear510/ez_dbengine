@@ -60,7 +60,8 @@ EZ_API u32       ez_db_recsiz(ez_void);
 // 【64-bit Hash 搜尋】：對齊隱藏頭中的 RowID 或 Hash Key [cite: 5, 2026-03-24, 2026-03-25]
 EZ_API EZ_STATUS ez_dbseek(ez_pcstr key);
 // 【機制改動】：buffer 傳入 112B，引擎自動封裝 16B 隱藏頭與 Hash [cite: 5, 2026-03-24, 2026-03-25]
-EZ_API EZ_STATUS ez_dbappend(ez_pcvoid buffer); 
+EZ_API EZ_STATUS ez_dbappend(ez_pcvoid buffer, u32 count);
+//EZ_API EZ_STATUS ez_dbappend(ez_pcvoid buffer); 
 // 【物理隔離】：由欄位名自動查找 Offset 並更新 [cite: 5, 2026-03-25]
 EZ_API EZ_STATUS ez_dbreplace(ez_pcstr fieldname, ez_pcvoid val);
 // 【純淨讀取】：引擎讀取 128B，校驗 Hash 後回傳 112B 純淨資料 [cite: 5, 2026-03-24, 2026-03-25]
@@ -86,3 +87,5 @@ EZ_API u64       ez_util_compute_hash(ez_pcvoid data, u32 len);
 EZ_API EZ_STATUS ez_util_map_fields(EZ_FIELD_MAP* map);
 EZ_API ez_void ez_util_pad_blank(char* str, u32 len);
 EZ_API s32 ez_util_file_replace(ez_pcstr path, ez_pcstr tmp_path);
+EZ_API s32 _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
+EZ_API s32 ez_db_mount_index(ez_pcstr edx_path, u32 slot_id);

@@ -5,6 +5,7 @@
 
 /* [1] 外部 I/O 與工具宣告 */
 extern s32 io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
+extern s32 _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
 
 /* [2] 內部搜尋：在索引檔 (.edx) 中定位第一個匹配項 [cite: 5, 2026-03-25] */
 static s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key, ez_pchar cmp_buf) {
@@ -157,4 +158,39 @@ EZ_API ez_void ez_free_result(EZ_RESULT_SET* set) {
         set->actual_count = 0;
         set->total_bytes = 0;
     }
+}
+
+/* --- [dba.c 修正：使用 h_slot 進行物理派發] [cite: 5, 2026-03-24, 2026-03-25] --- */
+void _ez_idx_bulk_insert(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid buffer, u32 count) {
+    if (!wa || !tag || !buffer || count == 0) return;
+
+    /* [核心對齊]：根據 h_slot 決定目標 Handle [cite: 5, 2026-03-25] */
+    // 預設指向當前主索引 wa->io.hIndex [cite: 5, 2026-03-25]
+    ez_pvoid target_hIdx = wa->io.hIndex; 
+
+    // 如果 h_slot 指向獨立槽位，則從 WorkArea 的運行時預留區提取 [cite: 5, 2026-03-25]
+    // 註：您在 WA 定義的 _runtime_res[45] 剛好可以放 Handle 陣列 [cite: 5, 2026-03-25]
+    if (tag->h_slot > 0 && tag->h_slot <= 8) {
+        ez_pvoid* h_pool = (ez_pvoid*)wa->_runtime_res; 
+        target_hIdx = h_pool[tag->h_slot - 1]; 
+    }
+
+    u32 node_size = tag->key_len + 8;
+    u32 total_idx_bytes = count * node_size;
+    ez_pchar idx_batch = (ez_pchar)malloc(total_idx_bytes);
+    if (!idx_batch) return;
+
+    EZ_RECORD* recs = (EZ_RECORD*)buffer;
+    for (u32 i = 0; i < count; i++) {
+        ez_pchar p_node = idx_batch + (i * node_size);
+        memcpy(p_node, recs[i].data, tag->key_len);
+        memcpy(p_node + tag->key_len, &recs[i]._row_id, 8);
+    }
+
+    // 執行物理寫入：精確投遞到對應的檔案 [cite: 5, 2026-03-25]
+    u64 write_pos = tag->root_ptr + (tag->node_count * node_size);
+    _platform_write_raw(target_hIdx, write_pos, idx_batch, total_idx_bytes);
+
+    tag->node_count += count;
+    free(idx_batch);
 }

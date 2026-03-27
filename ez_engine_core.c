@@ -10,6 +10,7 @@
 
 /* --- [1. 外部模組交互作用] --- */
 extern s32 _ez_ioring_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len);
+extern void _ez_idx_bulk_insert(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid buffer, u32 count);
 extern s32 _ez_uring_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len);
 extern s32 _ez_event_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len);
 extern u64 ez_util_compute_hash(ez_pcvoid data, u32 len); 
@@ -148,26 +149,14 @@ EZ_API s32 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
     EZ_WORKAREA* wa = &g_workareas[g_current_area];
     memset(wa, 0, sizeof(EZ_WORKAREA)); 
 
-    /* [A] 自適應偵測：處理上次中斷的影子檔案 [cite: 5, 2026-03-25] */
+    /* [A] 自適應偵測：處理上次中斷的影子檔案 (邏輯維持) [cite: 5, 2026-03-25] */
     ez_char tmp_path[256];
     snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
-    
-    // 如果 .tmp 存在，代表上次遷移中斷 [cite: 5, 2026-03-25]
     if (_platform_file_exists(tmp_path)) {
         if (_platform_file_exists(path)) {
-            // 原檔還在，代表 Commit 未成功 -> 自動回滾 (刪除 tmp) [cite: 5, 2026-03-25]
             _platform_file_delete(tmp_path);
-            if (report) {
-                report->status = 1;
-                snprintf(report->message, 128, "偵測到異常中斷，系統已自動回滾至原始結構。");
-            }
         } else {
-            // 原檔不在但 tmp 在 -> 代表更名中斷 -> 自動完成 Commit [cite: 5, 2026-03-25]
             _platform_file_rename(tmp_path, path);
-            if (report) {
-                report->status = 2;
-                snprintf(report->message, 128, "偵測到提交中斷，系統已自動修復並套用新結構。");
-            }
         }
     }
 
@@ -177,8 +166,34 @@ EZ_API s32 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
         _platform_close(wa);
         return EZ_ERR_IO_ERROR;
     }
+
+    /* [C] 自動化索引掛載：內部化處理 (關鍵補完) [cite: 5, 2026-03-25] */
+    ez_pvoid* h_pool = (ez_pvoid*)wa->_runtime_res; 
+    memset(h_pool, 0, 64); // 初始化 8 個插座為空 [cite: 5, 2026-03-25]
+
+    for (int i = 0; i < 8; i++) {
+        if (wa->header.inline_tags[i].tag_name[0] != '\0') {
+            ez_char edx_path[512];
+            /* 物理命名規則：[主檔路徑]_[標籤名].edx */
+            snprintf(edx_path, sizeof(edx_path), "%s_%s.edx", path, wa->header.inline_tags[i].tag_name);
+
+            if (_platform_file_exists(edx_path)) {
+#ifdef _WIN32
+                wchar_t w_edx[MAX_PATH];
+                MultiByteToWideChar(CP_UTF8, 0, edx_path, -1, w_edx, MAX_PATH);
+                h_pool[i] = (ez_pvoid)CreateFileW(w_edx, GENERIC_READ|GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+#else
+                h_pool[i] = (ez_pvoid)(intptr_t)open(edx_path, O_RDWR);
+#endif
+                // 標記該 Tag 屬於對應 Slot [cite: 5, 2026-03-25]
+                wa->header.inline_tags[i].h_slot = i + 1;
+            }
+        }
+    }
+
     return _ez_internal_verify(wa); 
 }
+
 
 EZ_API ez_void ez_dbclose_all(ez_void) {
     for(u32 i=0; i<16; i++) _platform_close(&g_workareas[i]);
@@ -323,31 +338,46 @@ EZ_API s32 ez_get_record(ez_pvoid buffer) {
     return EZ_ERR_IO_ERROR;
 }
 
-EZ_API s32 ez_dbappend(ez_pcvoid buffer) {
+
+EZ_API s32 ez_dbappend(ez_pcvoid buffer, u32 count) {
+    if (count == 0 || buffer == NULL) return EZ_SUCCESS;
     EZ_WORKAREA* wa = &g_workareas[g_current_area];
-    u64 offset = wa->data_start_ptr + (wa->total_recs * EZ_RECORD_SIZE);
-    
-    EZ_RECORD rec;
-    // 1. 全紀錄 128B 預填 0x20 (Space)，實踐空間換效率與 FDT 物理對齊 [cite: 5, 2026-03-25]
-    memset(&rec, 0x20, EZ_RECORD_SIZE);
 
-    // 2. 寫入管理資訊 (會覆蓋前 24B 的部分空白) [cite: 5, 2026-03-25]
-    rec._row_id = wa->total_recs + 1; 
-    rec._link = 0; // 新紀錄暫無鏈結 [cite: 5, 2026-03-25]
-    
-    // 【物理保護】：只計算 104B 的指紋，確保 Meta 區不受污染 [cite: 5, 2026-03-24, 2026-03-25]
-    // 3. 填入 104B 用戶數據 (會覆蓋 data 區的部分空白) [cite: 5, 2026-03-25]
-    memcpy(rec.data, buffer, EZ_DATA_SIZE);
-    // 4. 計算 120B 物理指紋 (跳過前 8B Hash Key) [cite: 5, 2026-03-24, 2026-03-25]
-    rec._hash_key = ez_util_compute_hash(&rec._row_id, EZ_FINGERPRINT_SIZE);
-
-    if (_platform_write_sync(wa, offset, &rec, EZ_RECORD_SIZE) == EZ_SUCCESS) {
-        wa->total_recs++;
-        wa->header.total_records = wa->total_recs;
-        wa->header.flags |= 0x01; // Dirty
-        return EZ_SUCCESS; // 延遲到 ez_dbcommit 再刷新 Header 提高效能 [cite: 5, 2026-03-25]
+    // --- [1] 寫入端物理檢驗 (不通過就不准動硬碟) [cite: 5, 2026-03-24] ---
+    EZ_RECORD* batch = (EZ_RECORD*)buffer;
+    for (u32 i = 0; i < count; i++) {
+        u64 check_hash = ez_util_compute_hash(&batch[i]._row_id, EZ_FINGERPRINT_SIZE);
+        if (batch[i]._hash_key != check_hash) return EZ_ERR_VERIFY; 
+        if (batch[i]._row_id != (wa->total_recs + 1 + i)) return EZ_ERR_ALIGN;
     }
-    return EZ_ERR_IO_ERROR;
+
+    // --- [2] 數據向量化寫入 (.ebf) [cite: 5, 2026-03-25] ---
+    u64 offset = wa->data_start_ptr + (wa->total_recs * EZ_RECORD_SIZE);
+    u32 total_bytes = count * EZ_RECORD_SIZE;
+    if (_platform_write_raw(wa->io.hFile, offset, buffer, total_bytes) != EZ_SUCCESS) {
+        return EZ_ERR_IO_ERROR;
+    }
+
+    // --- [3] 多重索引同步廣播 (.edx) [cite: 5, 2026-03-24, 2026-03-25] ---
+    ez_pvoid* h_pool = (ez_pvoid*)wa->_runtime_res; 
+    for (int i = 0; i < 8; i++) {
+        if (wa->header.inline_tags[i].tag_name[0] != '\0' && wa->header.inline_tags[i].root_ptr != 0) {
+            
+            /* [核心保險]：如果定義了標籤但沒插座 (Handle)，禁寫報錯 [cite: 5, 2026-03-25] */
+            if (h_pool[i] == NULL) {
+                return EZ_ERR_INVALID_WA; 
+            }
+
+            _ez_idx_bulk_insert(wa, &wa->header.inline_tags[i], buffer, count);
+        }
+    }
+
+    // --- [4] 自動 Commit (落盤) [cite: 5, 2026-03-25] ---
+    wa->total_recs += count;
+    wa->header.total_records = wa->total_recs;
+    wa->header.flags |= 0x01; // 標記 Dirty
+
+    return ez_dbcommit(); 
 }
 
 /* --- [E] 結構變更與自動遷移核心 (Alter & Migrate) [cite: 5, 2026-03-25] --- */
@@ -466,11 +496,19 @@ EZ_API s32 ez_db_reconstruct(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
         _platform_write_sync_tmp(tmp_path, &new_rec, EZ_RECORD_SIZE);
 
         if (report) report->recovered_recs = i;
+        /* >>> 就是這裡！補上索引廣播，達成數據與索引同步重生 <<< [cite: 5, 2026-03-24, 2026-03-25] */
+        for (int j = 0; j < 8; j++) {
+            // 只要 Header 有定義這個標籤，我們就幫它重新插入這筆資料的索引 [cite: 5, 2026-03-24]
+            if (wa->header.inline_tags[j].tag_name[0] != '\0') {
+                _ez_idx_bulk_insert(wa, &wa->header.inline_tags[j], &new_rec, 1);
+            }
+        }
     }
 
     /* 4. 原子提交 (Atomic Commit) [cite: 5, 2026-03-25] */
     _platform_close(wa);
     s32 res = ez_util_file_replace(path, tmp_path);
+    
     
     // 重新開啟新檔案以恢復工作區狀態 [cite: 5, 2026-03-25]
     if (res == EZ_SUCCESS) {
@@ -482,20 +520,45 @@ EZ_API s32 ez_db_reconstruct(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
 
 EZ_API s32 ez_dbcommit(ez_void) {
     EZ_WORKAREA* wa = &g_workareas[g_current_area];
-    
-    /* [A] 如果標頭是髒的，先噴射刷新 4K Header [cite: 5, 2026-03-25] */
-    if (wa->header.flags & 0x01) {
-        if (_platform_write_sync(wa, 0, &wa->header, EZ_HEADER_SIZE) == EZ_SUCCESS) {
-            wa->header.flags &= ~0x01; // 清除髒標記
+    if (!(wa->header.flags & 0x01)) return EZ_SUCCESS;
+
+    // 1. 刷新 4K 標頭 (.ebf Page 0) [cite: 5, 2026-03-25]
+    if (_platform_write_raw(wa->io.hFile, 0, &wa->header, EZ_HEADER_SIZE) != EZ_SUCCESS) {
+        return EZ_ERR_IO_ERROR;
+    }
+
+    // 2. 廣播式物理刷新：遍歷所有 Tag 關聯的獨立 Handle [cite: 5, 2026-03-25]
+    ez_pvoid* h_pool = (ez_pvoid*)wa->_runtime_res; // 隱藏在 runtime 區的 Handle 池 [cite: 5, 2026-03-25]
+    for (int i = 0; i < 8; i++) {
+        u32 slot = wa->header.inline_tags[i].h_slot;
+        // 如果該 Tag 有獨立檔案 (slot > 0) 且 Handle 有效 [cite: 5, 2026-03-25]
+        if (slot > 0 && slot <= 8 && h_pool[slot-1]) {
+            _platform_fsync_raw(h_pool[slot-1]); // 執行物理刷新 [cite: 5, 2026-03-25]
         }
     }
 
-    /* [B] 執行 OS 硬體層同步 [cite: 5, 2026-03-20] */
+    // 3. 補尾刀：刷新「當前作用中」但可能不在 pool 裡的 hIndex [cite: 5, 2026-03-25]
+    // 這樣可以兼容舊有的單一索引模式 [cite: 5, 2026-03-25]
+    if (wa->io.hIndex) {
+        _platform_fsync_raw(wa->io.hIndex); 
+    }
+
+    // 4. 最終防線：主資料檔落盤 [cite: 5, 2026-03-20, 2026-03-25]
+    if (_platform_fsync_raw(wa->io.hFile) != EZ_SUCCESS) {
+        return EZ_ERR_IO_ERROR;
+    }
+
+    wa->header.flags &= ~0x01; // 關閉髒標記 [cite: 5, 2026-03-25]
+    return EZ_SUCCESS;
+}
+
+/* 為了代碼整潔，建議增加一個內部封裝 [cite: 5, 2026-03-20, 2026-03-25] */
+static s32 _platform_fsync_raw(ez_pvoid hFile) {
+    if (!hFile || hFile == (ez_pvoid)INVALID_HANDLE_VALUE) return EZ_SUCCESS;
 #ifdef _WIN32
-    return FlushFileBuffers((HANDLE)wa->io.hFile) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
+    return FlushFileBuffers((HANDLE)hFile) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
 #else
-    // 修正 Linux 強轉型：使用 (int)(intptr_t) 確保 64-bit 安全 [cite: 5, 2026-03-20]
-    return fsync((int)(intptr_t)wa->io.hFile) == 0 ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
+    return (fsync((int)(intptr_t)hFile) == 0) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
 #endif
 }
 
@@ -588,13 +651,32 @@ static s32 _platform_open(EZ_WORKAREA* wa, ez_pcstr path) {
 }
 
 static ez_void _platform_close(EZ_WORKAREA* wa) {
-    if (wa->io.hFile == (ez_pvoid)INVALID_HANDLE_VALUE) return;
+    if (!wa || wa->io.hFile == (ez_pvoid)INVALID_HANDLE_VALUE) return;
+
+    // A. 拔掉 8 個索引插頭 [cite: 5, 2026-03-25]
+    ez_pvoid* h_pool = (ez_pvoid*)wa->_runtime_res;
+    for (int i = 0; i < 8; i++) {
+        if (h_pool[i] && h_pool[i] != (ez_pvoid)INVALID_HANDLE_VALUE) {
 #ifdef _WIN32
+            CloseHandle((HANDLE)h_pool[i]);
+#else
+            close((s32)(intptr_t)h_pool[i]);
+#endif
+            h_pool[i] = NULL;
+        }
+    }
+
+    // B. 關閉主檔案與索引控點 [cite: 5, 2026-03-25]
+#ifdef _WIN32
+    if (wa->io.hIndex) CloseHandle((HANDLE)wa->io.hIndex);
     CloseHandle((HANDLE)wa->io.hFile);
 #else
+    if (wa->io.hIndex) close((s32)(intptr_t)wa->io.hIndex);
     close((s32)(intptr_t)wa->io.hFile);
 #endif
+
     wa->io.hFile = (ez_pvoid)INVALID_HANDLE_VALUE;
+    wa->io.hIndex = NULL;
 }
 
 static u64 _platform_get_fsize(EZ_WORKAREA* wa) {
@@ -637,7 +719,7 @@ static s32 _platform_read_sync(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 le
     return EZ_ERR_IO_ERROR;
 }
 
-static s32 _platform_write_sync(EZ_WORKAREA* wa, u64 offset, ez_pcvoid buf, u32 len) {
+s32 _platform_write_sync(EZ_WORKAREA* wa, u64 offset, ez_pcvoid buf, u32 len) {
 #ifdef _WIN32
     DWORD wb = 0; OVERLAPPED ov = {0};
     ov.Offset = (DWORD)offset; ov.OffsetHigh = (DWORD)(offset >> 32);
@@ -646,6 +728,20 @@ static s32 _platform_write_sync(EZ_WORKAREA* wa, u64 offset, ez_pcvoid buf, u32 
     }
 #else
     if (pwrite((s32)(intptr_t)wa->io.hFile, buf, len, (off_t)offset) == (ssize_t)len) return EZ_SUCCESS;
+#endif
+    return EZ_ERR_IO_ERROR;
+}
+
+/* --- [修改：變更為非 static 並允許指定 hFile] --- */
+EZ_API s32 _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len) {
+#ifdef _WIN32
+    DWORD wb = 0; OVERLAPPED ov = {0};
+    ov.Offset = (DWORD)offset; ov.OffsetHigh = (DWORD)(offset >> 32);
+    if (WriteFile((HANDLE)hFile, buf, len, &wb, &ov) || GetLastError() == ERROR_IO_PENDING) {
+        if (GetOverlappedResult((HANDLE)hFile, &ov, &wb, TRUE)) return EZ_SUCCESS;
+    }
+#else
+    if (pwrite((s32)(intptr_t)hFile, buf, len, (off_t)offset) == (ssize_t)len) return EZ_SUCCESS;
 #endif
     return EZ_ERR_IO_ERROR;
 }
@@ -745,5 +841,41 @@ static s32 _ez_internal_convert_row(EZ_WORKAREA* wa, u8** raw_values) {
     /* 範圍包含 _row_id 與 _link，確保整筆紀錄的完整性 */
     p_rec->_hash_key = ez_util_compute_hash(&p_rec->_row_id, EZ_FINGERPRINT_SIZE);
 
+    return EZ_SUCCESS;
+}
+
+/* --- [ez_engine_core.c] 新增：物理索引掛載器 --- */
+EZ_API s32 ez_db_mount_index(ez_pcstr edx_path, u32 slot_id) {
+    // 檢查槽位是否在 1-8 之間 (對應 inline_tags[8])
+    if (slot_id < 1 || slot_id > 8) return EZ_ERR_PARAM;
+    
+    EZ_WORKAREA* wa = &g_workareas[g_current_area];
+    if (wa->io.hFile == (ez_pvoid)INVALID_HANDLE_VALUE) return EZ_ERR_INVALID_WA;
+
+    ez_pvoid hIdx = NULL;
+
+    // 1. 物理開啟索引檔 [cite: 5, 2026-03-25]
+#ifdef _WIN32
+    wchar_t wpath[MAX_PATH];
+    MultiByteToWideChar(CP_UTF8, 0, (LPCSTR)edx_path, -1, wpath, MAX_PATH); 
+    hIdx = (ez_pvoid)CreateFileW(wpath, GENERIC_READ|GENERIC_WRITE, FILE_SHARE_READ, 
+                                 NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hIdx == (ez_pvoid)INVALID_HANDLE_VALUE) return EZ_ERR_IO_ERROR;
+#else
+    int fd = open((const char*)edx_path, O_RDWR);
+    if (fd == -1) return EZ_ERR_IO_ERROR;
+    hIdx = (ez_pvoid)(intptr_t)fd;
+#endif
+
+    // 2. 存入你剛擴展到 64B 的 _runtime_res 緩衝池 [cite: 5, 2026-03-25]
+    // 這裡我們把 _runtime_res 當成 ez_pvoid 陣列使用
+    ez_pvoid* h_pool = (ez_pvoid*)wa->_runtime_res;
+    h_pool[slot_id - 1] = hIdx;
+
+    // 3. 確保 Header 裡的 Tag 知道自己屬於哪個 Slot [cite: 5, 2026-03-25]
+    wa->header.inline_tags[slot_id - 1].h_slot = slot_id;
+    wa->header.flags |= 0x01; // 標記 Dirty，讓 commit 能把 h_slot 存進 Page 0 [cite: 5, 2026-03-25]
+
+    dbg_print("Index Mounted: %s -> Slot %u", edx_path, slot_id);
     return EZ_SUCCESS;
 }
