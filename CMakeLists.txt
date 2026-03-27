@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.10)
-project(ez_dbengine LANGUAGES C) # 專案名稱同步 [cite: 2026-03-20]
+project(ez_dbengine LANGUAGES C) # 專案名稱同步 
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-# 2. 針對 MSVC 的多配置目錄進行攤平與重新導向 [cite: 2026-03-24]
+# 2. 針對 MSVC 的多配置目錄進行攤平與重新導向 
 # 這會將 Debug 版放在 Root/Debug，Release 版放在 Root/Release
 
 # 1. 全域旗標 (MSVC UTF-8 處理)
@@ -38,19 +38,19 @@ set_target_properties(ez_dbengine PROPERTIES
 
 target_include_directories(ez_dbengine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-# --- [3. 連結系統庫物理對齊] --- [cite: 5, 2026-03-25]
+# --- [3. 連結系統庫物理對齊] --- 
 if(WIN32)
-    # Windows 需要核心 API [cite: 5, 2026-03-25]
+    # Windows 需要核心 API 
     target_link_libraries(ez_dbengine PRIVATE kernel32 user32)
 elseif(UNIX AND NOT APPLE)
-    # Linux 需要連結實體執行緒庫與 io_uring [cite: 5, 2026-03-25]
+    # Linux 需要連結實體執行緒庫與 io_uring 
     target_link_libraries(ez_dbengine PRIVATE 
-        pthread   # 支援 EZ_ATOMIC 與多執行緒環境 [cite: 5, 2026-03-25]
-        uring     # 支援 ez_engine_io.c 中的 _ez_uring_read [cite: 5, 2026-03-25]
-        m         # 數學庫 (選配，若有用到計算) [cite: 5, 2026-03-25]
+        pthread   # 支援 EZ_ATOMIC 與多執行緒環境 
+        uring     # 支援 ez_engine_io.c 中的 _ez_uring_read 
+        m         # 數學庫 (選配，若有用到計算) 
     )
 elseif(APPLE)
-    # macOS/iOS 使用 aio 與 kqueue [cite: 5, 2026-03-25]
+    # macOS/iOS 使用 aio 與 kqueue 
     target_link_libraries(ez_dbengine PRIVATE "-framework CoreFoundation")
 endif()
 
@@ -60,9 +60,9 @@ endif()
 
 # 5. 測試程式 B：噴射 I/O 與 Hash 測試
 #add_executable(test_io test_io.c)
-#target_link_libraries(test_io PRIVATE ez_engine_core) # 名稱完全對接 [cite: 2026-03-24]
+#target_link_libraries(test_io PRIVATE ez_engine_core) # 名稱完全對接 
 
-# 6. Linux 特殊噴射組件連結 [cite: 2026-02-26]
+# 6. Linux 特殊噴射組件連結 
 #if(UNIX AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
 #    target_link_libraries(test_io PRIVATE uring pthread)
 #endif()

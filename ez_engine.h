@@ -23,21 +23,21 @@
 
 /* --- [2] FDT 映射結構 (DBU 界面與自動 Offset 核心) --- */
 typedef struct {
-    char     name[16];   /* 欄位名稱 (UTF-8) [cite: 5, 2026-03-25] */
-    char     type;       /* 'C', 'N', 'D', 'L' [cite: 5, 2026-03-25] */
-    uint8_t  len;        /* 物理長度 [cite: 5, 2026-03-25] */
-    uint8_t  dec;        /* 小數位數 [cite: 5, 2026-03-25] */
-    uint16_t offset;     /* 自動計算的位移 (由 ez_dbcreate 填入) [cite: 5, 2026-03-25] */
+    char     name[16];   /* 欄位名稱 (UTF-8)  */
+    char     type;       /* 'C', 'N', 'D', 'L'  */
+    uint8_t  len;        /* 物理長度  */
+    uint8_t  dec;        /* 小數位數  */
+    uint16_t offset;     /* 自動計算的位移 (由 ez_dbcreate 填入)  */
 } EZ_FIELD_MAP;
 
 /* --- [3] 核心 API 集 --- */
 
 // A. 創世、工作區與檔案管理
-// 【原子化創世】：同步建立 EBF(4K Header) 與預設 EDX(row_id) [cite: 5, 2026-03-25]
+// 【原子化創世】：同步建立 EBF(4K Header) 與預設 EDX(row_id) 
 EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_MAP* map);
 EZ_API EZ_STATUS ez_dbalter(ez_pcstr path, EZ_FIELD_MAP* new_map, EZ_MIGRATE_REPORT* report);
 EZ_API s32 ez_db_reconstruct(ez_pcstr path, EZ_MIGRATE_REPORT* report);
-// 【Catch 機制】：開啟檔案並將 FDT 載入 WorkArea 實現型態自我描述 [cite: 5, 2026-03-25]
+// 【Catch 機制】：開啟檔案並將 FDT 載入 WorkArea 實現型態自我描述 
 EZ_API s32 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report);
 //EZ_API EZ_STATUS ez_dbuse(ez_pcstr path);
 EZ_API ez_void   ez_dbclose_all(ez_void);
@@ -57,14 +57,14 @@ EZ_API EZ_STATUS ez_dbgoto(u64 recno);
 EZ_API u32       ez_db_recsiz(ez_void);
 
 // C. 資料操作 (128B 物理保護與原子化)
-// 【64-bit Hash 搜尋】：對齊隱藏頭中的 RowID 或 Hash Key [cite: 5, 2026-03-24, 2026-03-25]
+// 【64-bit Hash 搜尋】：對齊隱藏頭中的 RowID 或 Hash Key 
 EZ_API EZ_STATUS ez_dbseek(ez_pcstr key);
-// 【機制改動】：buffer 傳入 112B，引擎自動封裝 16B 隱藏頭與 Hash [cite: 5, 2026-03-24, 2026-03-25]
+// 【機制改動】：buffer 傳入 112B，引擎自動封裝 16B 隱藏頭與 Hash 
 EZ_API EZ_STATUS ez_dbappend(ez_pcvoid buffer, u32 count);
 //EZ_API EZ_STATUS ez_dbappend(ez_pcvoid buffer); 
-// 【物理隔離】：由欄位名自動查找 Offset 並更新 [cite: 5, 2026-03-25]
+// 【物理隔離】：由欄位名自動查找 Offset 並更新 
 EZ_API EZ_STATUS ez_dbreplace(ez_pcstr fieldname, ez_pcvoid val);
-// 【純淨讀取】：引擎讀取 128B，校驗 Hash 後回傳 112B 純淨資料 [cite: 5, 2026-03-24, 2026-03-25]
+// 【純淨讀取】：引擎讀取 128B，校驗 Hash 後回傳 112B 純淨資料 
 EZ_API EZ_STATUS ez_get_record(ez_pvoid buffer); 
 EZ_API EZ_STATUS ez_dbdelete(ez_void);
 EZ_API ez_bool   ez_dbdeleted(ez_void);
@@ -80,7 +80,7 @@ EZ_API f64       ez_core_get_progress(ez_void);
 EZ_API EZ_STATUS ez_db_verify_schema(EZ_WORKAREA* wa, u32 expected_hash);
 
 // F. 跨平台 I/O 與工具
-/* 物理統一：阻塞式安全讀取 [cite: 5, 2026-03-25] */
+/* 物理統一：阻塞式安全讀取  */
 EZ_API EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
 EZ_API u64       ez_util_compute_hash(ez_pcvoid data, u32 len);
 

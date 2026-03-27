@@ -18,7 +18,7 @@
     #include <fcntl.h>
     #include <sys/stat.h>
     #include <unistd.h>
-    /* Linux / Android / GCC 映射 [cite: 5, 2026-03-20] */
+    /* Linux / Android / GCC 映射  */
     #define EZ_ATOMIC_ADD(ptr, val)  __sync_fetch_and_add(ptr, val)
     #define EZ_ATOMIC_SUB(ptr, val)  __sync_fetch_and_sub(ptr, val)
     #define EZ_ATOMIC_GET(ptr)       __sync_val_compare_and_swap(ptr, 0, 0)
@@ -63,7 +63,7 @@ typedef u8* ez_pstr;
 #endif
 
 /* --- [2] 跨平台結構體對齊 (Packing) --- */
-/* 確保編譯器不會在結構體成員間私自安插 Padding [cite: 5, 2026-03-25] */
+/* 確保編譯器不會在結構體成員間私自安插 Padding  */
 #if defined(_MSC_VER)
     #define EZ_PACKED_START __pragma(pack(push, 1))
     #define EZ_PACKED_END   __pragma(pack(pop))
@@ -77,13 +77,13 @@ typedef void (*EZ_CAST_FUNC)(char* dest, const void* val, unsigned int len, unsi
 // 一個 FIELD_NODE = 32 byte
 EZ_PACKED_START
 typedef struct {
-    ez_u8   name[16];   // 16B: 欄位名稱 (UTF-8) [cite: 5, 2026-03-25]
-    u8      type;       // 1B: 'C','N','D','L','I','M' [cite: 5, 2026-03-25]
-    u8      len;        // 1B: 物理長度 [cite: 5, 2026-03-25]
-    u8      dec;        // 1B: 小數位 [cite: 5, 2026-03-25]
-    u8      storage;    // 1B: 0:Inline, 1:Remote [cite: 5, 2026-03-25]
-    u32     offset;     // 4B: 在 104B 數據區中的起點 [cite: 5, 2026-03-25]
-    u8      padding[8]; // 8B: 物理補丁，確保單個 Node 為 32B [cite: 5, 2026-03-25]
+    ez_u8   name[16];   // 16B: 欄位名稱 (UTF-8) 
+    u8      type;       // 1B: 'C','N','D','L','I','M' 
+    u8      len;        // 1B: 物理長度 
+    u8      dec;        // 1B: 小數位 
+    u8      storage;    // 1B: 0:Inline, 1:Remote 
+    u32     offset;     // 4B: 在 104B 數據區中的起點 
+    u8      padding[8]; // 8B: 物理補丁，確保單個 Node 為 32B 
 } EZ_FIELD_NODE;
 EZ_PACKED_END
 
@@ -112,7 +112,7 @@ typedef struct {
 
 #define EZ_HEADER_BASE_SIZE   40   // magic(4)+rec(4)+total(8)+ptr(8)+hash(4)+count(4)+flags(4)+pad(4)
 #define EZ_TAG_POOL_SIZE      512  // 8 * 64
-#define EZ_MAX_FDT_NODES      110  // 為了保證 8192 對齊，縮減一組 FDT 空間 // 3520 / 32 = 110 [cite: 5, 2026-03-25]
+#define EZ_MAX_FDT_NODES      110  // 為了保證 8192 對齊，縮減一組 FDT 空間 // 3520 / 32 = 110 
 #define EZ_FDT_POOL_SIZE      (EZ_MAX_FDT_NODES * 32) // 3520
 #define EZ_HASH_KEY_SIZE    8                                    // _hash_key 佔用的位元組
 #define EZ_FINGERPRINT_SIZE (EZ_RECORD_SIZE - EZ_HASH_KEY_SIZE)  // 120B: 實際參與 Hash 的物理長度
@@ -120,26 +120,26 @@ typedef struct {
 /* 剩餘 Padding 計算：4096 - 40 - 512 - 3520 = 24 */
 #define EZ_HEADER_FINAL_PAD   (EZ_PAGE_SIZE - EZ_HEADER_BASE_SIZE - EZ_TAG_POOL_SIZE - EZ_FDT_POOL_SIZE)
 
-/* --- [4] EBF 2.0 緩衝標頭 (4096B Metadata Cache) [cite: 5, 2026-03-25] --- */
+/* --- [4] EBF 2.0 緩衝標頭 (4096B Metadata Cache)  --- */
 /* * [物理校準] Page 0 絕對對齊 (4096 Bytes)
- * 1. 基礎 Meta (Base):    40 Bytes  (由 EZ_HEADER_BASE_SIZE 定義) [cite: 5, 2026-03-25]
- * 2. 索引池 (Tags):      512 Bytes  (8 組 * 64B) [cite: 5, 2026-03-25]
- * 3. 欄位池 (FDT):      3520 Bytes  (110 組 * 32B) [cite: 5, 2026-03-25]
- * 4. 尾部填充 (Pad):       24 Bytes  (由 EZ_HEADER_FINAL_PAD 定義) [cite: 5, 2026-03-25]
+ * 1. 基礎 Meta (Base):    40 Bytes  (由 EZ_HEADER_BASE_SIZE 定義) 
+ * 2. 索引池 (Tags):      512 Bytes  (8 組 * 64B) 
+ * 3. 欄位池 (FDT):      3520 Bytes  (110 組 * 32B) 
+ * 4. 尾部填充 (Pad):       24 Bytes  (由 EZ_HEADER_FINAL_PAD 定義) 
  * -----------------------------------------------------------
- * 總計 (Total):         4096 Bytes  (40 + 512 + 3520 + 24) [cite: 5, 2026-03-25]
+ * 總計 (Total):         4096 Bytes  (40 + 512 + 3520 + 24) 
  */
 typedef struct {
-    u32 magic;             // 0x00464245 [cite: 5, 2026-03-25]
-    u32 rec_size;          // 鎖定 128 [cite: 5, 2026-03-25]
-    u64 total_records;     // [cite: 5, 2026-03-25]
-    u64 data_start_ptr;    // 固定 4096 [cite: 5, 2026-03-25]
-    u32 schema_hash;       // [cite: 5, 2026-03-25]
-    u32 field_count;       // 實體欄位計數器 [cite: 5, 2026-03-25]
-    u32 flags;             // 髒標記 [cite: 5, 2026-03-25]
-    u32 _reserved_align;   // 補足對齊位元 [cite: 5, 2026-03-25]
+    u32 magic;             // 0x00464245 
+    u32 rec_size;          // 鎖定 128 
+    u64 total_records;     // 
+    u64 data_start_ptr;    // 固定 4096 
+    u32 schema_hash;       // 
+    u32 field_count;       // 實體欄位計數器 
+    u32 flags;             // 髒標記 
+    u32 _reserved_align;   // 補足對齊位元 
     
-    EZ_TAG_INFO inline_tags[8]; // 內嵌 8 組 Tag (512B) [cite: 5, 2026-03-25]
+    EZ_TAG_INFO inline_tags[8]; // 內嵌 8 組 Tag (512B) 
     
     /* 正名：將 3552B 的 reserve 轉化為 111 個物理節點 */
     EZ_FIELD_NODE fdt_pool[EZ_MAX_FDT_NODES]; 
@@ -148,7 +148,7 @@ typedef struct {
 } EZ_HEADER;
 
 
-/* --- [5] EBF 2.0 數據紀錄 (128B 物理鎖定) [cite: 5, 2026-03-25] --- */
+/* --- [5] EBF 2.0 數據紀錄 (128B 物理鎖定)  --- */
 
 
 /* --- [6] 數據脫鉤提貨單 (對齊 64-bit 物理邊界) --- */
@@ -182,14 +182,14 @@ typedef struct {
 
 /* --- [8] 統一工作區 (WorkArea) --- */
 
-/* [1] 幽靈計數器條目 (12B) [cite: 5, 2026-03-25] */
+/* [1] 幽靈計數器條目 (12B)  */
 EZ_PACKED_START
 typedef struct {
     u64 offset;      
     u32 hit_count;   
 } EZ_GHOST_SLOT;
 
-/* [2] 訂製 Catch Slot (144B) [cite: 5, 2026-03-25] */
+/* [2] 訂製 Catch Slot (144B)  */
 
 typedef struct {
     u64 offset;      
@@ -198,14 +198,14 @@ typedef struct {
     u8  data[128];   
 } EZ_CATCH_SLOT;
 
-/* [3] 物理對齊工作區 (精確 1024B) [cite: 5, 2026-03-20, 2026-03-25] */
+/* [3] 物理對齊工作區 (精確 1024B)  */
 EZ_PACKED_START
 typedef struct {
-    /* [1] 完整標頭 (4096B) - 這裡是 FDT/FDL 的物理家園 [cite: 5, 2026-03-25] */
+    /* [1] 完整標頭 (4096B) - 這裡是 FDT/FDL 的物理家園  */
     // 包含 8 組 Tag 與 3.5K 的 Reserve，足以應對未來的欄位定義擴展
     EZ_HEADER header; 
 
-    /* [2] 運行狀態與 IO 控點 (128B 對齊) [cite: 5, 2026-03-20] */
+    /* [2] 運行狀態與 IO 控點 (128B 對齊)  */
     struct {
         ez_pvoid  hFile;
         ez_pvoid  hIndex;
@@ -222,19 +222,19 @@ typedef struct {
     ez_bool   found;          
     u8        _runtime_res[64]; // 預留空間給未來的動態 FDT 解析
 
-    /* [3] 98% 命中率核心 (Ghost + Catch) [cite: 5, 2026-03-25] */
+    /* [3] 98% 命中率核心 (Ghost + Catch)  */
     EZ_GHOST_SLOT ghost_buffer[16]; 
     u32           ghost_ptr;
     u32           _res_align; 
     EZ_CATCH_SLOT catch_pool[20];
     
-    /* [4] 物理自動填充 (確保總長度為 8192) [cite: 5, 2026-03-20] */
+    /* [4] 物理自動填充 (確保總長度為 8192)  */
     // 這保證了 4096 % sizeof(WA) 在陣列佈局上的絕對對齊
     /* 物理對齊填充：原本是 908，現在減去 19 (64-45=19) */
     u8  __final_padding[889];
 } EZ_WORKAREA EZ_PACKED_END;
 
-/* 物理保險：這行過了，代表你的 EBF 2.0 藍圖進了保險箱 [cite: 5, 2026-03-20] */
+/* 物理保險：這行過了，代表你的 EBF 2.0 藍圖進了保險箱  */
 ez_static_assert(sizeof(EZ_WORKAREA) == 8192, "WA_MUST_BE_EXACTLY_8192_BYTES");
 ez_static_assert((sizeof(EZ_WORKAREA) % 4096) == 0, "WA_MUST_BE_PAGE_ALIGNED");
 
@@ -244,66 +244,66 @@ typedef int32_t EZ_STATUS;
 
 /* --- [A] 檔案與標頭錯誤 --- */
 #define EZ_ERR_MAGIC        -100  // 檔案格式不符 (非 EBF/EDX)
-#define EZ_ERR_VERIFY       -112  // 16B 隱藏頭 Hash 校驗失敗 [cite: 5, 2026-03-24, 2026-03-25]
-#define EZ_ERR_SCHEMA       -113  // FDT 總長超過 112B 或欄位定義錯誤 [cite: 5, 2026-03-25]
-#define EZ_ERR_NOT_FOUND    -104  // 找不到檔案或 SEEK 目標不存在 [cite: 5, 2026-03-25]
+#define EZ_ERR_VERIFY       -112  // 16B 隱藏頭 Hash 校驗失敗 
+#define EZ_ERR_SCHEMA       -113  // FDT 總長超過 112B 或欄位定義錯誤 
+#define EZ_ERR_NOT_FOUND    -104  // 找不到檔案或 SEEK 目標不存在 
 #define EZ_ERR_PARAM        -106  // 參數錯誤 欄位資料轉換 
 /* --- [B] 物理對齊與記憶體 --- */
-#define EZ_ERR_ALIGN        -103  // 非 128B 或 4K 邊界對齊錯誤 [cite: 5, 2026-03-25]
-#define EZ_ERR_MALLOC       -107  // 8K WorkArea 或 FDT Catch 記憶體不足 [cite: 5, 2026-03-25]
-#define EZ_ERR_INVALID_WA    -101  // 無效的工作區 (未開啟 dbuse) [cite: 5, 2026-03-25]
+#define EZ_ERR_ALIGN        -103  // 非 128B 或 4K 邊界對齊錯誤 
+#define EZ_ERR_MALLOC       -107  // 8K WorkArea 或 FDT Catch 記憶體不足 
+#define EZ_ERR_INVALID_WA    -101  // 無效的工作區 (未開啟 dbuse) 
 
 /* --- [C] 異步噴射 I/O (io_uring/IoRing) --- */
 #define EZ_ERR_IO_INIT      -105  // 異步引擎初始化失敗
-#define EZ_ERR_IO_SUBMIT    -102  // 64 Slot 提交請求失敗 [cite: 5, 2026-03-25]
+#define EZ_ERR_IO_SUBMIT    -102  // 64 Slot 提交請求失敗 
 #define EZ_ERR_IO_ERROR     -110  // 磁碟物理讀寫錯誤
-#define EZ_ERR_IO_PENDING   -111  // Slot 忙碌中，請稍後檢查 (新增) [cite: 5, 2026-03-25]
+#define EZ_ERR_IO_PENDING   -111  // Slot 忙碌中，請稍後檢查 (新增) 
 
-/* --- [12] 數據遷移與自適應報告 (對齊 64-bit) [cite: 5, 2026-03-25] --- */
+/* --- [12] 數據遷移與自適應報告 (對齊 64-bit)  --- */
 typedef struct {
-    u32 status;          // 0: 正常, 1: 已自動回滾, 2: 已自動接續 [cite: 5, 2026-03-25]
-    u32 error_code;      // 遷移過程中的最後一個錯誤代碼 [cite: 5, 2026-03-25]
-    u64 total_recs;      // 應處理總筆數 [cite: 5, 2026-03-25]
-    u64 recovered_recs;  // 實際修復/遷移成功的筆數 [cite: 5, 2026-03-25]
-    ez_char message[128]; // 給 Flutter UI 的提示訊息 (UTF-8) [cite: 5, 2026-03-25]
+    u32 status;          // 0: 正常, 1: 已自動回滾, 2: 已自動接續 
+    u32 error_code;      // 遷移過程中的最後一個錯誤代碼 
+    u64 total_recs;      // 應處理總筆數 
+    u64 recovered_recs;  // 實際修復/遷移成功的筆數 
+    ez_char message[128]; // 給 Flutter UI 的提示訊息 (UTF-8) 
 } EZ_MIGRATE_REPORT;
 
-/* 新增錯誤代碼：遷移相關 [cite: 5, 2026-03-25] */
-#define EZ_ERR_MIGRATE_FAIL    -114  // 遷移中斷且無法自動修復 [cite: 5, 2026-03-25]
-#define EZ_ERR_ROLLBACK        -115  // 偵測到中斷，已自動回滾至舊版 [cite: 5, 2026-03-25]
+/* 新增錯誤代碼：遷移相關  */
+#define EZ_ERR_MIGRATE_FAIL    -114  // 遷移中斷且無法自動修復 
+#define EZ_ERR_ROLLBACK        -115  // 偵測到中斷，已自動回滾至舊版 
 
-/* --- [10] 引擎物理指紋常量 [cite: 5, 2026-03-24] --- */
+/* --- [10] 引擎物理指紋常量  --- */
 // 使用全 1 (0xFF...) 作為無效標記，這在 FNV-1a 運算中幾乎不會自然產生
 #define EZ_INVALID_HASH     0xFFFFFFFFFFFFFFFFULL 
 
 // 預設的空數據指紋 (當 112B 全為 0 時的預算值，可用於快速校驗)
 #define EZ_EMPTY_HASH       0xcbf29ce484222325ULL
-/* --- [8] EBF 2.0 物理規格定義 [cite: 5, 2026-03-25] --- */
-#define EZ_RECORD_SIZE      128     // 物理紀錄總長 (128 Bytes) [cite: 5, 2026-03-25]
-#define EZ_META_SIZE        24      // 隱藏頭長度 (Hash 8B + RowID 8B) 結構體內有 3 個 u64  (8+8+8=24)。請修改為 24 [cite: 5, 2026-03-25]。
-#define EZ_DATA_SIZE        104     // 純數據區長度 (128 - 24) [cite: 5, 2026-03-25]
+/* --- [8] EBF 2.0 物理規格定義  --- */
+#define EZ_RECORD_SIZE      128     // 物理紀錄總長 (128 Bytes) 
+#define EZ_META_SIZE        24      // 隱藏頭長度 (Hash 8B + RowID 8B) 結構體內有 3 個 u64  (8+8+8=24)。請修改為 24 。
+#define EZ_DATA_SIZE        104     // 純數據區長度 (128 - 24) 
 
-/* [2] 結構體定義：完全常數化 [cite: 5, 2026-03-25] */
-/* --- [5] EBF 2.0 數據紀錄 (128B 物理鎖定 - Link 加強版) [cite: 5, 2026-03-25] --- */
+/* [2] 結構體定義：完全常數化  */
+/* --- [5] EBF 2.0 數據紀錄 (128B 物理鎖定 - Link 加強版)  --- */
 #pragma pack(push, 1)
 typedef struct {
-    u64 _hash_key;         // 8B: 物理指紋 [cite: 5, 2026-03-24]
-    u64 _row_id;           // 8B: 邏輯 ID [cite: 5, 2026-03-25]
-    u64 _link;             // 8B: 鏈結指標 [cite: 5, 2026-03-25]
-    ez_char data[EZ_DATA_SIZE]; // 104B: 這裡使用常數，確保物理對齊 [cite: 5, 2026-03-25]
+    u64 _hash_key;         // 8B: 物理指紋 
+    u64 _row_id;           // 8B: 邏輯 ID 
+    u64 _link;             // 8B: 鏈結指標 
+    ez_char data[EZ_DATA_SIZE]; // 104B: 這裡使用常數，確保物理對齊 
 } EZ_RECORD;
 #pragma pack(pop)
 
-/* [3] 物理驗證：確保整道牆沒有縫隙 [cite: 5, 2026-03-20, 2026-03-25] */
+/* [3] 物理驗證：確保整道牆沒有縫隙  */
 ez_static_assert(sizeof(EZ_RECORD) == EZ_RECORD_SIZE, "PHYSICAL_RECORD_SIZE_MISMATCH");
 
-/* --- [11] 緩衝與分頁常量 [cite: 5, 2026-03-25] --- */
-#define EZ_PAGE_SIZE        4096    // 基礎 4K 分頁 [cite: 5, 2026-03-25]
-#define EZ_HEADER_SIZE      EZ_PAGE_SIZE  // EBF 標頭物理長度 (4K) [cite: 5, 2026-03-25]
-#define EZ_DATA_START_PTR   EZ_HEADER_SIZE // 資料區物理起跑線 [cite: 5, 2026-03-25]
-#define EZ_BATCH_CACHE      8192    // 向量化提貨緩衝大小 (2個 Page) [cite: 5, 2026-03-25]
+/* --- [11] 緩衝與分頁常量  --- */
+#define EZ_PAGE_SIZE        4096    // 基礎 4K 分頁 
+#define EZ_HEADER_SIZE      EZ_PAGE_SIZE  // EBF 標頭物理長度 (4K) 
+#define EZ_DATA_START_PTR   EZ_HEADER_SIZE // 資料區物理起跑線 
+#define EZ_BATCH_CACHE      8192    // 向量化提貨緩衝大小 (2個 Page) 
 
-/* 確保 WorkArea 總長與常量掛鉤 [cite: 5, 2026-03-20] */
+/* 確保 WorkArea 總長與常量掛鉤  */
 #define EZ_WORKAREA_SIZE    (EZ_PAGE_SIZE * 2)
 
 // 物理保險：確保 64 位元環境

@@ -4,14 +4,14 @@
 #include <string.h>
 #include <malloc.h>
 
-/* [1] 物理變數與叫號計數器 [cite: 5, 2026-03-25] */
+/* [1] 物理變數與叫號計數器  */
 static s32         g_io_final_mode = -1; 
 static EZ_IO_SLOT* g_io_ring       = NULL; 
 static vu32        g_pending_io    = 0;
-static vu32        g_next_slot     = 0; // 核心修正：自動叫號，避免 Slot 覆蓋 [cite: 5, 2026-03-25]
+static vu32        g_next_slot     = 0; // 核心修正：自動叫號，避免 Slot 覆蓋 
 
 #if defined(_WIN32)
-    /* --- Windows 專屬：手動定義區 (防爆、防舊 SDK) [cite: 5, 2026-03-25] --- */
+    /* --- Windows 專屬：手動定義區 (防爆、防舊 SDK)  --- */
     typedef void* HIORING;
     #define IORING_VERSION_3 3
     typedef struct IORING_CREATE_FLAGS { u32 Required; u32 Advisory; } IORING_CREATE_FLAGS;
@@ -28,7 +28,7 @@ static vu32        g_next_slot     = 0; // 核心修正：自動叫號，避免 
     static HIORING           g_hIoRing    = NULL;
     static PFN_BUILD_READ    g_pBuildRead = NULL;
     static PFN_SUBMIT_IORING g_pSubmit    = NULL;
-    static PFN_CLOSE_IORING  g_pClose     = NULL; // [cite: 5, 2026-03-25]
+    static PFN_CLOSE_IORING  g_pClose     = NULL; // 
 
     static IORING_BUFFER_REF WinBufRef(void* p) { IORING_BUFFER_REF r; r.Address = p; r.Index = 0; r.Padding = 0; return r; }
     static IORING_HANDLE_REF WinHdlRef(void* h) { IORING_HANDLE_REF r; r.Handle = h; r.Index = 0; r.Padding = 0; return r; }
@@ -52,7 +52,7 @@ static vu32        g_next_slot     = 0; // 核心修正：自動叫號，避免 
     static int g_kq_fd = -1;
 #endif
 
-/* [2] 初始化：偵測與物理鎖定 [cite: 5, 2026-03-25] */
+/* [2] 初始化：偵測與物理鎖定  */
 EZ_API s32 ez_io_init() {
     if (g_io_final_mode != -1) return EZ_SUCCESS;
 
@@ -72,7 +72,7 @@ EZ_API s32 ez_io_init() {
         if (pQ && pC) {
             g_pBuildRead = (PFN_BUILD_READ)GetProcAddress(hK, "BuildIoRingReadFile");
             g_pSubmit = (PFN_SUBMIT_IORING)GetProcAddress(hK, "SubmitIoRing");
-            g_pClose     = (PFN_CLOSE_IORING)GetProcAddress(hK, "CloseIoRing"); // 補上這行 [cite: 5, 2026-03-25]
+            g_pClose     = (PFN_CLOSE_IORING)GetProcAddress(hK, "CloseIoRing"); // 補上這行 
             IORING_CREATE_FLAGS f = {0, 0};
             IORING_CAPABILITIES caps;
             if (SUCCEEDED(pQ(&caps)) && SUCCEEDED(pC(IORING_VERSION_3, f, 64, 64, &g_hIoRing))) g_io_final_mode = 0;
@@ -89,7 +89,7 @@ EZ_API s32 ez_io_init() {
     return EZ_SUCCESS;
 }
 
-/* [3] 提交核心 [cite: 5, 2026-03-25] */
+/* [3] 提交核心  */
 static s32 _io_internal_submit(u32 idx, ez_bool is_write) {
     EZ_IO_SLOT* slot = &g_io_ring[idx];
     EZ_ATOMIC_SET(&slot->m_vu32_status, EZ_IO_PENDING);
@@ -135,7 +135,7 @@ static s32 _io_internal_submit(u32 idx, ez_bool is_write) {
 EZ_API s32 ez_io_submit_read(u32 idx) { return _io_internal_submit(idx, ez_false); }
 EZ_API s32 ez_io_submit_write(u32 idx) { return _io_internal_submit(idx, ez_true); }
 
-/* [4] 收割輪詢 [cite: 5, 2026-03-25] --- */
+/* [4] 收割輪詢  --- */
 EZ_API ez_void ez_io_poll() {
     if (EZ_ATOMIC_GET(&g_pending_io) == 0) return;
 #if defined(_WIN32)
@@ -158,23 +158,23 @@ EZ_API ez_void ez_io_poll() {
 #endif
 }
 
-/* [2] 資源徹底清理：防範 Windows IoRing 與 Linux uring 內核洩漏 [cite: 5, 2026-03-25] */
+/* [2] 資源徹底清理：防範 Windows IoRing 與 Linux uring 內核洩漏  */
 EZ_API s32 ez_io_shutdown() { 
-    // 1. 屏障同步：確保所有噴射中的 IO 全部降落 [cite: 5, 2026-03-25]
+    // 1. 屏障同步：確保所有噴射中的 IO 全部降落 
     while (EZ_ATOMIC_GET(&g_pending_io) > 0) { 
         ez_io_poll(); 
     }
 
     // 2. 關閉底層異步引擎控點
 #if defined(_WIN32)
-    if (g_hIoRing && g_pClose) g_pClose(g_hIoRing); // 補上 CloseIoRing [cite: 5, 2026-03-25]
+    if (g_hIoRing && g_pClose) g_pClose(g_hIoRing); // 補上 CloseIoRing 
 #elif defined(__linux__)
-    io_uring_queue_exit(&g_ring); // 關閉 io_uring [cite: 5, 2026-03-25]
+    io_uring_queue_exit(&g_ring); // 關閉 io_uring 
 #elif defined(__APPLE__)
     if (g_kq_fd != -1) close(g_kq_fd);
 #endif
 
-    // 3. 釋放 4K 對齊的 Ring 內存 [cite: 5, 2026-03-25]
+    // 3. 釋放 4K 對齊的 Ring 內存 
     if (g_io_ring) { 
         #if defined(_WIN32)
             _aligned_free(g_io_ring); 
@@ -189,14 +189,14 @@ EZ_API s32 ez_io_shutdown() {
 
 EZ_API EZ_IO_SLOT* ez_io_get_ring() { return g_io_ring; }
 
-/* 核心橋接：實現 64 個 Slot 輪詢叫號，防止物理覆蓋 [cite: 5, 2026-03-25] */
+/* 核心橋接：實現 64 個 Slot 輪詢叫號，防止物理覆蓋  */
 static s32 _core_bridge(EZ_WORKAREA* wa, u64 off, ez_pvoid buf, u32 len) {
     if (!g_io_ring) return EZ_ERR_IO_INIT;
 
-    // 自動叫號：0~63 循環 [cite: 5, 2026-03-25]
+    // 自動叫號：0~63 循環 
     u32 idx = __sync_fetch_and_add(&g_next_slot, 1) % 64; 
 
-    // 如果 Slot 正在忙，就收割直到空出 [cite: 5, 2026-03-25]
+    // 如果 Slot 正在忙，就收割直到空出 
     while (EZ_ATOMIC_GET(&g_io_ring[idx].m_vu32_status) == EZ_IO_PENDING) {
         ez_io_poll(); 
     }
@@ -206,9 +206,9 @@ static s32 _core_bridge(EZ_WORKAREA* wa, u64 off, ez_pvoid buf, u32 len) {
     return ez_io_submit_read(idx);
 }
 
-/* 在 ez_engine_io.c 中補上 [cite: 5, 2026-03-25] */
-/* [1] 阻塞式安全讀取：解決 dba.c 等同步 API 的提貨需求 [cite: 5, 2026-03-25] */
-/* 修正後的 ez_engine_io.c 實作 [cite: 5, 2026-03-25] */
+/* 在 ez_engine_io.c 中補上  */
+/* [1] 阻塞式安全讀取：解決 dba.c 等同步 API 的提貨需求  */
+/* 修正後的 ez_engine_io.c 實作  */
 EZ_API EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size) {
     u32 idx; // 提前宣告，解決 C2065
     EZ_IO_SLOT* s;

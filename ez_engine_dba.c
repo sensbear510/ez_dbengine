@@ -7,7 +7,7 @@
 extern s32 io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
 extern s32 _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
 
-/* [2] 內部搜尋：在索引檔 (.edx) 中定位第一個匹配項 [cite: 5, 2026-03-25] */
+/* [2] 內部搜尋：在索引檔 (.edx) 中定位第一個匹配項  */
 static s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key, ez_pchar cmp_buf) {
     if (!wa || !tag || wa->io.hIndex == (ez_pvoid)INVALID_HANDLE_VALUE) return -1;
     
@@ -25,7 +25,7 @@ static s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key
         int cmp = memcmp(key, cmp_buf, tag->key_len);
         if (cmp == 0) { 
             res_idx = mid; 
-            high = mid - 1; // 繼續往左找，確保是第一個匹配項 [cite: 5, 2026-03-25]
+            high = mid - 1; // 繼續往左找，確保是第一個匹配項 
         } 
         else if (cmp < 0) high = mid - 1;
         else low = mid + 1;
@@ -33,12 +33,12 @@ static s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key
     return res_idx;
 }
 
-/* [3] 批量提貨 API：向量化交割純淨 112B 用戶數據 [cite: 5, 2026-03-25] */
+/* [3] 批量提貨 API：向量化交割純淨 112B 用戶數據  */
 EZ_API EZ_STATUS ez_dbget_batch_alloc(EZ_RESULT_SET* out_set, ez_pcvoid key) {
     EZ_WORKAREA* wa = &g_workareas[g_current_area];
     if (wa->io.hFile == NULL || wa->current_order == 0) return EZ_ERR_INVALID_WA;    
     
-    // 從 8K WA 的 Header 抓取目前 Order 的索引標籤 [cite: 5, 2026-03-25]
+    // 從 8K WA 的 Header 抓取目前 Order 的索引標籤 
     EZ_TAG_INFO* tag = &wa->header.inline_tags[wa->current_order - 1];
     u32 node_size = tag->key_len + 8;    
     ez_pchar cmp_buf = (ez_pchar)malloc(tag->key_len);
@@ -70,7 +70,7 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(EZ_RESULT_SET* out_set, ez_pcvoid key) {
         if (stop_scan) break;
     }
 
-    // 第二階段：分配交割緩衝區 (對齊 EZ_DATA_SIZE) [cite: 5, 2026-03-25]
+    // 第二階段：分配交割緩衝區 (對齊 EZ_DATA_SIZE) 
     u32 total_bytes = count * EZ_DATA_SIZE; 
     ez_pchar result_mem = (ez_pchar)malloc(total_bytes);
     if (!result_mem) { 
@@ -80,7 +80,7 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(EZ_RESULT_SET* out_set, ez_pcvoid key) {
     }
 
     // 第三階段：批量提貨與抽樣物理校驗
-    u64 rec_cache[EZ_BATCH_CACHE]; // 對齊 8192 [cite: 5, 2026-03-25]
+    u64 rec_cache[EZ_BATCH_CACHE]; // 對齊 8192 
     u32 processed = 0;
 
     while (processed < count) {
@@ -92,7 +92,7 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(EZ_RESULT_SET* out_set, ez_pcvoid key) {
             io_safe_read(wa->io.hIndex, rec_pos, &rec_cache[m], 8);
         }
 
-        // 2. 批量灌入資料：對齊 .ebf 物理位移與校驗 [cite: 5, 2026-03-24, 2026-03-25]
+        // 2. 批量灌入資料：對齊 .ebf 物理位移與校驗 
         for (u32 n = 0; n < current_batch; n++) {
             if (rec_cache[n] == 0) continue; 
             
@@ -101,10 +101,10 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(EZ_RESULT_SET* out_set, ez_pcvoid key) {
             // 計算結果緩衝區寫入點 (EZ_DATA_SIZE = 112)
             ez_pchar target_ptr = result_mem + ((u64)(processed + n) * EZ_DATA_SIZE);
 
-            // [物理提貨]：跳過 EZ_META_SIZE (16B)，提取純淨數據 [cite: 5, 2026-03-25]
+            // [物理提貨]：跳過 EZ_META_SIZE (16B)，提取純淨數據 
             io_safe_read(wa->io.hFile, data_pos + EZ_META_SIZE, target_ptr, EZ_DATA_SIZE);
 
-            // [抽樣物理校驗] (每 100 筆抽查 1 筆) [cite: 5, 2026-03-25]
+            // [抽樣物理校驗] (每 100 筆抽查 1 筆) 
             if ((processed + n) % 100 == 0) {
                 EZ_RECORD temp_rec; // 在堆疊分配一個臨時空間存放完整 128B
                 // 1. 讀取完整的 128B 紀錄 (包含 Hash, RowID, Link, Data)
@@ -136,7 +136,7 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(EZ_RESULT_SET* out_set, ez_pcvoid key) {
     return EZ_SUCCESS;
 }
 
-/* [4] 物理驗證：對齊 "EBF\0" 標記 [cite: 5, 2026-03-25] */
+/* [4] 物理驗證：對齊 "EBF\0" 標記  */
 EZ_API EZ_STATUS ez_db_verify_schema(EZ_WORKAREA* wa, u32 expected_hash) {
     // 讀取 4K Header
     if (io_safe_read(wa->io.hFile, 0, &wa->header, EZ_HEADER_SIZE) != EZ_SUCCESS) return EZ_ERR_IO_ERROR;
@@ -160,16 +160,16 @@ EZ_API ez_void ez_free_result(EZ_RESULT_SET* set) {
     }
 }
 
-/* --- [dba.c 修正：使用 h_slot 進行物理派發] [cite: 5, 2026-03-24, 2026-03-25] --- */
+/* --- [dba.c 修正：使用 h_slot 進行物理派發]  --- */
 void _ez_idx_bulk_insert(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid buffer, u32 count) {
     if (!wa || !tag || !buffer || count == 0) return;
 
-    /* [核心對齊]：根據 h_slot 決定目標 Handle [cite: 5, 2026-03-25] */
-    // 預設指向當前主索引 wa->io.hIndex [cite: 5, 2026-03-25]
+    /* [核心對齊]：根據 h_slot 決定目標 Handle  */
+    // 預設指向當前主索引 wa->io.hIndex 
     ez_pvoid target_hIdx = wa->io.hIndex; 
 
-    // 如果 h_slot 指向獨立槽位，則從 WorkArea 的運行時預留區提取 [cite: 5, 2026-03-25]
-    // 註：您在 WA 定義的 _runtime_res[45] 剛好可以放 Handle 陣列 [cite: 5, 2026-03-25]
+    // 如果 h_slot 指向獨立槽位，則從 WorkArea 的運行時預留區提取 
+    // 註：您在 WA 定義的 _runtime_res[45] 剛好可以放 Handle 陣列 
     if (tag->h_slot > 0 && tag->h_slot <= 8) {
         ez_pvoid* h_pool = (ez_pvoid*)wa->_runtime_res; 
         target_hIdx = h_pool[tag->h_slot - 1]; 
@@ -187,7 +187,7 @@ void _ez_idx_bulk_insert(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid buffer, u3
         memcpy(p_node + tag->key_len, &recs[i]._row_id, 8);
     }
 
-    // 執行物理寫入：精確投遞到對應的檔案 [cite: 5, 2026-03-25]
+    // 執行物理寫入：精確投遞到對應的檔案 
     u64 write_pos = tag->root_ptr + (tag->node_count * node_size);
     _platform_write_raw(target_hIdx, write_pos, idx_batch, total_idx_bytes);
 

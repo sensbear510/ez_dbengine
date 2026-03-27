@@ -22,6 +22,11 @@ No need for tedious SQL query assembly or ORM mapping. `ez_dbengine` provides na
 ### 2. Ending the "Broken Index" Nightmare (終結「索引斷鍊」的歷史痛點)
 The greatest pain point for early Clipper/FoxPro developers was frequent "index corruption" and endless `REINDEX`ing. This engine utilizes a **custom robust index data structure** coupled with a **120B physical fingerprint verification mechanism**, ensuring an absolute binding between data records and index tags. Even under unexpected power losses or heavy write scenarios, index stability is maintained.
 早期的 Clipper/FoxPro 開發者最痛苦的莫過於頻繁的「索引損壞」與無止盡的 `REINDEX`。本引擎採用了**自定義的強健索引資料結構**與**120B 物理指紋驗證機制**，確保資料紀錄與索引標籤之間的絕對綁定。即使在異常斷電或頻繁寫入的情況下，也能維持索引的穩定性，大幅降低維護成本。
+Automated Shadow Mounting (全自動影子掛載): When calling ez_dbuse, the engine automatically scans and mounts up to 8 corresponding .edx files based on the header's inline_tags, eliminating manual index management.
+(呼叫 ez_dbuse 時，引擎會根據標頭定義自動掃描並掛載最多 8 組 .edx 檔案，徹底實現索引管理自動化。) 
+
+Integrity Write Lock (數據一致性物理鎖): ez_dbappend strictly verifies index handles; if a defined index file is missing, the write operation is rejected to ensure data-index synchronization. 
+(ez_dbappend 嚴格校驗索引控點，若定義的索引檔缺失，將強制拒絕寫入，從根源確保數據與索引的絕對同步。)
 
 ### 3. OS-Level High-Concurrency I/O Models (作業系統級高併發 I/O 模型)
 Traditional local databases are bottlenecked by single-threaded synchronous I/O. `ez_dbengine` deeply integrates modern OS asynchronous I/O technologies with adaptive fallback mechanisms:
@@ -54,8 +59,8 @@ This engine's API design pays close attention to Xbase semantics and has undergo
 | 函式 (API) | 功能對應 (Xbase) | 說明 
 | :---              | :---          | :---                               
 | `ez_dbcreate`     | `CREATE`      | 建立全新 EBF 資料庫與 4K 物理標頭。
-| `ez_dbuse`        | `USE`         | 開啟資料庫，載入 WorkArea 緩衝與索引，具備斷電自動修復機制。 
-| `ez_dbclose_all`  | `CLOSE ALL`   | 安全關閉所有工作區，並釋放底層 I/O 資源。
+| `ez_dbuse`        | `USE`         | 開啟資料庫，自動掛載 8 組影子索引，具備斷電自動修復機制。
+| `ez_dbclose_all`  | `CLOSE ALL`   | 安全關閉所有工作區，同步釋放所有索引 Handle 防止洩漏。
 | `ez_dbselect`     | `SELECT`      | 切換當前的工作區 (支援 0~15 共 16 個獨立 WorkArea)。 
 | `ez_dbsetorder`   | `SET ORDER TO`| 切換當前使用的索引標籤 (支援 8 組內嵌 Tag)。 
 
@@ -79,7 +84,7 @@ This engine's API design pays close attention to Xbase semantics and has undergo
 | 函式 (API)            | 功能對應 (Xbase)  | 說明 
 | :---                  | :---             | :--- 
 | `ez_dbseek`           | `SEEK`           | O(log N) 極速二分搜尋，自動利用當前設定的索引樹。 
-| `ez_dbappend`         | `APPEND BLANK`   | 尾部新增紀錄，自動執行 `0x20` 物理填充與 Hash 封裝。 
+| `ez_dbappend`         | `APPEND BLANK`   | 尾部新增紀錄，含索引缺失禁寫保護與自動 Hash 封裝。 [
 | `ez_dbreplace`        | `REPLACE`        | 更新指定欄位內容，並觸發 120B 指紋重鑄。 
 | `ez_get_record`       | `Scatter Memvar` | 讀取當前紀錄的純淨 104B 用戶數據，自帶 Hash 攔截防禦。 
 | `ez_dbdelete`         | `DELETE`         | 邏輯刪除 (標記 `_row_id` 最高位元)。 
@@ -90,7 +95,7 @@ This engine's API design pays close attention to Xbase semantics and has undergo
 | :---                  | :---              | :--- 
 | `ez_dbalter`          | `MODIFY STRUCTURE`| 動態修改欄位結構。自動判定輕量改名或啟動重量級重組。 
 | `ez_dbpack`           | `PACK`            | 物理清除被邏輯刪除的紀錄，並重新壓實檔案。 
-| `ez_db_reconstruct`   | (引擎底層)         | 處理資料搬家、Offset 重新映射與 128B 磚塊對齊的核心重組器。 
+| `ez_db_reconstruct`   | (引擎底層)         | 處理資料搬家、Offset 重新映射與 索引同步重生 的核心重組器。
 | `ez_dbcommit`         | `COMMIT`          | 將 WorkArea 中髒掉的 4K Header 強制噴射同步至硬碟 (fsync)。 
 
 ### 🗂️ 5. 索引建立與管理 (Indexing & `.edx` Physical Alignment)
@@ -120,3 +125,8 @@ Each index node (Node) has a fixed length of `Key_Length + 8 Bytes`:
 | `ez_dbsetorder`       | `SET ORDER TO`    | **【掛載】** 讀取 `.ebf` 標頭的 `inline_tags[n]`，將對應的 `.edx` 控制項 (Handle)、`root_ptr` 與 `key_len` 載入當前 `WorkArea` 記憶體中，準備進行檢索。 
 | `ez_dbreindex`        | `REINDEX`         | **【自癒】** 讀取 `.ebf` 標頭中記錄的所有索引定義，無視現有的 `.edx` 檔案，強制重新掃描 `.ebf` 128B 磚塊，並由上而下覆寫重建所有 `.edx` 檔案，達成物理級的斷鍊修復。
 | `ez_dbseek`           | `SEEK`            | **【尋址】** 依賴當前 WorkArea 中掛載的 `.edx` 資訊，使用 `io_safe_read` 直接在 `.edx` 檔案上進行 O(log N) 的實體二分搜尋 (Binary Search)，命中後返回對應的 `RowID`。 
+
+Physical Resource Lifecycle (物理資源生命週期)
+
+Handle Recycling (控點回收): _platform_close ensures that all 8 index handles in the _runtime_res pool are properly closed, preventing system resource exhaustion during frequent database cycling.
+(_platform_close 確保 _runtime_res 池中的 8 組索引控點完全關閉，防止在頻繁開關資料庫時耗盡系統資源。)

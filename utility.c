@@ -2,13 +2,13 @@
 #include "ez_engine.h"
 
 
-/* [EBF 2.0 專用：FNV-1a 64-bit 物理指紋] [cite: 5, 2026-03-24] */
+/* [EBF 2.0 專用：FNV-1a 64-bit 物理指紋]  */
 EZ_API u64 ez_util_compute_hash(ez_pcvoid data, u32 len) {
-    /* [1] 開發階段的硬攔截：神經系統反應 [cite: 5, 2026-03-25] */
+    /* [1] 開發階段的硬攔截：神經系統反應  */
     dbg_assert(data != NULL);
     dbg_assert(len > 0 && len < EZ_RECORD_SIZE);    
 
-    /* [2] 運行時異常處理：返回定義好的無效值 [cite: 5, 2026-03-25] */
+    /* [2] 運行時異常處理：返回定義好的無效值  */
     
     if (!data || len == 0 || len > EZ_FINGERPRINT_SIZE ) {
         err_log("Hash computation failed: Illegal parameters.");
@@ -31,7 +31,7 @@ EZ_API u64 ez_util_compute_hash(ez_pcvoid data, u32 len) {
     return hash;
 }
 
-/* [FDT 自動位移映射器：確保 DBU 介面對齊] [cite: 5, 2026-03-25] */
+/* [FDT 自動位移映射器：確保 DBU 介面對齊]  */
 EZ_API EZ_STATUS ez_util_map_fields(EZ_FIELD_MAP* map) {
     if (!map) return EZ_ERR_SCHEMA;
 
@@ -50,8 +50,8 @@ EZ_API EZ_STATUS ez_util_map_fields(EZ_FIELD_MAP* map) {
     return EZ_SUCCESS;
 }
 
-/* [Clipper 字串填充：確保 112B 區間填滿空白] [cite: 5, 2026-03-25] */
-/* * [Clipper/FoxPro 相容性物理填充：0x20 Space 策略] [cite: 5, 2026-03-25]
+/* [Clipper 字串填充：確保 112B 區間填滿空白]  */
+/* * [Clipper/FoxPro 相容性物理填充：0x20 Space 策略] 
  * * 物理決策紀錄:
  * 1. 採用 Space(0x20) 填充而非 NULL(0x00)，旨在對齊經典 DB 引擎物理佈局。
  * 2. 空間換效率: 確保 104B 數據區在磁碟上為「實體完全分配」，避免檔案系統空洞(Sparse)。
@@ -65,10 +65,10 @@ EZ_API ez_void ez_util_pad_blank(u8* str, u32 len) {
     ez_bool found_null = ez_false;
     for (u32 i = 0; i < len; i++) {
         if (found_null) {
-            str[i] = 0x20; // 物理填充空白字元 (Space) [cite: 5, 2026-03-25]
+            str[i] = 0x20; // 物理填充空白字元 (Space) 
         } else if (str[i] == 0) {
             found_null = ez_true; 
-            str[i] = 0x20; // 將結束符替換為第一個空白 [cite: 5, 2026-03-25]
+            str[i] = 0x20; // 將結束符替換為第一個空白 
         }
     }
 }
