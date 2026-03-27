@@ -105,19 +105,21 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(EZ_RESULT_SET* out_set, ez_pcvoid key) {
 
             // [抽樣物理校驗] (每 100 筆抽查 1 筆) [cite: 5, 2026-03-25]
             if ((processed + n) % 100 == 0) {
-                u64 disk_hash;
-                // 讀取該紀錄前 8B 的物理指紋 [cite: 5, 2026-03-24]
-                io_safe_read(wa->io.hFile, data_pos, &disk_hash, 8);
+                EZ_RECORD temp_rec; // 在堆疊分配一個臨時空間存放完整 128B
+                // 1. 讀取完整的 128B 紀錄 (包含 Hash, RowID, Link, Data)
+                io_safe_read(wa->io.hFile, data_pos, &temp_rec, EZ_RECORD_SIZE); 
                 
-                u64 calc_hash = ez_util_compute_hash(target_ptr, EZ_DATA_SIZE);
-                if (calc_hash != disk_hash) {
-                    err_log("CRITICAL: Data Corruption at RecNo %llu (Hash Mismatch!)", rec_cache[n]);
-                    dbg_assert(calc_hash == disk_hash); 
+                // 2. 使用全系統統一的 120B 指紋規範進行校驗
+                u64 calc_hash = ez_util_compute_hash(&temp_rec._row_id, EZ_FINGERPRINT_SIZE);
+                
+                if (calc_hash != temp_rec._hash_key) {
+                    err_log("CRITICAL: Data Corruption at RecNo %llu", rec_cache[n]);
                     free(result_mem);
                     free(cmp_buf); 
                     free(batch_idx_buf);
-                    return EZ_ERR_VERIFY; // 回傳 -112
+                    return EZ_ERR_VERIFY; // -112
                 }
+
             }
         }
         processed += current_batch;

@@ -9,7 +9,7 @@ int main() {
     // 1. 產生合法檔案
     FILE* fp = fopen(test_file, "wb");
     if(!fp) return -1;
-    struct ez_header h = {0x455A5301, 100, 5}; // Magic, RecSize, Count
+    EZ_HEADER h = {0x455A5301, 100, 5}; // Magic, RecSize, Count
     fwrite(&h, 1, 64, fp);
     char dummy[500] = {0};
     fwrite(dummy, 1, 500, fp);

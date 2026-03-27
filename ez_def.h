@@ -72,7 +72,24 @@ typedef u8* ez_pstr;
     #define EZ_PACKED_END   __attribute__((packed))
 #endif
 
+// 2. 轉型函式指標類型 (解決 EZ_CAST_FUNC 未定義)
+typedef void (*EZ_CAST_FUNC)(char* dest, const void* val, unsigned int len, unsigned int dec);
+// 一個 FIELD_NODE = 32 byte
+EZ_PACKED_START
+typedef struct {
+    ez_u8   name[16];   // 16B: 欄位名稱 (UTF-8) [cite: 5, 2026-03-25]
+    u8      type;       // 1B: 'C','N','D','L','I','M' [cite: 5, 2026-03-25]
+    u8      len;        // 1B: 物理長度 [cite: 5, 2026-03-25]
+    u8      dec;        // 1B: 小數位 [cite: 5, 2026-03-25]
+    u8      storage;    // 1B: 0:Inline, 1:Remote [cite: 5, 2026-03-25]
+    u32     offset;     // 4B: 在 104B 數據區中的起點 [cite: 5, 2026-03-25]
+    u8      padding[8]; // 8B: 物理補丁，確保單個 Node 為 32B [cite: 5, 2026-03-25]
+} EZ_FIELD_NODE;
+EZ_PACKED_END
 
+#define EZ_FIELD_NODE_SIZE 32
+/* 物理保險：如果 sizeof 跟我不一樣，編譯直接失敗 */
+ez_static_assert(sizeof(EZ_FIELD_NODE) == EZ_FIELD_NODE_SIZE, "NODE_SIZE_MUST_BE_32");
 
 #pragma pack(push, 1)
 
@@ -87,17 +104,49 @@ typedef struct {
     u32     reserved;
 } EZ_TAG_INFO;
 
+/* --- 標頭物理空間分配審計 --- */
+#define EZ_PAGE_SIZE          4096
+#define EZ_RECORD_SIZE        128
+#define EZ_DATA_SIZE          104
+#define EZ_META_SIZE          (EZ_RECORD_SIZE - EZ_DATA_SIZE) // 24B
+
+#define EZ_HEADER_BASE_SIZE   40   // magic(4)+rec(4)+total(8)+ptr(8)+hash(4)+count(4)+flags(4)+pad(4)
+#define EZ_TAG_POOL_SIZE      512  // 8 * 64
+#define EZ_MAX_FDT_NODES      110  // 為了保證 8192 對齊，縮減一組 FDT 空間 // 3520 / 32 = 110 [cite: 5, 2026-03-25]
+#define EZ_FDT_POOL_SIZE      (EZ_MAX_FDT_NODES * 32) // 3520
+#define EZ_HASH_KEY_SIZE    8                                    // _hash_key 佔用的位元組
+#define EZ_FINGERPRINT_SIZE (EZ_RECORD_SIZE - EZ_HASH_KEY_SIZE)  // 120B: 實際參與 Hash 的物理長度
+
+/* 剩餘 Padding 計算：4096 - 40 - 512 - 3520 = 24 */
+#define EZ_HEADER_FINAL_PAD   (EZ_PAGE_SIZE - EZ_HEADER_BASE_SIZE - EZ_TAG_POOL_SIZE - EZ_FDT_POOL_SIZE)
+
 /* --- [4] EBF 2.0 緩衝標頭 (4096B Metadata Cache) [cite: 5, 2026-03-25] --- */
-struct ez_header {
-    u32 magic;             // 0x00464245 ("EBF\0") [cite: 5, 2026-03-25]
+/* * [物理校準] Page 0 絕對對齊 (4096 Bytes)
+ * 1. 基礎 Meta (Base):    40 Bytes  (由 EZ_HEADER_BASE_SIZE 定義) [cite: 5, 2026-03-25]
+ * 2. 索引池 (Tags):      512 Bytes  (8 組 * 64B) [cite: 5, 2026-03-25]
+ * 3. 欄位池 (FDT):      3520 Bytes  (110 組 * 32B) [cite: 5, 2026-03-25]
+ * 4. 尾部填充 (Pad):       24 Bytes  (由 EZ_HEADER_FINAL_PAD 定義) [cite: 5, 2026-03-25]
+ * -----------------------------------------------------------
+ * 總計 (Total):         4096 Bytes  (40 + 512 + 3520 + 24) [cite: 5, 2026-03-25]
+ */
+typedef struct {
+    u32 magic;             // 0x00464245 [cite: 5, 2026-03-25]
     u32 rec_size;          // 鎖定 128 [cite: 5, 2026-03-25]
-    u64 total_records;     
-    u64 data_start_ptr;    // 物理起跑線：固定 4096 [cite: 5, 2026-03-25]
-    u32 schema_hash;       
-    u32 flags;             // 髒標記 (用於 Cache 維護) [cite: 5, 2026-03-25]
-    EZ_TAG_INFO inline_tags[8]; // [Cache 機制] 內嵌 8 組 Tag [cite: 5, 2026-03-25]
-    u8  metadata_reserve[3552]; 
-};
+    u64 total_records;     // [cite: 5, 2026-03-25]
+    u64 data_start_ptr;    // 固定 4096 [cite: 5, 2026-03-25]
+    u32 schema_hash;       // [cite: 5, 2026-03-25]
+    u32 field_count;       // 實體欄位計數器 [cite: 5, 2026-03-25]
+    u32 flags;             // 髒標記 [cite: 5, 2026-03-25]
+    u32 _reserved_align;   // 補足對齊位元 [cite: 5, 2026-03-25]
+    
+    EZ_TAG_INFO inline_tags[8]; // 內嵌 8 組 Tag (512B) [cite: 5, 2026-03-25]
+    
+    /* 正名：將 3552B 的 reserve 轉化為 111 個物理節點 */
+    EZ_FIELD_NODE fdt_pool[EZ_MAX_FDT_NODES]; 
+    /* 補齊最後的 32 Bytes 確保 Header 是 4096 */
+    u8  _header_final_pad[EZ_HEADER_FINAL_PAD];
+} EZ_HEADER;
+
 
 /* --- [5] EBF 2.0 數據紀錄 (128B 物理鎖定) [cite: 5, 2026-03-25] --- */
 
@@ -154,7 +203,7 @@ EZ_PACKED_START
 typedef struct {
     /* [1] 完整標頭 (4096B) - 這裡是 FDT/FDL 的物理家園 [cite: 5, 2026-03-25] */
     // 包含 8 組 Tag 與 3.5K 的 Reserve，足以應對未來的欄位定義擴展
-    struct ez_header header; 
+    EZ_HEADER header; 
 
     /* [2] 運行狀態與 IO 控點 (128B 對齊) [cite: 5, 2026-03-20] */
     struct {
@@ -197,7 +246,7 @@ typedef int32_t EZ_STATUS;
 #define EZ_ERR_VERIFY       -112  // 16B 隱藏頭 Hash 校驗失敗 [cite: 5, 2026-03-24, 2026-03-25]
 #define EZ_ERR_SCHEMA       -113  // FDT 總長超過 112B 或欄位定義錯誤 [cite: 5, 2026-03-25]
 #define EZ_ERR_NOT_FOUND    -104  // 找不到檔案或 SEEK 目標不存在 [cite: 5, 2026-03-25]
-
+#define EZ_ERR_PARAM        -106  // 參數錯誤 欄位資料轉換 
 /* --- [B] 物理對齊與記憶體 --- */
 #define EZ_ERR_ALIGN        -103  // 非 128B 或 4K 邊界對齊錯誤 [cite: 5, 2026-03-25]
 #define EZ_ERR_MALLOC       -107  // 8K WorkArea 或 FDT Catch 記憶體不足 [cite: 5, 2026-03-25]
@@ -241,13 +290,12 @@ typedef struct {
     u64 _row_id;           // 8B: 邏輯 ID [cite: 5, 2026-03-25]
     u64 _link;             // 8B: 鏈結指標 [cite: 5, 2026-03-25]
     ez_char data[EZ_DATA_SIZE]; // 104B: 這裡使用常數，確保物理對齊 [cite: 5, 2026-03-25]
-} ez_record_128;
+} EZ_RECORD;
 #pragma pack(pop)
 
 /* [3] 物理驗證：確保整道牆沒有縫隙 [cite: 5, 2026-03-20, 2026-03-25] */
-ez_static_assert(sizeof(ez_record_128) == EZ_RECORD_SIZE, "PHYSICAL_RECORD_SIZE_MISMATCH");
+ez_static_assert(sizeof(EZ_RECORD) == EZ_RECORD_SIZE, "PHYSICAL_RECORD_SIZE_MISMATCH");
 
-#define EZ_MAX_FIELDS       128     // EBF 2.0 單一檔案最大欄位數限制 [cite: 5, 2026-03-25]
 /* --- [11] 緩衝與分頁常量 [cite: 5, 2026-03-25] --- */
 #define EZ_PAGE_SIZE        4096    // 基礎 4K 分頁 [cite: 5, 2026-03-25]
 #define EZ_HEADER_SIZE      EZ_PAGE_SIZE  // EBF 標頭物理長度 (4K) [cite: 5, 2026-03-25]

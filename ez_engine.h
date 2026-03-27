@@ -35,6 +35,8 @@ typedef struct {
 // A. 創世、工作區與檔案管理
 // 【原子化創世】：同步建立 EBF(4K Header) 與預設 EDX(row_id) [cite: 5, 2026-03-25]
 EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_MAP* map);
+EZ_API EZ_STATUS ez_dbalter(ez_pcstr path, EZ_FIELD_MAP* new_map, EZ_MIGRATE_REPORT* report);
+EZ_API s32 ez_db_reconstruct(ez_pcstr path, EZ_MIGRATE_REPORT* report);
 // 【Catch 機制】：開啟檔案並將 FDT 載入 WorkArea 實現型態自我描述 [cite: 5, 2026-03-25]
 EZ_API s32 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report);
 //EZ_API EZ_STATUS ez_dbuse(ez_pcstr path);

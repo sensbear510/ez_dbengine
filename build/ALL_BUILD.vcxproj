@@ -173,9 +173,9 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </ProjectReference>
-    <ProjectReference Include="C:\Users\user\work\ezdbcore\build\ez_engine_core.vcxproj">
-      <Project>{DDAAA83B-7315-3EA2-8D5C-A62CFA90FC61}</Project>
-      <Name>ez_engine_core</Name>
+    <ProjectReference Include="C:\Users\user\work\ezdbcore\build\ez_dbengine.vcxproj">
+      <Project>{2B8056C9-E4F3-3FC3-95B7-10AE11453E92}</Project>
+      <Name>ez_dbengine</Name>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
