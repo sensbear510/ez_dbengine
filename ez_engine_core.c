@@ -29,6 +29,7 @@ static ez_void _platform_file_delete(ez_pcstr path);
 static s32 _platform_file_rename(ez_pcstr old_p, ez_pcstr new_p);
 static s32 _platform_write_sync_tmp(ez_pcstr path, ez_pcvoid buf, u32 len);
 static s32 _ez_internal_convert_row(EZ_WORKAREA* wa, u8** raw_values);
+static s32 _platform_fsync_raw(ez_pvoid hFile);
 
 /* --- [3. 全域數據] --- */
 EZ_WORKAREA g_workareas[16]; 

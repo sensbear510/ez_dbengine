@@ -108,7 +108,7 @@ typedef struct {
 #define EZ_PAGE_SIZE          4096
 #define EZ_RECORD_SIZE        128
 #define EZ_DATA_SIZE          104
-#define EZ_META_SIZE          (EZ_RECORD_SIZE - EZ_DATA_SIZE) // 24B
+#define EZ_META_SIZE          (EZ_RECORD_SIZE - EZ_DATA_SIZE) // 隱藏頭長度 (Hash 8B + RowID 8B) 結構體內有 3 個 u64  (8+8+8=24)。請修改為 24 。
 
 #define EZ_HEADER_BASE_SIZE   40   // magic(4)+rec(4)+total(8)+ptr(8)+hash(4)+count(4)+flags(4)+pad(4)
 #define EZ_TAG_POOL_SIZE      512  // 8 * 64
@@ -280,7 +280,6 @@ typedef struct {
 #define EZ_EMPTY_HASH       0xcbf29ce484222325ULL
 /* --- [8] EBF 2.0 物理規格定義  --- */
 #define EZ_RECORD_SIZE      128     // 物理紀錄總長 (128 Bytes) 
-#define EZ_META_SIZE        24      // 隱藏頭長度 (Hash 8B + RowID 8B) 結構體內有 3 個 u64  (8+8+8=24)。請修改為 24 。
 #define EZ_DATA_SIZE        104     // 純數據區長度 (128 - 24) 
 
 /* [2] 結構體定義：完全常數化  */
@@ -298,7 +297,7 @@ typedef struct {
 ez_static_assert(sizeof(EZ_RECORD) == EZ_RECORD_SIZE, "PHYSICAL_RECORD_SIZE_MISMATCH");
 
 /* --- [11] 緩衝與分頁常量  --- */
-#define EZ_PAGE_SIZE        4096    // 基礎 4K 分頁 
+//#define EZ_PAGE_SIZE        4096    // 基礎 4K 分頁 
 #define EZ_HEADER_SIZE      EZ_PAGE_SIZE  // EBF 標頭物理長度 (4K) 
 #define EZ_DATA_START_PTR   EZ_HEADER_SIZE // 資料區物理起跑線 
 #define EZ_BATCH_CACHE      8192    // 向量化提貨緩衝大小 (2個 Page) 

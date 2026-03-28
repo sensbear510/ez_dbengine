@@ -13,6 +13,12 @@ The core objective of this project is to bring the intuitive, blazing-fast datab
 
 ---
 
+📄 License / 授權聲明
+Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
+本專案採用 MIT 授權條款。您可以自由地使用、修改及商業化，唯須保留原作者之版權聲明。
+
+---
+
 ## 💡 Core Philosophy / 核心設計理念
 
 ### 1. Resurrecting Clipper / FoxPro Semantics (復刻 Clipper / FoxPro 操作語義)
@@ -28,7 +34,7 @@ Automated Shadow Mounting (全自動影子掛載): When calling ez_dbuse, the en
 Integrity Write Lock (數據一致性物理鎖): ez_dbappend strictly verifies index handles; if a defined index file is missing, the write operation is rejected to ensure data-index synchronization. 
 (ez_dbappend 嚴格校驗索引控點，若定義的索引檔缺失，將強制拒絕寫入，從根源確保數據與索引的絕對同步。)
 
-### 3. OS-Level High-Concurrency I/O Models (作業系統級高併發 I/O 模型)
+### 3. OS-Level High-Concurrency I/O Models (自適應非同步 I/O 實裝 作業系統級高併發 I/O 模型)
 Traditional local databases are bottlenecked by single-threaded synchronous I/O. `ez_dbengine` deeply integrates modern OS asynchronous I/O technologies with adaptive fallback mechanisms:
 傳統的區域資料庫受限於單執行緒的同步 I/O。`ez_dbengine` 在底層深度整合了現代作業系統的非同步噴射 I/O 技術，並針對不同核心提供自適應的降級機制：
 * **Windows**: Supports `IoRing` (Win 11) / `IOCP` / `ReadFileEx`
