@@ -89,3 +89,4 @@ EZ_API ez_void ez_util_pad_blank(u8* str, u32 len);
 EZ_API s32 ez_util_file_replace(ez_pcstr path, ez_pcstr tmp_path);
 EZ_API s32 _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
 EZ_API s32 ez_db_mount_index(ez_pcstr edx_path, u32 slot_id);
+EZ_API s32 ez_db_get_record_vector(ez_pvoid out_struct_array, u32* p_count, u32 struct_size, ez_bool strip_str);

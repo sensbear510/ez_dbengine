@@ -265,6 +265,8 @@ EZ_API s32 ez_dbseek(ez_pcstr key) {
     }
     
     wa->found = false;
+    ez_dbgobottom(); // 搜尋失敗主動回歸末端，防止資料錯位
+    wa->eof = true;
     return EZ_ERR_NOT_FOUND;
 }
 
@@ -292,10 +294,14 @@ EZ_API ez_bool ez_db_found(ez_void) {
 
 EZ_API EZ_STATUS ez_dbgoto(u64 recno) {
     EZ_WORKAREA* wa = &g_workareas[g_current_area];
-    if (recno < 1 || recno > wa->total_recs) {
-        wa->eof = (recno > wa->total_recs);
-        wa->bof = (recno < 1);
-        return EZ_ERR_NOT_FOUND; 
+    if (recno < 1) { 
+        ez_dbgotop(); // 主動校準到第一筆
+        return EZ_SUCCESS; 
+    }
+    if (recno > wa->total_recs) {
+        ez_dbgobottom(); // 主動校準到最後一筆
+        wa->eof = true; // 明確標記邊界
+        return EZ_SUCCESS; 
     }
     wa->current_rec = recno;
     wa->eof = wa->bof = false;
@@ -604,22 +610,39 @@ EZ_API EZ_STATUS ez_dbsetorder(u32 order) {
 
 EZ_API s32 ez_dbreplace(ez_pcstr fieldname, ez_pcvoid val) {
     EZ_WORKAREA* wa = &g_workareas[g_current_area];
-    
-    // 物理查找，不再是假設 
+    if (wa->eof || wa->total_recs == 0) return EZ_ERR_EOF; 
+
     EZ_FIELD_NODE* f = _find_field_physically(wa, fieldname);
     if (!f) return EZ_ERR_SCHEMA;
 
-    // 定位當前紀錄 
-    EZ_RECORD rec;
+    // 1. 物理定位與讀取「現狀」
+    EZ_RECORD disk_rec; 
     u64 pos = wa->data_start_ptr + ((wa->current_rec - 1) * EZ_RECORD_SIZE);
-    _platform_read_sync(wa, pos, &rec, EZ_RECORD_SIZE);
+    
+    // 這裡使用同步讀取，確保拿到的是磁碟上最新的「指紋」
+    if (_platform_read_sync(wa, pos, &disk_rec, EZ_RECORD_SIZE) != EZ_SUCCESS) return EZ_ERR_IO_ERROR;
 
-    // 轉值與重算 Hash 
+    // 2. 【核心紅線】：物理指紋校驗
+    // 如果磁碟上的資料已經損壞（指紋不符），絕對不准在其上覆蓋資料，否則會擴大損壞 
+    u64 current_hash = ez_util_compute_hash(&disk_rec._row_id, EZ_FINGERPRINT_SIZE);
+    if (disk_rec._hash_key != current_hash) {
+        err_log("Physical Guard: Data at RecNo %llu is corrupt. Replace aborted.", wa->current_rec);
+        return EZ_ERR_VERIFY; 
+    }
+
+    // 3. 執行修改：轉值與重新計算「新指紋」
     EZ_CAST_FUNC caster = _get_caster(f->type);
-    caster(rec.data + f->offset, val, f->len, f->dec);
-    rec._hash_key = ez_util_compute_hash(&rec._row_id, EZ_FINGERPRINT_SIZE);    
+    caster(disk_rec.data + f->offset, val, f->len, f->dec);
+    disk_rec._hash_key = ez_util_compute_hash(&disk_rec._row_id, EZ_FINGERPRINT_SIZE);
 
-    return _platform_write_sync(wa, pos, &rec, EZ_RECORD_SIZE);
+    // [物理守衛]：在覆蓋資料前，確認磁碟上的原始磚塊是健康的
+    // 這是為了防止在一個已經損壞的槽位上進行寫入，導致損毀擴散 
+    if (ez_util_compute_hash(&disk_rec._row_id, EZ_FINGERPRINT_SIZE) != disk_rec._hash_key) {
+        err_log("Physical Guard: Target record at RecNo %llu is already corrupt. Refusing to overwrite.", wa->current_rec);
+        return EZ_ERR_VERIFY; // 報警：資料源頭已毀，請執行重組 
+    }
+    // 4. 物理寫入：完成原子更新
+    return _platform_write_sync(wa, pos, &disk_rec, EZ_RECORD_SIZE);
 }
 
 EZ_API s32 ez_dbfield_get(ez_pcstr fieldname, ez_pvoid out_buf) {
@@ -879,4 +902,75 @@ EZ_API s32 ez_db_mount_index(ez_pcstr edx_path, u32 slot_id) {
 
     dbg_print("Index Mounted: %s -> Slot %u", edx_path, slot_id);
     return EZ_SUCCESS;
+}
+
+/**
+ * ez_db_get_record_vector (全系統型態統一與 UTF-8 安全版)
+ * @param out_struct_array : 結構體陣列指標 (如 EZ_DAILY_TABLE*)
+ * @param p_count          : [In] 請求筆數 / [Out] 實際成功映射筆數 (By Reference)
+ * @param struct_size      : 使用者結構體的單一長度 (sizeof)
+ * @param strip_str        : 是否執行字串 0x20 剝離 (UTF-8 安全)
+ */
+EZ_API s32 ez_db_get_record_vector(ez_pvoid out_struct_array, u32* p_count, u32 struct_size, ez_bool strip_str) {
+    EZ_WORKAREA* wa = &g_workareas[g_current_area]; // 使用 ez_def.h 定義的 EZ_WORKAREA
+    u32 requested = *p_count;
+    u32 completed = 0;
+    u8* current_ptr = (u8*)out_struct_array;
+    s32 status = EZ_SUCCESS;
+
+    for (u32 i = 0; i < requested; i++) {
+        // 1. 物理紅線與 EOF 檢查
+        if (wa->current_rec > wa->total_recs) {
+            wa->eof = ez_true; // 使用 ez_def.h 的 ez_true
+            status = EZ_ERR_EOF;
+            break; 
+        }
+
+        // 2. 橫向物理讀取 (128B 磚塊，含 120B Hash 校驗)
+        EZ_RECORD rec; // 使用 ez_def.h 定義的 EZ_RECORD
+        status = ez_get_record(&rec);
+        if (status != EZ_SUCCESS) break; 
+
+        // 3. 縱向向量映射：依據 FDT 地圖進行橫向填充
+        EZ_FIELD_NODE* fdt = (EZ_FIELD_NODE*)wa->header.fdt_pool;
+        u32 struct_offset = 0; 
+
+        for (u32 f_idx = 0; f_idx < wa->header.field_count; f_idx++) {
+            EZ_FIELD_NODE* f = &fdt[f_idx];
+            
+            if (f->type == 'N') {
+                // 數值轉換：轉為 8-byte 浮點數 (f64)
+                f64 val = atof((ez_char*)(rec.data + f->offset)); 
+                memcpy(current_ptr + struct_offset, &val, sizeof(f64));
+                struct_offset += sizeof(f64);
+            } else {
+                // UTF-8 字串處理：處理 0x20 填充
+                ez_char* src = (ez_char*)(rec.data + f->offset);
+                ez_char* dest = (ez_char*)(current_ptr + struct_offset);
+                
+                if (strip_str == ez_true) {
+                    // UTF-8 安全剝離：僅掃描 ASCII 0x20 (Space)
+                    // UTF-8 非英文字元每個 Byte 均 > 0x7F，絕對不會誤刪
+                    s32 len = (s32)f->len;
+                    while (len > 0 && (ez_u8)src[len - 1] == 0x20) len--;
+                    
+                    memcpy(dest, src, len);
+                    // 關鍵：在 Struct 內部補 \0 且保持對齊長度
+                    if (len < (s32)f->len) {
+                        memset(dest + len, 0x00, f->len - len);
+                    }
+                } else {
+                    // 原始複製 (Clipper 原生思維，保留 0x20)
+                    memcpy(dest, src, f->len);
+                }
+                struct_offset += f->len;
+            }
+        }
+
+        completed++;
+        current_ptr += struct_size; // 依據使用者傳入的 sizeof 步進
+    }
+
+    *p_count = completed; // By reference 回傳實際筆數
+    return (completed > 0) ? EZ_SUCCESS : status;
 }

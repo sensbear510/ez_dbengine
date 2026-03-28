@@ -307,3 +307,23 @@ ez_static_assert(sizeof(EZ_RECORD) == EZ_RECORD_SIZE, "PHYSICAL_RECORD_SIZE_MISM
 
 // 物理保險：確保 64 位元環境
 ez_static_assert(sizeof(ez_pvoid) == 8, "EZ_ENGINE_REQUIRES_64BIT_ENVIRONMENT");
+typedef enum {
+    /* --- 🧭 游標與導航例外 (Navigation Exceptions) --- */
+    EZ_ERR_EOF            = -40, // 已達檔案末端 (End of File)，無法繼續 SKIP 
+    EZ_ERR_BOF            = -41, // 已達檔案開頭 (Beginning of File) 
+    EZ_ERR_RECNO_OOB      = -42, // 紀錄編號越界 (Record Number Out of Bounds)，GOTO 失敗 
+
+    /* --- 🔍 搜尋與索引例外 (Seek & Index Exceptions) --- */
+    EZ_ERR_SEEK_NOT_FOUND = -50, // SEEK 未命中目標 
+    EZ_ERR_ORDER_NOT_SET  = -51, // 尚未設定索引順序 (SET ORDER)，無法執行 SEEK 
+    EZ_ERR_KEY_MISMATCH   = -52, // 搜尋鍵值長度與索引定義不符 
+
+    /* --- ✍️ 寫入與修改例外 (Write & Modify Exceptions) --- */
+    EZ_ERR_READ_ONLY      = -60, // 資料庫以唯讀模式開啟，拒絕 REPLACE/APPEND 
+    EZ_ERR_FIELD_NOT_FOUND= -61, // REPLACE 時找不到指定的欄位名稱 
+    EZ_ERR_LOCK_FAILED    = -62, // 物理鎖定失敗，該筆紀錄正被其他 WorkArea 修改中 
+
+    /* --- 🔋 系統資源與異常 (System & Resource) --- */
+    EZ_ERR_IO_JET_FAIL    = -70, // 非同步噴射 I/O (io_uring/IoRing) 提交失敗 
+    EZ_ERR_WORKAREA_FULL  = -71  // 16 組 WorkArea 已全部佔滿 
+} EZ_RUNTIME_STATUS;
