@@ -2,13 +2,13 @@
 	"artifacts" : 
 	[
 		{
-			"path" : "debug/ez_dbengine.dll"
+			"path" : "MinSizeRel/ez_dbengine.dll"
 		},
 		{
-			"path" : "debug/ez_dbengine.lib"
+			"path" : "MinSizeRel/ez_dbengine.lib"
 		},
 		{
-			"path" : "debug/ez_dbengine.pdb"
+			"path" : "MinSizeRel/ez_dbengine.pdb"
 		}
 	],
 	"backtrace" : 1,
@@ -39,7 +39,7 @@
 			{
 				"command" : 1,
 				"file" : 0,
-				"line" : 44,
+				"line" : 45,
 				"parent" : 0
 			},
 			{
@@ -51,7 +51,7 @@
 			{
 				"command" : 3,
 				"file" : 0,
-				"line" : 39,
+				"line" : 40,
 				"parent" : 0
 			}
 		]
@@ -62,7 +62,7 @@
 			"compileCommandFragments" : 
 			[
 				{
-					"fragment" : "/DWIN32 /D_WINDOWS /W3 /utf-8 /MDd /Zi /Ob0 /Od /RTC1 -std:c11"
+					"fragment" : "/DWIN32 /D_WINDOWS /W3 /utf-8 /MD /O1 /Ob1 /DNDEBUG -std:c11"
 				},
 				{
 					"backtrace" : 3,
@@ -96,7 +96,8 @@
 				0,
 				1,
 				2,
-				3
+				3,
+				4
 			]
 		}
 	],
@@ -112,7 +113,7 @@
 		"commandFragments" : 
 		[
 			{
-				"fragment" : "/machine:x64  /debug /INCREMENTAL",
+				"fragment" : "/machine:x64  /INCREMENTAL:NO",
 				"role" : "flags"
 			},
 			{
@@ -148,7 +149,8 @@
 				0,
 				1,
 				2,
-				3
+				3,
+				4
 			]
 		}
 	],
@@ -170,6 +172,12 @@
 			"backtrace" : 1,
 			"compileGroupIndex" : 0,
 			"path" : "ez_engine_dba.c",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "sha256.c",
 			"sourceGroupIndex" : 0
 		},
 		{

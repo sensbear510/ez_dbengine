@@ -1,31 +1,44 @@
 #define EZ_ENGINE_EXPORTS 
 #include "ez_engine.h"
-
+#include <stdio.h>
+#include <string.h>
+#include "sha256.h"  // <--- 改用您專案內部的輕量實作，不再找 openssl
 
 /* [EBF 2.0 專用：FNV-1a 64-bit 物理指紋]  */
+/* [EBF 2.0 專用：RowID + Timestamp 物理指紋] */
+/* 優化重點：引入隱形時間戳，確保同一筆 RowID 在不同時間寫入具有唯一指紋 */
 EZ_API u64 ez_util_compute_hash(ez_pcvoid data, u32 len) {
-    /* [1] 開發階段的硬攔截：神經系統反應  */
+    // 1. 保留原本的神經系統攔截
     dbg_assert(data != NULL);
     dbg_assert(len > 0 && len < EZ_RECORD_SIZE);    
 
-    /* [2] 運行時異常處理：返回定義好的無效值  */
-    
     if (!data || len == 0 || len > EZ_FINGERPRINT_SIZE ) {
-        err_log("Hash computation failed: Illegal parameters.");
+        err_log("Hash failed: Illegal params.");
         return EZ_INVALID_HASH; 
     }
 
     const u8* p = (const u8*)data;
     u64 hash = 0xcbf29ce484222325ULL; // FNV offset basis
     
+    // 步驟 A: 混合原始數據 (通常是包含 _row_id 的 16B 標頭)
     for (u32 i = 0; i < len; i++) {
         hash ^= (u64)p[i];
         hash *= 0x100000001b3ULL;    // FNV prime
     }
+
+    /* --- [核心改進：隱形夾帶時間因子] --- */
+    // 取得當前物理時間，作為 Salt 擾動 Hash
+    u64 salt = (u64)time(NULL); 
+    u8* s_ptr = (u8*)&salt;
+    for (int j = 0; j < 8; j++) {
+        hash ^= (u64)s_ptr[j];
+        hash *= 0x100000001b3ULL;
+    }
+    /* ---------------------------------- */
     
-    /* [3] 極端情況防禦：若計算結果剛好撞到無效標記，做微幅偏移 */
+    // 2. 極端情況防禦
     if (hash == EZ_INVALID_HASH) {
-        hash = 0xEBF20260326ULL; // 使用專屬魔術數字避開
+        hash = 0xEBF20260326ULL; 
     }
 
     return hash;
@@ -71,4 +84,95 @@ EZ_API ez_void ez_util_pad_blank(u8* str, u32 len) {
             str[i] = 0x20; // 將結束符替換為第一個空白 
         }
     }
+}
+
+/**
+ * [ 🔒 ezSteadyPoint 物理防禦協定 - 簽章驗證 ]
+ * 功能：對齊 Python utility.py 的 verify_file_hash
+ * 返回：EZ_SUCCESS(0) 代表完全一致，其餘為負數錯誤碼
+ */
+EZ_API EZ_STATUS ez_handshake_verify(ez_pcstr data_file) {
+    ez_char hash_path[512];
+    ez_char recorded_hex[65] = {0};
+    ez_char current_hex[65] = {0};
+    u8 buffer[65536]; // 🚀 物理對齊 Python 64KB 緩衝
+    u8 digest[32];
+    size_t bytes_read;
+    
+    // 1. 拼接 .hash 檔案路徑
+    snprintf(hash_path, sizeof(hash_path), "%s.hash", (const char*)data_file);
+
+    // 2. 讀取 Python 端產生的 Hash 字串
+    FILE* hf = fopen(hash_path, "r");
+    if (!hf) return EZ_ERR_NOT_FOUND; // -104
+    
+    if (!fgets(recorded_hex, 65, hf)) {
+        fclose(hf);
+        return EZ_ERR_IO_ERROR; // -110
+    }
+    fclose(hf);
+
+    // 3. 執行物理掃描 (64KB Chunks)
+    FILE* df = fopen((const char*)data_file, "rb");
+    if (!df) return EZ_ERR_NOT_FOUND;
+
+    EZ_SHA256_CTX s; // 使用您定義在 sha256.h 的結構
+    ez_sha256_init(&s); 
+
+    while ((bytes_read = fread(buffer, 1, sizeof(buffer), df)) > 0) {
+        ez_sha256_update(&s, buffer, (u32)bytes_read);
+    }
+    fclose(df);
+    
+    ez_sha256_final(&s, digest);
+
+    // 4. 格式化為小寫 Hex (對齊 Python hexdigest().lower())
+    for (u32 i = 0; i < 32; i++) {
+        snprintf(current_hex + (i * 2), 3, "%02x", digest[i]);        
+    }
+
+    return (strncmp(current_hex, recorded_hex, 64) == 0) ? EZ_SUCCESS : EZ_ERR_VERIFY;
+}
+
+/**
+ * [ 🔒 ezSteadyPoint 物理防禦協定 - 簽章產生 ]
+ * 功能：對齊 Python utility.py 的 generate_file_hash
+ * 用途：產出 .hash 檔案供 Python 主機端 verify_file_hash 使用
+ */
+EZ_API EZ_STATUS ez_handshake_generate(ez_pcstr data_file) {
+    ez_char hash_path[512];
+    ez_char hex_result[65] = {0};
+    u8 buffer[65536]; // 🚀 物理對齊 Python 64KB 緩衝
+    u8 digest[32];
+    size_t bytes_read;
+
+    // 1. 開啟原始檔案
+    FILE* df = fopen((const char*)data_file, "rb");
+    if (!df) return EZ_ERR_NOT_FOUND;
+
+    // 2. 物理計算 SHA-256
+    EZ_SHA256_CTX sha_ctx;
+    ez_sha256_init(&sha_ctx);
+
+    while ((bytes_read = fread(buffer, 1, sizeof(buffer), df)) > 0) {
+        ez_sha256_update(&sha_ctx, buffer, (u32)bytes_read);
+    }
+    fclose(df);
+    
+    ez_sha256_final(&sha_ctx, digest);
+
+    // 3. 轉換為小寫 Hex
+    for (u32 i = 0; i < 32; i++) {
+        snprintf(hex_result + (i * 2), 3, "%02x", digest[i]);        
+    }
+
+    // 4. 物理寫入 .hash 檔案
+    snprintf(hash_path, sizeof(hash_path), "%s.hash", (const char*)data_file);
+    FILE* hf = fopen(hash_path, "w");
+    if (!hf) return EZ_ERR_IO_ERROR;
+    
+    fputs(hex_result, hf);
+    fclose(hf);
+
+    return EZ_SUCCESS;
 }

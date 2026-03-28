@@ -329,6 +329,7 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
     <ClCompile Include="C:\Users\user\work\ezdbcore\ez_engine_core.c" />
     <ClCompile Include="C:\Users\user\work\ezdbcore\ez_engine_io.c" />
     <ClCompile Include="C:\Users\user\work\ezdbcore\ez_engine_dba.c" />
+    <ClCompile Include="C:\Users\user\work\ezdbcore\sha256.c" />
     <ClCompile Include="C:\Users\user\work\ezdbcore\utility.c" />
   </ItemGroup>
   <ItemGroup>

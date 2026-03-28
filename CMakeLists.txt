@@ -23,6 +23,7 @@ add_library(ez_dbengine SHARED
     ez_engine_core.c 
     ez_engine_io.c 
     ez_engine_dba.c
+    sha256.c
     utility.c      # 置入 Hash 實作
 )
 
