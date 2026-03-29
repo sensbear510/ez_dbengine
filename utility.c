@@ -7,45 +7,23 @@
 /* [EBF 2.0 專用：FNV-1a 64-bit 物理指紋]  */
 /* [EBF 2.0 專用：RowID + Timestamp 物理指紋] */
 /* 優化重點：引入隱形時間戳，確保同一筆 RowID 在不同時間寫入具有唯一指紋 */
-EZ_API u64 ez_util_compute_hash(ez_pcvoid data, u32 len) {
-    // 1. 保留原本的神經系統攔截
-    dbg_assert(data != NULL);
-    dbg_assert(len > 0 && len < EZ_RECORD_SIZE);    
-
-    if (!data || len == 0 || len > EZ_FINGERPRINT_SIZE ) {
-        err_log("Hash failed: Illegal params.");
-        return EZ_INVALID_HASH; 
-    }
+EZ_API u64 ez_util_compute_hash(EZ_WORKAREA* wa, ez_pcvoid data, u32 len) {
+    if (!wa || !data || len == 0 || len > EZ_FINGERPRINT_SIZE_BY(wa)) return EZ_INVALID_HASH;
 
     const u8* p = (const u8*)data;
     u64 hash = 0xcbf29ce484222325ULL; // FNV offset basis
     
-    // 步驟 A: 混合原始數據 (通常是包含 _row_id 的 16B 標頭)
+    /* 🌟 核心邏輯：p 指向的區塊已包含 [_row_id + _timestamp + user_data]
+       只要這些值在磁碟上沒變，校驗就永遠會通過。 */
     for (u32 i = 0; i < len; i++) {
         hash ^= (u64)p[i];
-        hash *= 0x100000001b3ULL;    // FNV prime
-    }
-
-    /* --- [核心改進：隱形夾帶時間因子] --- */
-    // 取得當前物理時間，作為 Salt 擾動 Hash
-    u64 salt = (u64)time(NULL); 
-    u8* s_ptr = (u8*)&salt;
-    for (int j = 0; j < 8; j++) {
-        hash ^= (u64)s_ptr[j];
         hash *= 0x100000001b3ULL;
     }
-    /* ---------------------------------- */
-    
-    // 2. 極端情況防禦
-    if (hash == EZ_INVALID_HASH) {
-        hash = 0xEBF20260326ULL; 
-    }
-
     return hash;
 }
 
 /* [FDT 自動位移映射器：確保 DBU 介面對齊]  */
-EZ_API EZ_STATUS ez_util_map_fields(EZ_FIELD_MAP* map) {
+EZ_API EZ_STATUS ez_util_map_fields(EZ_WORKAREA* wa, EZ_FIELD_MAP* map) {
     if (!map) return EZ_ERR_SCHEMA;
 
     u16 current_offset = 0;
@@ -53,9 +31,8 @@ EZ_API EZ_STATUS ez_util_map_fields(EZ_FIELD_MAP* map) {
     for (int i = 0; i < EZ_MAX_FDT_NODES && map[i].name[0] != '\0'; i++) {
         map[i].offset = current_offset;
         current_offset += map[i].len;
-
-        if (current_offset > EZ_DATA_SIZE) {
-            err_log("FDT Map Error: Field '%s' total size %d > EZ_DATA_SIZE (%d)", map[i].name, current_offset, EZ_DATA_SIZE);
+        if (current_offset > EZ_DATA_SIZE_BY(wa)) {        
+            err_log("FDT Map Error: Field '%s' total size %d > EZ_DATA_SIZE (%d)", map[i].name, current_offset, EZ_DATA_SIZE_BY(wa));
             return EZ_ERR_SCHEMA;
         }
         dbg_print("FDT AutoMap: [%s] Offset:%d", map[i].name, map[i].offset);

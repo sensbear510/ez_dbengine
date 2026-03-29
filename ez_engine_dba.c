@@ -71,7 +71,7 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(EZ_RESULT_SET* out_set, ez_pcvoid key) {
     }
 
     // 第二階段：分配交割緩衝區 (對齊 EZ_DATA_SIZE) 
-    u32 total_bytes = count * EZ_DATA_SIZE; 
+    u32 total_bytes = count * EZ_DATA_SIZE_BY(wa); 
     ez_pchar result_mem = (ez_pchar)malloc(total_bytes);
     if (!result_mem) { 
         free(cmp_buf); 
@@ -94,24 +94,23 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(EZ_RESULT_SET* out_set, ez_pcvoid key) {
 
         // 2. 批量灌入資料：對齊 .ebf 物理位移與校驗 
         for (u32 n = 0; n < current_batch; n++) {
-            if (rec_cache[n] == 0) continue; 
-            
-            // 計算物理紀錄起點 (EZ_RECORD_SIZE = 128)
-            u64 data_pos = wa->data_start_ptr + ((rec_cache[n] - 1) * EZ_RECORD_SIZE);
+            if (rec_cache[n] == 0) continue;             
+                        
+            u64 data_pos = EZ_RECORD_OFFSET(wa, rec_cache[n]);
             // 計算結果緩衝區寫入點 (EZ_DATA_SIZE = 112)
-            ez_pchar target_ptr = result_mem + ((u64)(processed + n) * EZ_DATA_SIZE);
+            ez_pchar target_ptr = result_mem + ((u64)(processed + n) * EZ_DATA_SIZE_BY(wa));
 
             // [物理提貨]：跳過 EZ_META_SIZE (16B)，提取純淨數據 
-            io_safe_read(wa->io.hFile, data_pos + EZ_META_SIZE, target_ptr, EZ_DATA_SIZE);
+            io_safe_read(wa->io.hFile, data_pos + EZ_META_SIZE, target_ptr, EZ_DATA_SIZE_BY(wa));
 
             // [抽樣物理校驗] (每 100 筆抽查 1 筆) 
             if ((processed + n) % 100 == 0) {
                 EZ_RECORD temp_rec; // 在堆疊分配一個臨時空間存放完整 128B
                 // 1. 讀取完整的 128B 紀錄 (包含 Hash, RowID, Link, Data)
-                io_safe_read(wa->io.hFile, data_pos, &temp_rec, EZ_RECORD_SIZE); 
+                io_safe_read(wa->io.hFile, data_pos, &temp_rec, EZ_RECORD_SIZE_BY(wa)); 
                 
                 // 2. 使用全系統統一的 120B 指紋規範進行校驗
-                u64 calc_hash = ez_util_compute_hash(&temp_rec._row_id, EZ_FINGERPRINT_SIZE);
+                u64 calc_hash = ez_util_compute_hash(wa, &temp_rec._row_id, EZ_FINGERPRINT_SIZE_BY(wa));                
                 
                 if (calc_hash != temp_rec._hash_key) {
                     err_log("CRITICAL: Data Corruption at RecNo %llu", rec_cache[n]);

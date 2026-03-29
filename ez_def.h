@@ -105,17 +105,23 @@ typedef struct {
 } EZ_TAG_INFO;
 
 /* --- 標頭物理空間分配審計 --- */
-#define EZ_PAGE_SIZE          4096
-#define EZ_RECORD_SIZE        128
-#define EZ_DATA_SIZE          104
-#define EZ_META_SIZE          (EZ_RECORD_SIZE - EZ_DATA_SIZE) // 隱藏頭長度 (Hash 8B + RowID 8B) 結構體內有 3 個 u64  (8+8+8=24)。請修改為 24 。
+#define EZ_PAGE_SIZE            4096
+#define EZ_MAX_RECORD_SIZE      EZ_PAGE_SIZE
+#define EZ_META_SIZE            24      // 隱藏頭固定為 24 Bytes (_hash + _row + _link)
+#define EZ_MIN_RECORD_SIZE      128     // 系統支援的最小實體 Size
 
-#define EZ_HEADER_BASE_SIZE   40   // magic(4)+rec(4)+total(8)+ptr(8)+hash(4)+count(4)+flags(4)+pad(4)
-#define EZ_TAG_POOL_SIZE      512  // 8 * 64
-#define EZ_MAX_FDT_NODES      110  // 為了保證 8192 對齊，縮減一組 FDT 空間 // 3520 / 32 = 110 
-#define EZ_FDT_POOL_SIZE      (EZ_MAX_FDT_NODES * 32) // 3520
-#define EZ_HASH_KEY_SIZE    8                                    // _hash_key 佔用的位元組
-#define EZ_FINGERPRINT_SIZE (EZ_RECORD_SIZE - EZ_HASH_KEY_SIZE)  // 120B: 實際參與 Hash 的物理長度
+#define EZ_HEADER_BASE_SIZE     40   // magic(4)+rec(4)+total(8)+ptr(8)+hash(4)+count(4)+flags(4)+pad(4)
+#define EZ_TAG_POOL_SIZE        512  // 8 * 64
+#define EZ_MAX_FDT_NODES        110  // 為了保證 8192 對齊，縮減一組 FDT 空間 // 3520 / 32 = 110 
+#define EZ_FDT_POOL_SIZE        (EZ_MAX_FDT_NODES * 32) // 3520
+#define EZ_HASH_KEY_SIZE        8                                    // _hash_key 佔用的位元組
+// 物理動態MACRO (邏輯運算 - 供函式內部使用)
+#define EZ_RECORD_SIZE_BY(wa)      ((wa)->rec_size)
+#define EZ_FINGERPRINT_SIZE_BY(wa) ((wa)->rec_size - 8)
+#define EZ_RECORD_OFFSET(wa, n)    ((u64)(wa)->data_start_ptr + (((u64)(n) - 1) * (u64)(wa)->rec_size))
+// 🌟 動態數據區長度：可用空間 = 總跨距 - 24B 隱藏頭
+#define EZ_DATA_SIZE_BY(wa)  (EZ_RECORD_SIZE_BY(wa) - EZ_META_SIZE)
+
 
 /* 剩餘 Padding 計算：4096 - 40 - 512 - 3520 = 24 */
 #define EZ_HEADER_FINAL_PAD   (EZ_PAGE_SIZE - EZ_HEADER_BASE_SIZE - EZ_TAG_POOL_SIZE - EZ_FDT_POOL_SIZE)
@@ -199,40 +205,37 @@ typedef struct {
 } EZ_CATCH_SLOT;
 
 /* [3] 物理對齊工作區 (精確 1024B)  */
+/* --- [8] 統一工作區 (WorkArea) - 物理黑盒子自動對齊版 --- */
 EZ_PACKED_START
-typedef struct {
-    /* [1] 完整標頭 (4096B) - 這裡是 FDT/FDL 的物理家園  */
-    // 包含 8 組 Tag 與 3.5K 的 Reserve，足以應對未來的欄位定義擴展
-    EZ_HEADER header; 
-
-    /* [2] 運行狀態與 IO 控點 (128B 對齊)  */
+typedef union {
+    /* [1] 邏輯成員區 (匿名結構：保持原始存取語法) */
     struct {
-        ez_pvoid  hFile;
-        ez_pvoid  hIndex;
-        u32       io_mode;
-        ez_pvoid  hRing;
-    } io;
-    u64       data_start_ptr; 
-    u64       total_recs;     
-    u64       current_rec;    
-    u32       rec_size;       
-    u32       current_order;  
-    ez_bool   eof;            
-    ez_bool   bof;            
-    ez_bool   found;          
-    u8        _runtime_res[64]; // 預留空間給未來的動態 FDT 解析
+        EZ_HEADER header;           // 4096B
+        struct {
+            ez_pvoid  hFile;
+            ez_pvoid  hIndex;
+            u32       io_mode;
+            ez_pvoid  hRing;
+        } io;                       //
+        u64       data_start_ptr; 
+        u64       total_recs;     
+        u64       current_rec;    
+        u32       rec_size;       
+        u32       current_order;  
+        ez_bool   eof;            
+        ez_bool   bof;            
+        ez_bool   found;          
+        u8        _runtime_res[64]; 
+        EZ_GHOST_SLOT ghost_buffer[16]; 
+        u32           ghost_ptr;
+        u32           _res_align; 
+        EZ_CATCH_SLOT catch_pool[20];
+    }; 
 
-    /* [3] 98% 命中率核心 (Ghost + Catch)  */
-    EZ_GHOST_SLOT ghost_buffer[16]; 
-    u32           ghost_ptr;
-    u32           _res_align; 
-    EZ_CATCH_SLOT catch_pool[20];
-    
-    /* [4] 物理自動填充 (確保總長度為 8192)  */
-    // 這保證了 4096 % sizeof(WA) 在陣列佈局上的絕對對齊
-    /* 物理對齊填充：原本是 908，現在減去 19 (64-45=19) */
-    u8  __final_padding[889];
+    /* [2] 物理硬殼區 (自動補齊至 8KB) */
+    u8 _raw_padding[8192]; 
 } EZ_WORKAREA EZ_PACKED_END;
+
 
 /* 物理保險：這行過了，代表你的 EBF 2.0 藍圖進了保險箱  */
 ez_static_assert(sizeof(EZ_WORKAREA) == 8192, "WA_MUST_BE_EXACTLY_8192_BYTES");
@@ -278,23 +281,21 @@ typedef struct {
 
 // 預設的空數據指紋 (當 112B 全為 0 時的預算值，可用於快速校驗)
 #define EZ_EMPTY_HASH       0xcbf29ce484222325ULL
-/* --- [8] EBF 2.0 物理規格定義  --- */
-#define EZ_RECORD_SIZE      128     // 物理紀錄總長 (128 Bytes) 
-#define EZ_DATA_SIZE        104     // 純數據區長度 (128 - 24) 
 
 /* [2] 結構體定義：完全常數化  */
 /* --- [5] EBF 2.0 數據紀錄 (128B 物理鎖定 - Link 加強版)  --- */
 #pragma pack(push, 1)
 typedef struct {
-    u64 _hash_key;         // 8B: 物理指紋 
-    u64 _row_id;           // 8B: 邏輯 ID 
-    u64 _link;             // 8B: 鏈結指標 
-    ez_char data[EZ_DATA_SIZE]; // 104B: 這裡使用常數，確保物理對齊 
+    u64 _hash_key;          // 8B: 物理指紋 
+    u64 _row_id;            // 8B: 邏輯 ID 
+    u64 _timestamp;         // 🌟 8B: 原為 _link，現在作為寫入時的時間戳記 後來又棄用 因為單靠 row_id 就可以保持唯一性了
+    u8 data[];              // 🌟 柔性陣列：純二進位無底洞，長度由 Header 決定 
 } EZ_RECORD;
 #pragma pack(pop)
 
 /* [3] 物理驗證：確保整道牆沒有縫隙  */
-ez_static_assert(sizeof(EZ_RECORD) == EZ_RECORD_SIZE, "PHYSICAL_RECORD_SIZE_MISMATCH");
+ez_static_assert(sizeof(EZ_RECORD) == EZ_META_SIZE, "META_HEADER_MUST_BE_24_BYTES");
+ez_static_assert(offsetof(EZ_RECORD, data) == EZ_META_SIZE, "DATA_PAYLOAD_MUST_START_AT_OFFSET_24");
 
 /* --- [11] 緩衝與分頁常量  --- */
 //#define EZ_PAGE_SIZE        4096    // 基礎 4K 分頁 

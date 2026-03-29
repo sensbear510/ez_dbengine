@@ -82,9 +82,9 @@ EZ_API EZ_STATUS ez_db_verify_schema(EZ_WORKAREA* wa, u32 expected_hash);
 // F. 跨平台 I/O 與工具
 /* 物理統一：阻塞式安全讀取  */
 EZ_API EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
-EZ_API u64       ez_util_compute_hash(ez_pcvoid data, u32 len);
+EZ_API u64 ez_util_compute_hash(EZ_WORKAREA* wa, ez_pcvoid data, u32 len);
 
-EZ_API EZ_STATUS ez_util_map_fields(EZ_FIELD_MAP* map);
+EZ_API EZ_STATUS ez_util_map_fields(EZ_WORKAREA* wa, EZ_FIELD_MAP* map);
 EZ_API ez_void ez_util_pad_blank(u8* str, u32 len);
 EZ_API s32 ez_util_file_replace(ez_pcstr path, ez_pcstr tmp_path);
 EZ_API s32 _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
