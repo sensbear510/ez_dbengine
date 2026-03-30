@@ -51,23 +51,30 @@ static u32 _get_aligned_rec_size(u32 raw_data_len) {
     return 0; // 超過單頁極限，拒絕建檔
 }
 
-static ez_void _cast_char(ez_pchar dest, ez_pcvoid val, u32 len, u32 dec) {
-    u32 in_len = (u32)strlen((const char*)val);
-    u32 cp_len = (in_len > len) ? len : in_len;
-    memcpy(dest, val, cp_len);
-    if (len > cp_len) memset(dest + cp_len, ' ', len - cp_len); // 補空白 
-}
-
 static ez_void _cast_num(ez_pchar dest, ez_pcvoid val, u32 len, u32 dec) {
     char fmt[16];
     snprintf(fmt, sizeof(fmt), "%%%d.%df", len, dec);
     snprintf(dest, len + 1, fmt, *(f64*)val); // 這裡對齊 f64 
 }
 
+/* [A] 物理轉值矩陣 (Casting Matrix) - 支援 B 型態 */
+static ez_void _cast_char(ez_pchar dest, ez_pcvoid val, u32 len, u32 dec) {
+    u32 in_len = (u32)strlen((const char*)val);
+    u32 cp_len = (in_len > len) ? len : in_len;
+    memcpy(dest, val, cp_len);
+    if (len > cp_len) memset(dest + cp_len, 0x20, len - cp_len); // 統一填充 0x20
+}
+
+static ez_void _cast_bin(ez_pchar dest, ez_pcvoid val, u32 len, u32 dec) {
+    if (val) memcpy(dest, val, len); // Binary 物理直達車
+    else memset(dest, 0x00, len);    // 空值補 0x00
+}
+
 static EZ_CAST_FUNC _get_caster(char type) {
     switch(type) {
         case 'N': return _cast_num;
-        default:  return _cast_char; // 'C', 'D', 'L' 統一走字串物理補齊 
+        case 'B': return _cast_bin;   // 🚀 註冊 Binary 通道
+        default:  return _cast_char;  // C, D, L, T 均走字串填充
     }
 }
 
@@ -766,6 +773,44 @@ static u64 _platform_get_fsize(EZ_WORKAREA* wa) {
 #endif
 }
 
+/* --- [7.X 物理層實作：資源安全釋放] --- */
+static ez_void _platform_close(EZ_WORKAREA* wa) {
+    if (!wa) return;
+
+    // 1. 關閉主資料檔 (ebf)
+    if (wa->io.hFile) {
+#ifdef _WIN32
+        if (wa->io.hFile != (ez_pvoid)INVALID_HANDLE_VALUE) CloseHandle((HANDLE)wa->io.hFile);
+#else
+        if ((intptr_t)wa->io.hFile != -1) close((int)(intptr_t)wa->io.hFile);
+#endif
+        wa->io.hFile = NULL;
+    }
+
+    // 2. 關閉獨立掛載的索引檔 (edx) - 隱藏在 runtime 池中
+    ez_pvoid* h_pool = (ez_pvoid*)wa->_runtime_res;
+    for (int i = 0; i < 8; i++) {
+        if (h_pool[i]) {
+#ifdef _WIN32
+            if (h_pool[i] != (ez_pvoid)INVALID_HANDLE_VALUE) CloseHandle((HANDLE)h_pool[i]);
+#else
+            if ((intptr_t)h_pool[i] != -1) close((int)(intptr_t)h_pool[i]);
+#endif
+            h_pool[i] = NULL;
+        }
+    }
+
+    // 3. 關閉舊版單一索引控點 (向下相容防禦)
+    if (wa->io.hIndex) {
+#ifdef _WIN32
+        if (wa->io.hIndex != (ez_pvoid)INVALID_HANDLE_VALUE) CloseHandle((HANDLE)wa->io.hIndex);
+#else
+        if ((intptr_t)wa->io.hIndex != -1) close((int)(intptr_t)wa->io.hIndex);
+#endif
+        wa->io.hIndex = NULL;
+    }
+}
+
 static s32 _ez_internal_verify(EZ_WORKAREA* wa) {
     if (wa->header.magic != 0x00464245) return EZ_ERR_MAGIC;
     
@@ -1005,25 +1050,26 @@ EZ_API s32 ez_db_get_record_vector(ez_pvoid out_struct_array, u32* p_count, u32 
                 f64 val = atof(tmp_num); 
                 memcpy(current_ptr + struct_offset, &val, sizeof(f64));
                 struct_offset += sizeof(f64);
+            } else if (f->type == 'L') {
+                // 🌟 布林映射：'T' 轉為 1, 其餘為 0
+                u8 b_val = (payload_buf[f->offset] == 'T') ? 1 : 0;
+                memcpy(current_ptr + struct_offset, &b_val, sizeof(u8));
+                struct_offset += sizeof(u8);
+            } else if (f->type == 'B') {
+                // 🌟 Binary：原封不動搬運 (不允許 strip_str)
+                memcpy(current_ptr + struct_offset, payload_buf + f->offset, f->len);
+                struct_offset += f->len;
             } else {
-                
-                // 🌟 修正：直接從 payload_buf 提取
+                // 🌟 C, D, T：全字串處理 (不壓縮，ISO 格式直接透傳)
                 ez_char* src = (ez_char*)(payload_buf + f->offset);
                 ez_char* dest = (ez_char*)(current_ptr + struct_offset);
                 
-                if (strip_str == ez_true) {
-                    // UTF-8 安全剝離：僅掃描 ASCII 0x20 (Space)
-                    // UTF-8 非英文字元每個 Byte 均 > 0x7F，絕對不會誤刪
-                    s32 len = (s32)f->len;
-                    while (len > 0 && (ez_u8)src[len - 1] == 0x20) len--;
-                    
-                    memcpy(dest, src, len);
-                    // 關鍵：在 Struct 內部補 \0 且保持對齊長度
-                    if (len < (s32)f->len) {
-                        memset(dest + len, 0x00, f->len - len);
-                    }
+                if (strip_str) {
+                    s32 l = (s32)f->len;
+                    while (l > 0 && (ez_u8)src[l - 1] == 0x20) l--;
+                    memcpy(dest, src, l);
+                    if (l < (s32)f->len) memset(dest + l, 0x00, f->len - l);
                 } else {
-                    // 原始複製 (Clipper 原生思維，保留 0x20)
                     memcpy(dest, src, f->len);
                 }
                 struct_offset += f->len;
@@ -1048,11 +1094,31 @@ static ez_bool _ez_db_normalize_ingress(ez_char* dest, const ez_char* src, u8 ty
     ez_bool is_valid = ez_true;
 
     if (src == NULL) {
-        memset(dest, 0x20, len);
+        memset(dest, (type == 'B') ? 0x00 : 0x20, len);
         return ez_true;
     }
 
-    if (type == 'N') {
+    if (type == 'B') {
+        memcpy(dest, src, len); // Binary 絕對放行
+        return ez_true;
+    }
+
+    if (type == 'D' || type == 'T') {
+        u8 digit_count = 0;
+        for (u32 i = 0; src[i] != '\0' && t_idx < (u32)len; i++) {
+            ez_char c = src[i];
+            // ISO 白名單：數字, -, /, :, 空格, .
+            if ((c >= '0' && c <= '9') || c == '-' || c == '/' || c == ':' || c == ' ' || c == '.') {
+                temp[t_idx++] = c;
+                if (c >= '0' && c <= '9') digit_count++;
+            }
+        }
+        // 結構校驗：Date 須 8 碼，Time 須 14 碼
+        if (digit_count > 0) {
+            if (type == 'D' && digit_count != 8) is_valid = ez_false;
+            if (type == 'T' && digit_count != 14) is_valid = ez_false;
+        }
+    } else if (type == 'N') {
         // --- [數值白名單過濾：0-9, '.', '-'] ---
         ez_bool has_dot = ez_false;
         u32 src_len = (u32)strlen(src);

@@ -78,7 +78,7 @@ typedef void (*EZ_CAST_FUNC)(char* dest, const void* val, unsigned int len, unsi
 EZ_PACKED_START
 typedef struct {
     ez_u8   name[16];   // 16B: 欄位名稱 (UTF-8) 
-    u8      type;       // 1B: 'C','N','D','L','I','M' 
+    u8      type;       // 1B: 'C','N','D','L','I','M','B'
     u8      len;        // 1B: 物理長度 
     u8      dec;        // 1B: 小數位 
     u8      storage;    // 1B: 0:Inline, 1:Remote 

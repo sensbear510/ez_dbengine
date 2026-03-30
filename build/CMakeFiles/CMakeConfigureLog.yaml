@@ -23,37 +23,37 @@ events:
       
       The output was:
       0
-      .NET Framework ??MSBuild ? 17.12.12+1cce77968
-      撌脩???撱箇蔭??2026-03-26 銝? 08:32:28??
+      .NET Framework 的 MSBuild 版本 17.12.12+1cce77968
+      已經開始建置於 2026-03-30 上午 11:02:27。
       
-      蝭\xc2\x80暺?1 (?身?格?) 銝?撠? "C:\\Users\\user\\work\\ezdbcore\\build\\CMakeFiles\\3.29.5-msvc4\\CompilerIdC\\CompilerIdC.vcxproj"??
+      節點 1 (預設目標) 上的專案 "C:\\Users\\user\\work\\ezdbengine\\build\\CMakeFiles\\3.29.5-msvc4\\CompilerIdC\\CompilerIdC.vcxproj"。
       PrepareForBuild:
-        甇?撱箇??桅? "Debug\\"??
-        蝯??撓?箏歇??楊霅臬閮箸?撘?撠??隤日?撅扎\xc2\x80??\xc2\x80閰喟敦鞈?嚗?? https://aka.ms/cpp/structured-output??
-        甇?撱箇??桅? "Debug\\CompilerIdC.tlog\\"??
+        正在建立目錄 "Debug\\"。
+        結構化輸出已啟用。編譯器診斷的格式化將反映錯誤階層。如需詳細資料，請參閱 https://aka.ms/cpp/structured-output。
+        正在建立目錄 "Debug\\CompilerIdC.tlog\\"。
       InitializeBuildStatus:
-        ?望??鈭?"AlwaysCreate"嚗?甇斗迤?典遣蝡?"Debug\\CompilerIdC.tlog\\unsuccessfulbuild"??
-        甇?霈???唾? "Debug\\CompilerIdC.tlog\\unsuccessfulbuild"??
+        由於指定了 "AlwaysCreate"，因此正在建立 "Debug\\CompilerIdC.tlog\\unsuccessfulbuild"。
+        正在變更時間戳記 "Debug\\CompilerIdC.tlog\\unsuccessfulbuild"。
       ClCompile:
         C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\VC\\Tools\\MSVC\\14.42.34433\\bin\\HostX64\\x64\\CL.exe /c /nologo /W0 /WX- /diagnostics:column /Od /D _MBCS /Gm- /EHsc /RTC1 /MDd /GS /fp:precise /Zc:wchar_t /Zc:forScope /Zc:inline /Fo"Debug\\\\" /Fd"Debug\\vc143.pdb" /external:W0 /Gd /TC /FC /errorReport:queue CMakeCCompilerId.c
         CMakeCCompilerId.c
       Link:
         C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\VC\\Tools\\MSVC\\14.42.34433\\bin\\HostX64\\x64\\link.exe /ERRORREPORT:QUEUE /OUT:".\\CompilerIdC.exe" /INCREMENTAL:NO /NOLOGO kernel32.lib user32.lib gdi32.lib winspool.lib comdlg32.lib advapi32.lib shell32.lib ole32.lib oleaut32.lib uuid.lib odbc32.lib odbccp32.lib /MANIFEST /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /manifest:embed /PDB:".\\CompilerIdC.pdb" /SUBSYSTEM:CONSOLE /TLBID:1 /DYNAMICBASE /NXCOMPAT /IMPLIB:".\\CompilerIdC.lib" /MACHINE:X64 Debug\\CMakeCCompilerId.obj
-        CompilerIdC.vcxproj -> C:\\Users\\user\\work\\ezdbcore\\build\\CMakeFiles\\3.29.5-msvc4\\CompilerIdC\\CompilerIdC.exe
+        CompilerIdC.vcxproj -> C:\\Users\\user\\work\\ezdbengine\\build\\CMakeFiles\\3.29.5-msvc4\\CompilerIdC\\CompilerIdC.exe
       PostBuildEvent:
         for %%i in (cl.exe) do @echo CMAKE_C_COMPILER=%%~$PATH:i
         :VCEnd
         CMAKE_C_COMPILER=C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\VC\\Tools\\MSVC\\14.42.34433\\bin\\Hostx64\\x64\\cl.exe
       FinalizeBuildStatus:
-        甇??芷瑼? "Debug\\CompilerIdC.tlog\\unsuccessfulbuild"??
-        甇?霈???唾? "Debug\\CompilerIdC.tlog\\CompilerIdC.lastbuildstate"??
-      撠? "C:\\Users\\user\\work\\ezdbcore\\build\\CMakeFiles\\3.29.5-msvc4\\CompilerIdC\\CompilerIdC.vcxproj" (?身?格?) 撱箇蔭摰???
+        正在刪除檔案 "Debug\\CompilerIdC.tlog\\unsuccessfulbuild"。
+        正在變更時間戳記 "Debug\\CompilerIdC.tlog\\CompilerIdC.lastbuildstate"。
+      專案 "C:\\Users\\user\\work\\ezdbengine\\build\\CMakeFiles\\3.29.5-msvc4\\CompilerIdC\\CompilerIdC.vcxproj" (預設目標) 建置完成。
       
-      撱箇蔭????
-          0 ?郎??
-          0 ?隤?
+      建置成功。
+          0 個警告
+          0 個錯誤
       
-      蝬??? 00:00:01.10
+      經過時間 00:00:01.13
       
       
       Compilation of the C compiler identification source "CMakeCCompilerId.c" produced "CompilerIdC.exe"
@@ -61,7 +61,7 @@ events:
       Compilation of the C compiler identification source "CMakeCCompilerId.c" produced "CompilerIdC.vcxproj"
       
       The C compiler identification is MSVC, found in:
-        C:/Users/user/work/ezdbcore/build/CMakeFiles/3.29.5-msvc4/CompilerIdC/CompilerIdC.exe
+        C:/Users/user/work/ezdbengine/build/CMakeFiles/3.29.5-msvc4/CompilerIdC/CompilerIdC.exe
       
   -
     kind: "try_compile-v1"
@@ -72,8 +72,8 @@ events:
     checks:
       - "Detecting C compiler ABI info"
     directories:
-      source: "C:/Users/user/work/ezdbcore/build/CMakeFiles/CMakeScratch/TryCompile-l6isgy"
-      binary: "C:/Users/user/work/ezdbcore/build/CMakeFiles/CMakeScratch/TryCompile-l6isgy"
+      source: "C:/Users/user/work/ezdbengine/build/CMakeFiles/CMakeScratch/TryCompile-or4w13"
+      binary: "C:/Users/user/work/ezdbengine/build/CMakeFiles/CMakeScratch/TryCompile-or4w13"
     cmakeVariables:
       CMAKE_C_FLAGS: "/DWIN32 /D_WINDOWS /W3"
       CMAKE_C_FLAGS_DEBUG: "/MDd /Zi /Ob0 /Od /RTC1"
@@ -82,40 +82,40 @@ events:
       variable: "CMAKE_C_ABI_COMPILED"
       cached: true
       stdout: |
-        Change Dir: 'C:/Users/user/work/ezdbcore/build/CMakeFiles/CMakeScratch/TryCompile-l6isgy'
+        Change Dir: 'C:/Users/user/work/ezdbengine/build/CMakeFiles/CMakeScratch/TryCompile-or4w13'
         
-        Run Build Command(s): "C:/Program Files/Microsoft Visual Studio/2022/Professional/MSBuild/Current/Bin/amd64/MSBuild.exe" cmTC_e7023.vcxproj /p:Configuration=Debug /p:Platform=x64 /p:VisualStudioVersion=17.0 /v:n
-        .NET Framework ??MSBuild ? 17.12.12+1cce77968
-        撌脩???撱箇蔭??2026-03-26 銝? 08:32:29??
+        Run Build Command(s): "C:/Program Files/Microsoft Visual Studio/2022/Professional/MSBuild/Current/Bin/amd64/MSBuild.exe" cmTC_20096.vcxproj /p:Configuration=Debug /p:Platform=x64 /p:VisualStudioVersion=17.0 /v:n
+        .NET Framework 的 MSBuild 版本 17.12.12+1cce77968
+        已經開始建置於 2026-03-30 上午 11:02:29。
         
-        蝭\xc2\x80暺?1 (?身?格?) 銝?撠? "C:\\Users\\user\\work\\ezdbcore\\build\\CMakeFiles\\CMakeScratch\\TryCompile-l6isgy\\cmTC_e7023.vcxproj"??
+        節點 1 (預設目標) 上的專案 "C:\\Users\\user\\work\\ezdbengine\\build\\CMakeFiles\\CMakeScratch\\TryCompile-or4w13\\cmTC_20096.vcxproj"。
         PrepareForBuild:
-          甇?撱箇??桅? "cmTC_e7023.dir\\Debug\\"??
-          蝯??撓?箏歇??楊霅臬閮箸?撘?撠??隤日?撅扎\xc2\x80??\xc2\x80閰喟敦鞈?嚗?? https://aka.ms/cpp/structured-output??
-          甇?撱箇??桅? "C:\\Users\\user\\work\\ezdbcore\\build\\CMakeFiles\\CMakeScratch\\TryCompile-l6isgy\\Debug\\"??
-          甇?撱箇??桅? "cmTC_e7023.dir\\Debug\\cmTC_e7023.tlog\\"??
+          正在建立目錄 "cmTC_20096.dir\\Debug\\"。
+          結構化輸出已啟用。編譯器診斷的格式化將反映錯誤階層。如需詳細資料，請參閱 https://aka.ms/cpp/structured-output。
+          正在建立目錄 "C:\\Users\\user\\work\\ezdbengine\\build\\CMakeFiles\\CMakeScratch\\TryCompile-or4w13\\Debug\\"。
+          正在建立目錄 "cmTC_20096.dir\\Debug\\cmTC_20096.tlog\\"。
         InitializeBuildStatus:
-          ?望??鈭?"AlwaysCreate"嚗?甇斗迤?典遣蝡?"cmTC_e7023.dir\\Debug\\cmTC_e7023.tlog\\unsuccessfulbuild"??
-          甇?霈???唾? "cmTC_e7023.dir\\Debug\\cmTC_e7023.tlog\\unsuccessfulbuild"??
+          由於指定了 "AlwaysCreate"，因此正在建立 "cmTC_20096.dir\\Debug\\cmTC_20096.tlog\\unsuccessfulbuild"。
+          正在變更時間戳記 "cmTC_20096.dir\\Debug\\cmTC_20096.tlog\\unsuccessfulbuild"。
         ClCompile:
-          C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\VC\\Tools\\MSVC\\14.42.34433\\bin\\HostX64\\x64\\CL.exe /c /Zi /W3 /WX- /diagnostics:column /Od /Ob0 /D _MBCS /D WIN32 /D _WINDOWS /D "CMAKE_INTDIR=\\"Debug\\"" /Gm- /RTC1 /MDd /GS /fp:precise /Zc:wchar_t /Zc:forScope /Zc:inline /Fo"cmTC_e7023.dir\\Debug\\\\" /Fd"cmTC_e7023.dir\\Debug\\vc143.pdb" /external:W3 /Gd /TC /errorReport:queue "C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\share\\cmake-3.29\\Modules\\CMakeCCompilerABI.c"
+          C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\VC\\Tools\\MSVC\\14.42.34433\\bin\\HostX64\\x64\\CL.exe /c /Zi /W3 /WX- /diagnostics:column /Od /Ob0 /D _MBCS /D WIN32 /D _WINDOWS /D "CMAKE_INTDIR=\\"Debug\\"" /Gm- /RTC1 /MDd /GS /fp:precise /Zc:wchar_t /Zc:forScope /Zc:inline /Fo"cmTC_20096.dir\\Debug\\\\" /Fd"cmTC_20096.dir\\Debug\\vc143.pdb" /external:W3 /Gd /TC /errorReport:queue "C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\share\\cmake-3.29\\Modules\\CMakeCCompilerABI.c"
           Microsoft (R) C/C++ Optimizing Compiler Version 19.42.34435 for x64
-          Copyright (C) Microsoft Corporation.  ??甈???銝虫??????押\xc2\x80?
-          cl /c /Zi /W3 /WX- /diagnostics:column /Od /Ob0 /D _MBCS /D WIN32 /D _WINDOWS /D "CMAKE_INTDIR=\\"Debug\\"" /Gm- /RTC1 /MDd /GS /fp:precise /Zc:wchar_t /Zc:forScope /Zc:inline /Fo"cmTC_e7023.dir\\Debug\\\\" /Fd"cmTC_e7023.dir\\Debug\\vc143.pdb" /external:W3 /Gd /TC /errorReport:queue "C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\share\\cmake-3.29\\Modules\\CMakeCCompilerABI.c"
+          Copyright (C) Microsoft Corporation.  著作權所有，並保留一切權利。
+          cl /c /Zi /W3 /WX- /diagnostics:column /Od /Ob0 /D _MBCS /D WIN32 /D _WINDOWS /D "CMAKE_INTDIR=\\"Debug\\"" /Gm- /RTC1 /MDd /GS /fp:precise /Zc:wchar_t /Zc:forScope /Zc:inline /Fo"cmTC_20096.dir\\Debug\\\\" /Fd"cmTC_20096.dir\\Debug\\vc143.pdb" /external:W3 /Gd /TC /errorReport:queue "C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\share\\cmake-3.29\\Modules\\CMakeCCompilerABI.c"
           CMakeCCompilerABI.c
         Link:
-          C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\VC\\Tools\\MSVC\\14.42.34433\\bin\\HostX64\\x64\\link.exe /ERRORREPORT:QUEUE /OUT:"C:\\Users\\user\\work\\ezdbcore\\build\\CMakeFiles\\CMakeScratch\\TryCompile-l6isgy\\Debug\\cmTC_e7023.exe" /INCREMENTAL /ILK:"cmTC_e7023.dir\\Debug\\cmTC_e7023.ilk" /NOLOGO kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib uuid.lib comdlg32.lib advapi32.lib /MANIFEST /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /manifest:embed /DEBUG /PDB:"C:/Users/user/work/ezdbcore/build/CMakeFiles/CMakeScratch/TryCompile-l6isgy/Debug/cmTC_e7023.pdb" /SUBSYSTEM:CONSOLE /TLBID:1 /DYNAMICBASE /NXCOMPAT /IMPLIB:"C:/Users/user/work/ezdbcore/build/CMakeFiles/CMakeScratch/TryCompile-l6isgy/Debug/cmTC_e7023.lib" /MACHINE:X64  /machine:x64 cmTC_e7023.dir\\Debug\\CMakeCCompilerABI.obj
-          cmTC_e7023.vcxproj -> C:\\Users\\user\\work\\ezdbcore\\build\\CMakeFiles\\CMakeScratch\\TryCompile-l6isgy\\Debug\\cmTC_e7023.exe
+          C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\VC\\Tools\\MSVC\\14.42.34433\\bin\\HostX64\\x64\\link.exe /ERRORREPORT:QUEUE /OUT:"C:\\Users\\user\\work\\ezdbengine\\build\\CMakeFiles\\CMakeScratch\\TryCompile-or4w13\\Debug\\cmTC_20096.exe" /INCREMENTAL /ILK:"cmTC_20096.dir\\Debug\\cmTC_20096.ilk" /NOLOGO kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib uuid.lib comdlg32.lib advapi32.lib /MANIFEST /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /manifest:embed /DEBUG /PDB:"C:/Users/user/work/ezdbengine/build/CMakeFiles/CMakeScratch/TryCompile-or4w13/Debug/cmTC_20096.pdb" /SUBSYSTEM:CONSOLE /TLBID:1 /DYNAMICBASE /NXCOMPAT /IMPLIB:"C:/Users/user/work/ezdbengine/build/CMakeFiles/CMakeScratch/TryCompile-or4w13/Debug/cmTC_20096.lib" /MACHINE:X64  /machine:x64 cmTC_20096.dir\\Debug\\CMakeCCompilerABI.obj
+          cmTC_20096.vcxproj -> C:\\Users\\user\\work\\ezdbengine\\build\\CMakeFiles\\CMakeScratch\\TryCompile-or4w13\\Debug\\cmTC_20096.exe
         FinalizeBuildStatus:
-          甇??芷瑼? "cmTC_e7023.dir\\Debug\\cmTC_e7023.tlog\\unsuccessfulbuild"??
-          甇?霈???唾? "cmTC_e7023.dir\\Debug\\cmTC_e7023.tlog\\cmTC_e7023.lastbuildstate"??
-        撠? "C:\\Users\\user\\work\\ezdbcore\\build\\CMakeFiles\\CMakeScratch\\TryCompile-l6isgy\\cmTC_e7023.vcxproj" (?身?格?) 撱箇蔭摰???
+          正在刪除檔案 "cmTC_20096.dir\\Debug\\cmTC_20096.tlog\\unsuccessfulbuild"。
+          正在變更時間戳記 "cmTC_20096.dir\\Debug\\cmTC_20096.tlog\\cmTC_20096.lastbuildstate"。
+        專案 "C:\\Users\\user\\work\\ezdbengine\\build\\CMakeFiles\\CMakeScratch\\TryCompile-or4w13\\cmTC_20096.vcxproj" (預設目標) 建置完成。
         
-        撱箇蔭????
-            0 ?郎??
-            0 ?隤?
+        建置成功。
+            0 個警告
+            0 個錯誤
         
-        蝬??? 00:00:01.12
+        經過時間 00:00:00.86
         
       exitCode: 0
   -

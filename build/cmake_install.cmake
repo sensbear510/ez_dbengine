@@ -1,8 +1,8 @@
-# Install script for directory: C:/Users/user/work/ezdbcore
+# Install script for directory: C:/Users/user/work/ezdbengine
 
 # Set the install prefix
 if(NOT DEFINED CMAKE_INSTALL_PREFIX)
-  set(CMAKE_INSTALL_PREFIX "C:/Program Files/ez_dbengine")
+  set(CMAKE_INSTALL_PREFIX "C:/Program Files (x86)/ez_dbengine")
 endif()
 string(REGEX REPLACE "/$" "" CMAKE_INSTALL_PREFIX "${CMAKE_INSTALL_PREFIX}")
 
@@ -40,5 +40,5 @@ endif()
 
 string(REPLACE ";" "\n" CMAKE_INSTALL_MANIFEST_CONTENT
        "${CMAKE_INSTALL_MANIFEST_FILES}")
-file(WRITE "C:/Users/user/work/ezdbcore/build/${CMAKE_INSTALL_MANIFEST}"
+file(WRITE "C:/Users/user/work/ezdbengine/build/${CMAKE_INSTALL_MANIFEST}"
      "${CMAKE_INSTALL_MANIFEST_CONTENT}")
