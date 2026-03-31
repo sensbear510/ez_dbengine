@@ -4,10 +4,10 @@
     <ClCompile Include="C:\Users\user\work\ezdbengine\ez_engine_core.c">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="C:\Users\user\work\ezdbengine\ez_engine_io.c">
+    <ClCompile Include="C:\Users\user\work\ezdbengine\ez_engine_dba.c">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="C:\Users\user\work\ezdbengine\ez_engine_dba.c">
+    <ClCompile Include="C:\Users\user\work\ezdbengine\ez_engine_io.c">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="C:\Users\user\work\ezdbengine\sha256.c">

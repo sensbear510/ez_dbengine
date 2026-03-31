@@ -174,7 +174,7 @@ ez_dbengine_BINARY_DIR:STATIC=C:/Users/user/work/ezdbengine/build
 ez_dbengine_IS_TOP_LEVEL:STATIC=ON
 
 //Dependencies for the target
-ez_dbengine_LIB_DEPENDS:STATIC=general;kernel32;general;user32;
+ez_dbengine_LIB_DEPENDS:STATIC=general;Kernel32;general;User32;
 
 //Value Computed by CMake
 ez_dbengine_SOURCE_DIR:STATIC=C:/Users/user/work/ezdbengine
