@@ -56,9 +56,10 @@ extern FILE* g_debug_log_out;
 #endif
 
 // 全系統統一叫號：自動帶入檔名、行號、函數名
-#define EZ_AUDIT_LOG(f, msg, val) \
-    err_log("[%s:%d] <%s> Audit Failed on Field '%s': %s (Input: '%s')", \
-            __FILENAME__, __LINE__, __FUNCTION__, f->name, msg, val)
-
+// 簡化定義，讓 err_log 處理底層格式，我們只負責業務邏輯
+#define EZ_AUDIT_LOG(f, fmt, ...) \
+    err_log("<%s:%d> Field '%s' Error: " fmt, \
+            __FUNCTION__, (int)__LINE__, f->name, ##__VA_ARGS__)
+            
 typedef void (*EZ_LOG_CALLBACK)(const char* msg);
 extern EZ_LOG_CALLBACK g_flutter_log_cb; // 這是給 Flutter 用的專線

@@ -2,13 +2,18 @@ EXPORTS
 	g_current_area 	 DATA
 	g_debug_log_out 	 DATA
 	__local_stdio_printf_options
+	__local_stdio_scanf_options
 	_ez_event_read
+	_ez_get_workarea
 	_ez_idx_bulk_insert
+	_ez_internal_compute_fdt_hash
+	_ez_internal_compute_fdt_hash_from_header
 	_ez_ioring_read
 	_ez_uring_read
 	_internal_find_first
 	_platform_write_raw
 	_vfprintf_l
+	_vsscanf_l
 	ez_db_bof
 	ez_db_eof
 	ez_db_found
@@ -25,13 +30,16 @@ EXPORTS
 	ez_dbcommit
 	ez_dbcreate
 	ez_dbdelete
+	ez_dbdeleted
 	ez_dbfield_get
 	ez_dbget_batch_alloc
 	ez_dbgobottom
 	ez_dbgoto
 	ez_dbgotop
+	ez_dbinsert
 	ez_dbpack
 	ez_dbreplace
+	ez_dbrowreplace
 	ez_dbseek
 	ez_dbselect
 	ez_dbsetorder
@@ -58,4 +66,5 @@ EXPORTS
 	fprintf
 	io_safe_read
 	snprintf
+	sscanf
 	vsnprintf

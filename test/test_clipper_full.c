@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "ez_engine.h"
+#include "../source/ez_engine.h"
 #include "ez_table_daily.h" // 對齊您提供的 Compact 結構
 
 #define CSV_SRC "daily_2026-03-19.csv"
@@ -22,11 +22,12 @@ void _parse_csv_row(char* line, char** cols) {
 int main() {
     // 1. 定義符合 ez_table_daily.h 的 Schema
     EZ_FIELD_MAP schema[] = {
-        {"StockCode", 'C', 10, 0, 0}, {"StockName", 'C', 20, 0, 0},
-        {"Open",      'N', 10, 2, 0}, {"High",      'N', 10, 2, 0},
-        {"Low",       'N', 10, 2, 0}, {"Close",     'N', 10, 2, 0},
-        {"Volume",    'N', 12, 0, 0}, {"TradeDate", 'D', 10, 0, 0},
-        {"", 0, 0, 0, 0}
+        {"TradeDate", 'D', 10, 0, 0}, {"StockCode", 'C', 10, 0, 0}, 
+        {"StockName", 'C', 20, 0, 0}, {"Volume",    'N', 12, 0, 0}, 
+        {"Amount",    'N', 12, 2, 0}, {"Open",      'N', 10, 2, 0}, 
+        {"High",      'N', 10, 2, 0}, {"Low",       'N', 10, 2, 0}, 
+        {"Close",     'N', 10, 2, 0}, {"Diff",      'N', 10, 2, 0}, 
+        {"Count",     'N', 10, 2, 0}
     };
 
     printf("🏗️  [Phase 1] Creating EBF Database...\n");

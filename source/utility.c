@@ -4,25 +4,13 @@
 #include <string.h>
 #include "sha256.h"  // <--- 改用您專案內部的輕量實作，不再找 openssl
 
-/* --- [正直驗證] Handle 物理准入開關 --- */
-/* * 邏輯：傳入要檢查的 h (u64) 與當前 wa。
- * 只有當外部傳入的指紋與 wa 內部 FDT 即時算的指紋完全吻合時，才准許動磁碟。
- */
-#define EZ_VALID_FDT_HANDLE(check_h, wa) \
-    ((ez_bool)((check_h) != EZ_INVALID_HASH && \
-               (check_h) == ez_util_compute_fdt_hash(wa)))
-
-               /**
- * [ 🔒 內部物理指紋計算 ]
- * 不開放給外部 API，僅供引擎初始化 (dbuse) 與 內部驗證 (Macro) 使用。
- */
-u64 _ez_internal_compute_fdt_hash(EZ_WORKAREA* wa) {
-    if (!wa || wa->header.field_count == 0) return EZ_INVALID_HASH;
+u64 _ez_internal_compute_fdt_hash_from_header(const EZ_HEADER* hdr) {
+    if (!hdr || hdr->field_count == 0) return EZ_INVALID_HASH;
 
     u64 hash = 0xcbf29ce484222325ULL; // FNV offset basis
 
-    for (u32 i = 0; i < wa->header.field_count && i < EZ_MAX_FDT_NODES; i++) {
-        EZ_FIELD_NODE* node = &wa->header.fdt_pool[i]; //
+    for (u32 i = 0; i < hdr->field_count && i < EZ_MAX_FDT_NODES; i++) {
+        const EZ_FIELD_NODE* node = &hdr->fdt_pool[i]; //
 
         /* DNA 提取：跳過 name[16]，僅計算物理屬性 */
         const u8* dna_ptr = (const u8*)node + 16; 
@@ -33,7 +21,15 @@ u64 _ez_internal_compute_fdt_hash(EZ_WORKAREA* wa) {
             hash *= 0x100000001b3ULL; // FNV prime
         }
     }
-    return hash;
+    return hash;    
+}
+
+/**
+ * [ 🔒 內部物理指紋計算 ]
+ * 不開放給外部 API，僅供引擎初始化 (dbuse) 與 內部驗證 (Macro) 使用。
+ */
+u64 _ez_internal_compute_fdt_hash(EZ_WORKAREA* wa) {
+    return _ez_internal_compute_fdt_hash_from_header(&wa->header);
 }
 
 /* [EBF 2.0 專用：FNV-1a 64-bit 物理指紋]  */

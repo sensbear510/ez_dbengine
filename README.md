@@ -6,7 +6,7 @@
 ![Architecture](https://img.shields.io/badge/Arch-64--bit-critical.svg)
 
 **ez_dbengine** is an ultra-lightweight, high-performance local database engine written in pure C/C++. It is designed for extreme I/O performance and seamless cross-platform FFI (e.g., Flutter/Dart) integration.  
-**ez_dbengine** 是一個極致輕量、高效能的區域型資料庫操作套件 (Local Database Engine)，使用純 C/C++ 語言打造，專為極致 I/O 效能與跨平台 FFI (如 Flutter/Dart) 整合而設計。
+**ez_dbengine** 是一個輕量、高效能的區域型資料庫操作套件 (Local Database Engine)，使用純 C/C++ 語言打造，專為極致 I/O 效能與跨平台 FFI (如 Flutter/Dart) 整合而設計。
 
 The core objective of this project is to bring the intuitive, blazing-fast database operation philosophy of the early **Clipper / FoxPro** era into modern applications. We retained the familiar Xbase cursor navigation 
 semantics while replacing the underlying layer with a modern, customized index structure and high-concurrency I/O models, completely solving the historical pain points of traditional desktop databases.  
@@ -23,14 +23,15 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 ## 💡 Core Philosophy / 核心設計理念
 
 ### 1. Resurrecting Clipper / FoxPro Semantics (復刻 Clipper / FoxPro 操作語義)
-No need for tedious SQL query assembly or ORM mapping. `ez_dbengine` provides native, intuitive cursor operation commands (e.g., `SKIP`, `GOTO`, `SEEK`, `EOF`). This makes data processing logic highly compact, especially suitable for business logic scenarios requiring record-by-record scanning and real-time calculations on massive local datasets.  
-不再需要繁瑣的 SQL 語句組裝與 ORM 映射。`ez_dbengine` 提供原生、直覺的游標操作指令（如 `SKIP`, `GOTO`, `SEEK`, `EOF`）。這讓資料處理邏輯更加緊湊，特別適合需要對本地端大量數據進行逐筆掃描、即時計算的商務邏輯場景。
+No need for tedious SQL query assembly or ORM mapping. `ez_dbengine` provides native, intuitive cursor operation commands (e.g., `SKIP`, `GOTO`, `SEEK`, `EOF`, `BOF`). This makes data processing logic highly compact, especially suitable for business logic scenarios requiring record-by-record scanning and real-time calculations on massive local datasets.  
+不再需要繁瑣的 SQL 語句組裝與 ORM 映射。`ez_dbengine` 提供原生、直覺的游標操作指令（如 `SKIP`, `GOTO`, `SEEK`, `EOF`, `BOF`）。這讓資料處理邏輯更加緊湊，特別適合需要對本地端大量數據進行逐筆掃描、即時計算的商務邏輯場景。
 
 ### 2. Ending the "Broken Index" Nightmare (終結「索引斷鍊」的歷史痛點)
 The greatest pain point for early Clipper/FoxPro developers was frequent "index corruption" and endless `REINDEX`ing. This engine utilizes a **custom robust index data structure** coupled with a **120B physical fingerprint verification mechanism**, ensuring an absolute binding between data records and index tags. Even under unexpected power losses or heavy write scenarios, index stability is maintained.  
 早期的 Clipper/FoxPro 開發者最痛苦的莫過於頻繁的「索引損壞」與無止盡的 `REINDEX`。本引擎採用了**自定義的強健索引資料結構**與**物理指紋驗證機制**，確保資料紀錄與索引標籤之間的絕對綁定。即使在異常斷電或頻繁寫入的情況下，也能維持索引的穩定性，大幅降低維護成本。
 Automated Shadow Mounting (全自動影子掛載): When calling ez_dbuse, the engine automatically scans and mounts up to 8 corresponding .edx files based on the header's inline_tags, eliminating manual index management.  
 (呼叫 ez_dbuse 時，引擎會根據標頭定義自動掃描並掛載最多 8 組 .edx 檔案，徹底實現索引管理自動化。) 
+
 
 Integrity Write Lock (數據一致性物理鎖): ez_dbappend strictly verifies index handles; if a defined index file is missing, the write operation is rejected to ensure data-index synchronization.  
 (ez_dbappend 嚴格校驗索引控點，若定義的索引檔缺失，將強制拒絕寫入，從根源確保數據與索引的絕對同步。)
@@ -50,13 +51,32 @@ Through an underlying 64-Slot Ring Buffer and Lock-free atomic polling mechanism
 ## ✨ Technical Features / 底層技術特性
 
 * **🧱 Absolute Physical Alignment / 絕對物理對齊 (空間換取效率)**
-  Drops performance penalties of dynamic lengths. The entire table uses `0x20` (Space) physical padding, preventing sparse files, and locking every record strictly to a 128-byte boundary.  
-  採用動態對齊長度推進IO效能，全表採用 `0x20` (Space) 實體填充，避免檔案系統空洞，所有紀錄精確鎖定在 邊界。
+  Leverages dynamic length alignment to boost I/O performance. The entire table utilizes 0x20 (Space) physical padding to eliminate file system sparse holes. Every record is precisely locked to a 4K-factor boundary (ranging from 128B to 4096B) based on its schema size, achieving extreme flash memory page alignment.  
+  採用動態對齊長度推進IO效能，全表採用 `0x20` (Space) 實體填充，避免檔案系統空洞，所有紀錄根據結構大小，精確鎖定於 4K 因數邊界 (128B ~ 4096B)，實現極致的快閃記憶體分頁對齊。
 * **🛡️ Physical Fingerprint / 物理指紋防禦 (FNV-1a)**
   Every record carries a 64-bit Hash verification covering `_row_id`, `_timestamp`, and the `user data[]`. Silent corruption is strictly prevented.  
   每筆紀錄自帶 64-bit Hash 驗證。防禦範圍涵蓋 `_row_id`、`_timestamp` 與 `用戶數據區`，任何硬碟層級的靜默損壞皆無所遁形。
 * **🔄 Dynamic Schema Evolution / 動態結構演進**
-  
+
+### 📂 Project Layout / 目錄結構
+
+```text
+.
+├── source/           # Core Engine Source Code (.c, .h)
+├── test/             # Unit Tests & Sample Data (.ebf, .edx)
+├── include/          # Public API Headers (Optional)
+├── build/            # Build Artifacts & Binaries
+├── docs/             # Documentation & README images
+└── CMakeLists.txt    # Global Build Configuration
+
+.
+├── source/           # 核心引擎 (.c, .h)
+├── test/             # 壓力測試與測試數據 (.ebf, .edx)
+├── include/          # 公開標頭檔 (選用)
+├── build/            # 經由 CMake 的編譯輸出
+└── CMakeLists.txt    # 全域跨平台編譯設定
+
+```
 
 ## 📚 核心指令集 (Core API Reference)
 This engine's API design pays close attention to Xbase semantics and has undergone physical-level optimizations for C language features. The following is a list of the core supported commands:  

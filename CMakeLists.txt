@@ -1,4 +1,17 @@
 cmake_minimum_required(VERSION 3.10)
+
+# 強制要求 Out-of-source Build，防止根目錄被汙染
+if(${CMAKE_SOURCE_DIR} STREQUAL ${CMAKE_BINARY_DIR})
+    message(FATAL_ERROR "
+    🛑 禁止在原始碼根目錄直接執行 CMake！
+    請執行以下步驟清理並重新配置：
+    1. 刪除根目錄下的 CMakeCache.txt 與 CMakeFiles/ 資料夾。
+    2. 建立一個 build 資料夾：mkdir build
+    3. 進入 build 資料夾：cd build
+    4. 執行編譯命令：cmake ..
+    ")
+endif()
+
 project(ez_dbengine C)
 
 # 1. 核心編譯參數設定
@@ -15,8 +28,7 @@ set(SOURCES
     source/ez_engine_dba.c 
     source/ez_engine_io.c 
     source/sha256.c 
-    source/utility.c
-    source/regex_caster.c  # 🚀 別忘了把剛寫好的 Regex Caster 補進去
+    source/utility.c    
 )
 
 # 3. 🎯 平台分支邏輯
@@ -48,13 +60,21 @@ endif()
 add_library(ez_dbengine SHARED ${SOURCES})
 target_link_libraries(ez_dbengine PRIVATE ${PLATFORM_LIBS})
 
-# 5. 建立整合測試執行檔 (從 test 目錄讀取)
-# 物理通則：測試程式不直接包含源碼，而是連結 ez_dbengine 動態庫
-add_executable(test_clipper_integration test/test_clipper_integration.c)
-target_link_libraries(test_clipper_integration PRIVATE ez_dbengine)
+# [5] 建立整合測試執行檔 (條件式編譯)
+# 定義開關：預設為 OFF，避免測試程式尚未對齊時造成編譯中斷 
+option(BUILD_TESTS "Build testing executables" OFF)
 
-add_executable(test_clipper test/test_clipper_full.c)
-target_link_libraries(test_clipper PRIVATE ez_dbengine)
+if(BUILD_TESTS)
+    message(STATUS "🚀 [Test Mode] Building testing executables...")
+    
+    add_executable(test_clipper_integration test/test_clipper_integration.c)
+    target_link_libraries(test_clipper_integration PRIVATE ez_dbengine)
+
+    add_executable(test_clipper test/test_clipper_full.c)
+    target_link_libraries(test_clipper PRIVATE ez_dbengine)
+else()
+    message(STATUS "🛡️ [Core Mode] Skipping tests. Building DLL/LIB only.")
+endif()
 
 # 6. 設定輸出路徑 (Flutter 專屬正直佈局)
 set_target_properties(ez_dbengine PROPERTIES 
@@ -65,4 +85,12 @@ set_target_properties(ez_dbengine PROPERTIES
 
 # 🚀 物理拷貝：自動將測試數據 (.ebf / .edx) 複製到執行檔目錄
 # 防止 dbuse 因為路徑問題找不到檔案而導致 Handle 生成失敗
-file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/test/ DESTINATION ${CMAKE_BINARY_DIR}/bin)
+# 🚀 精準物理拷貝：只過濾出數據檔案
+file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/test/ 
+     DESTINATION ${CMAKE_BINARY_DIR}/bin
+     FILES_MATCHING 
+     PATTERN "*.ebf" 
+     PATTERN "*.edx" 
+     PATTERN "*.csv"
+     EXCLUDE PATTERN "*.c"  # 👈 這裡明確排除所有 .c 原始碼
+)

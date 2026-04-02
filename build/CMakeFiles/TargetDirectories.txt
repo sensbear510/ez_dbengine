@@ -1,5 +1,3 @@
 C:/Users/user/work/ezdbengine/build/CMakeFiles/ez_dbengine.dir
-C:/Users/user/work/ezdbengine/build/CMakeFiles/test_clipper_integration.dir
-C:/Users/user/work/ezdbengine/build/CMakeFiles/test_clipper.dir
 C:/Users/user/work/ezdbengine/build/CMakeFiles/ALL_BUILD.dir
 C:/Users/user/work/ezdbengine/build/CMakeFiles/ZERO_CHECK.dir

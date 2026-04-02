@@ -25,6 +25,19 @@
     #define EZ_ATOMIC_SET(ptr, val)  __sync_lock_test_and_set(ptr, val)
 #endif
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4200) // 暫時關閉零長度陣列警告
+#endif
+
+#ifndef EZ_NULL
+    #ifdef __cplusplus
+        #define EZ_NULL 0
+    #else
+        #define EZ_NULL ((void *)0)
+    #endif
+#endif
+
 typedef uint8_t   u8;    typedef int8_t    s8;
 typedef uint16_t  u16;   typedef int16_t   s16;
 typedef uint32_t  u32;   typedef int32_t   s32;
@@ -40,8 +53,9 @@ typedef char           ez_utf8;
 typedef void* ez_pvoid;         
 typedef const void* ez_pcvoid;  
 typedef void           ez_void;
-typedef const u8* ez_pcstr;   
 typedef char* ez_pchar;
+typedef const char* ez_pcstr; 
+
 typedef u8* ez_pstr;    
 
 #define ez_true  1
@@ -71,6 +85,14 @@ typedef u8* ez_pstr;
     #define EZ_PACKED_START
     #define EZ_PACKED_END   __attribute__((packed))
 #endif
+
+/* --- [正直驗證] Handle 物理准入開關 --- */
+/* * 邏輯：傳入要檢查的 h (u64) 與當前 wa。
+ * 只有當外部傳入的指紋與 wa 內部 FDT 即時算的指紋完全吻合時，才准許動磁碟。
+ */
+#define EZ_VALID_FDT_HANDLE(check_h, wa) \
+    ((ez_bool)((check_h) != EZ_INVALID_HASH && \
+               (check_h) == _ez_internal_compute_fdt_hash(wa)))
 
 // 2. 轉型函式指標類型 (解決 EZ_CAST_FUNC 未定義)
 typedef void (*EZ_CAST_FUNC)(char* dest, const void* val, unsigned int len, unsigned int dec);
@@ -330,3 +352,41 @@ typedef enum {
     EZ_ERR_IO_JET_FAIL    = -70, // 非同步噴射 I/O (io_uring/IoRing) 提交失敗 
     EZ_ERR_WORKAREA_FULL  = -71  // 16 組 WorkArea 已全部佔滿 
 } EZ_RUNTIME_STATUS;
+
+#define MAX_WORKAREAS    16
+
+typedef struct {
+    u64          m_fdthandle;   
+    EZ_WORKAREA* m_pwork; 
+} EZ_WORKTABLE;
+
+// 告訴編譯器：這些變數在別的地方（core.obj），請去那裡找
+extern EZ_WORKAREA g_workareas[MAX_WORKAREAS]; 
+extern u32 g_current_area;
+extern u64 _ez_internal_compute_fdt_hash(EZ_WORKAREA* wa);
+
+
+// --- 🎯 這裡就是你想要的全系統門神 Macro ---
+#define CUR_WA  (&g_workareas[g_current_area])
+
+// 🛡️ 門神進化：TAKE_GATE_LOCK
+// 不再只是看 Index，而是每一次操作都要現場計算 FDT Hash 與傳入的 h 比對。
+
+/* --- ez_def.h --- */
+#define EZ_TAKE_GATE_LOCK(check_h) \
+    do { \
+        /* 1. 邊界防禦 (攔截 -1 或 16+) */ \
+        if (g_current_area >= MAX_WORKAREAS) return EZ_ERR_INVALID_WA; \
+        \
+        EZ_WORKAREA* _wa = &g_workareas[g_current_area]; \
+        \
+        /* 2. 生存檢查 (Magic Number) */ \
+        if (_wa->header.magic != 0x00464245) return EZ_ERR_INVALID_WA; \
+        \
+        /* 3. 🚀 進化驗證：數位指紋對位 */ \
+        /* 這裡調用你 extern 的 _ez_internal_compute_fdt_hash 進行現場核擊 */ \
+        if ((u64)(check_h) != _ez_internal_compute_fdt_hash(_wa)) { \
+            err_log("正直攔截: 結構指紋不符！Slot %u 操作遭拒絕", g_current_area); \
+            return EZ_ERR_VERIFY; \
+        } \
+    } while (0)

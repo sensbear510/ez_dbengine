@@ -6,6 +6,7 @@
 /* [1] 外部 I/O 與工具宣告 */
 extern s32 io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
 extern s32 _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
+extern EZ_WORKAREA* _ez_get_workarea(u64 h);
 
 /* [2] 內部搜尋：在索引檔 (.edx) 中定位第一個匹配項  */
 static s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key, ez_pchar cmp_buf) {
@@ -34,8 +35,11 @@ static s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key
 }
 
 /* [3] 批量提貨 API：向量化交割純淨 112B 用戶數據  */
-EZ_API EZ_STATUS ez_dbget_batch_alloc(EZ_RESULT_SET* out_set, ez_pcvoid key) {
-    EZ_WORKAREA* wa = &g_workareas[g_current_area];
+EZ_API EZ_STATUS ez_dbget_batch_alloc(u64 h, EZ_RESULT_SET* out_set, ez_pcvoid key) {
+
+    EZ_WORKAREA* wa = _ez_get_workarea(h);
+    if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
+
     if (wa->io.hFile == NULL || wa->current_order == 0) return EZ_ERR_INVALID_WA;    
     
     // 從 8K WA 的 Header 抓取目前 Order 的索引標籤 
