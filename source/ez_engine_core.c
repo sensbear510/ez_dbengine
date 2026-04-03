@@ -839,11 +839,24 @@ EZ_API s32 ez_db_reconstruct(u64 h, ez_pcstr path, EZ_MIGRATE_REPORT* report) {
                     
                     ez_char clean_tmp[EZ_MAX_RECORD_SIZE];
                     memset(clean_tmp, 0x20, new_f->len);
-                    
-                    // 從舊偏移提取資料 -> 透過門神進行新結構的型態審計與物理補位
-                    // 這裡保證了即使舊資料不合規，新資料也會被洗成正直的格式
-                    _ez_db_field_auditor(clean_tmp, (ez_pcstr)(p_old->data + old_fdt[k].offset), new_f->type, new_f->len);
 
+                    // 🚀 正直修正：檢查審計結果，不合規就地正法 (中斷)
+                    if (!_ez_db_field_auditor(clean_tmp, (ez_pcstr)(p_old->data + old_fdt[k].offset), new_f->type, new_f->len)) {
+                        err_log("正直攔截: RowID %llu 的欄位 [%s] 資料無法轉換為新定義型態 [%c]", i, new_f->name, new_f->type);
+                        
+                        // 1. 紀錄報告並標記失敗
+                        if (report) {
+                            report->status = 1; // 已自動回滾
+                            report->error_code = EZ_ERR_TYPE_MISMATCH;
+                            snprintf(report->message, 128, "Data mismatch at Row %llu Field %s", i, new_f->name);
+                        }
+                        
+                        // 2. 物理撤回
+                        _platform_close(&tmp_wa);
+                        _platform_file_delete(tmp_path);
+                        
+                        return EZ_ERR_MIGRATE_FAIL; // ❌ 變更失敗，原始 EBF 毫髮無傷
+                    }
                     // 執行物理轉值與對齊寫入新 Stride
                     _get_caster(new_f->type)((ez_pchar)(p_new->data + new_f->offset), clean_tmp, new_f->len, new_f->dec);
                     break; // 找到對應欄位，跳出內循環
