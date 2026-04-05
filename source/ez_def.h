@@ -86,7 +86,7 @@ typedef u8* ez_pstr;
     #define EZ_PACKED_END   __attribute__((packed))
 #endif
 
-/* --- [正直驗證] Handle 物理准入開關 --- */
+/* --- [驗證] Handle 物理准入開關 --- */
 /* * 邏輯：傳入要檢查的 h (u64) 與當前 wa。
  * 只有當外部傳入的指紋與 wa 內部 FDT 即時算的指紋完全吻合時，才准許動磁碟。
  */
@@ -113,18 +113,33 @@ EZ_PACKED_END
 /* 物理保險：如果 sizeof 跟我不一樣，編譯直接失敗 */
 ez_static_assert(sizeof(EZ_FIELD_NODE) == EZ_FIELD_NODE_SIZE, "NODE_SIZE_MUST_BE_32");
 
-#pragma pack(push, 1)
-
 /* --- [3] 索引標籤資訊 (64B) --- */
+#pragma pack(push, 1)
 typedef struct {
-    ez_char tag_name[32];
-    u32     key_len;
-    u32     key_type;
-    u64     root_ptr;      
-    u64     node_count;    
-    u32     is_descending;    
-    u32     h_slot;
+    /* --- [00-63] 擴張後的索引名稱 (64 Bytes) --- */
+    ez_char tag_name[64];      // 🌟 空間倍增，減少無意義 Padding
+
+    /* --- [64-79] 原始核心元數據 (16 Bytes) --- */
+    u32     key_len;           // 複合鍵總長
+    u32     key_type;          // 索引類型
+    u64     root_ptr;          // 索引起點
+
+    /* --- [80-95] 導航與控點 (16 Bytes) --- */
+    u64     node_count;        // 節點總數
+    u32     is_descending;     // 排序方向
+    u32     h_slot;            // 🚀 重要：控制項派發槽位
+
+    /* --- [96-127] 複合鍵物理坑位 (32 Bytes) --- */
+    u16     field_offsets[8];  // 8 組欄位偏移量
+    u8      field_lens[8];     // 8 組欄位長度
+    u8      field_count;       // 實際欄位數
+    u8      _final_pad[7];     // 🌟 最後的物理修整，達成 128B
 } EZ_TAG_INFO;
+#pragma pack(pop)
+
+/* 物理保險：這行沒過，代表 Page 1 標頭會崩塌 */
+ez_static_assert(sizeof(EZ_TAG_INFO) == 128, "TAG_INFO_MUST_BE_128_BYTES");
+
 
 /* --- 標頭物理空間分配審計 --- */
 #define EZ_PAGE_SIZE            4096
@@ -133,10 +148,12 @@ typedef struct {
 #define EZ_MIN_RECORD_SIZE      128     // 系統支援的最小實體 Size
 
 #define EZ_HEADER_BASE_SIZE     40   // magic(4)+rec(4)+total(8)+ptr(8)+hash(4)+count(4)+flags(4)+pad(4)
-#define EZ_TAG_POOL_SIZE        512  // 8 * 64
-#define EZ_MAX_FDT_NODES        110  // 為了保證 8192 對齊，縮減一組 FDT 空間 // 3520 / 32 = 110 
-#define EZ_FDT_POOL_SIZE        (EZ_MAX_FDT_NODES * 32) // 3520
+#define EZ_TAG_POOL_SIZE        1024  // 8 * 128
+#define EZ_MAX_FDT_NODES        94   // 為了保證 8192 對齊，縮減一組 FDT 空間 // 3008 / 32 = 94 
+#define EZ_FDT_NODE_SIZE        32 
+#define EZ_FDT_POOL_SIZE        (EZ_MAX_FDT_NODES * EZ_FDT_NODE_SIZE) // 94 X 32 = 3008
 #define EZ_HASH_KEY_SIZE        8                                    // _hash_key 佔用的位元組
+#define EZ_MAX_TAGS             8
 // 物理動態MACRO (邏輯運算 - 供函式內部使用)
 #define EZ_RECORD_SIZE_BY(wa)      ((wa)->rec_size)
 #define EZ_FINGERPRINT_SIZE_BY(wa) ((wa)->rec_size - 8)
@@ -145,17 +162,17 @@ typedef struct {
 #define EZ_DATA_SIZE_BY(wa)  (EZ_RECORD_SIZE_BY(wa) - EZ_META_SIZE)
 
 
-/* 剩餘 Padding 計算：4096 - 40 - 512 - 3520 = 24 */
+/* 剩餘 Padding 計算：4096 - 40 - 1024 - 3008 = 24 */
 #define EZ_HEADER_FINAL_PAD   (EZ_PAGE_SIZE - EZ_HEADER_BASE_SIZE - EZ_TAG_POOL_SIZE - EZ_FDT_POOL_SIZE)
 
 /* --- [4] EBF 2.0 緩衝標頭 (4096B Metadata Cache)  --- */
 /* * [物理校準] Page 0 絕對對齊 (4096 Bytes)
  * 1. 基礎 Meta (Base):    40 Bytes  (由 EZ_HEADER_BASE_SIZE 定義) 
- * 2. 索引池 (Tags):      512 Bytes  (8 組 * 64B) 
- * 3. 欄位池 (FDT):      3520 Bytes  (110 組 * 32B) 
+ * 2. 索引池 (Tags):     1024 Bytes  (8 組 * 128B) 
+ * 3. 欄位池 (FDT):      3008 Bytes  (94 組 * 32B) 
  * 4. 尾部填充 (Pad):       24 Bytes  (由 EZ_HEADER_FINAL_PAD 定義) 
  * -----------------------------------------------------------
- * 總計 (Total):         4096 Bytes  (40 + 512 + 3520 + 24) 
+ * 總計 (Total):         4096 Bytes  (40 + 1024 + 3008 + 24) 
  */
 typedef struct {
     u32 magic;             // 0x00464245 
@@ -167,15 +184,16 @@ typedef struct {
     u32 flags;             // 髒標記 
     u32 _reserved_align;   // 補足對齊位元 
     
-    EZ_TAG_INFO inline_tags[8]; // 內嵌 8 組 Tag (512B) 
+    EZ_TAG_INFO inline_tags[EZ_MAX_TAGS]; // 內嵌 8  組 Tag (8 X 128B = 1024B) 
     
-    /* 正名：將 3552B 的 reserve 轉化為 111 個物理節點 */
+    /* 正名：將 3008B 的 reserve 轉化為 94 個物理節點 */
     EZ_FIELD_NODE fdt_pool[EZ_MAX_FDT_NODES]; 
     /* 補齊最後的 32 Bytes 確保 Header 是 4096 */
     u8  _header_final_pad[EZ_HEADER_FINAL_PAD];
 } EZ_HEADER;
 
-
+/* 物理保險：這行過了，Page 1 才算真正正直 */
+ez_static_assert(sizeof(EZ_HEADER) == 4096, "HEADER_ALIGNMENT_FAILURE_MUST_BE_4096");
 /* --- [5] EBF 2.0 數據紀錄 (128B 物理鎖定)  --- */
 
 
@@ -328,7 +346,7 @@ ez_static_assert(offsetof(EZ_RECORD, data) == EZ_META_SIZE, "DATA_PAYLOAD_MUST_S
 /* 確保 WorkArea 總長與常量掛鉤  */
 #define EZ_WORKAREA_SIZE    (EZ_PAGE_SIZE * 2)
 
-// 物理保險：確保 64 位元環境
+// 物理保險：確保 64 位元環境F
 ez_static_assert(sizeof(ez_pvoid) == 8, "EZ_ENGINE_REQUIRES_64BIT_ENVIRONMENT");
 typedef enum {
     EZ_ERR_TYPE_MISMATCH  = -30,    // 踢回：這不是合法的布林文字
@@ -350,7 +368,9 @@ typedef enum {
 
     /* --- 🔋 系統資源與異常 (System & Resource) --- */
     EZ_ERR_IO_JET_FAIL    = -70, // 非同步噴射 I/O (io_uring/IoRing) 提交失敗 
-    EZ_ERR_WORKAREA_FULL  = -71  // 16 組 WorkArea 已全部佔滿 
+    EZ_ERR_WORKAREA_FULL  = -71, // 16 組 WorkArea 已全部佔滿 
+    /* --- 每筆資料大小大於 4K */
+    EZ_ERR_ROW_OVERFLOW   = -80  // 發現每筆料的大小超過 4K 或沒對齊
 } EZ_RUNTIME_STATUS;
 
 #define MAX_WORKAREAS    16
@@ -386,7 +406,7 @@ extern u64 _ez_internal_compute_fdt_hash(EZ_WORKAREA* wa);
         /* 3. 🚀 進化驗證：數位指紋對位 */ \
         /* 這裡調用你 extern 的 _ez_internal_compute_fdt_hash 進行現場核擊 */ \
         if ((u64)(check_h) != _ez_internal_compute_fdt_hash(_wa)) { \
-            err_log("正直攔截: 結構指紋不符！Slot %u 操作遭拒絕", g_current_area); \
+            err_log("攔截: 結構指紋不符！Slot %u 操作遭拒絕", g_current_area); \
             return EZ_ERR_VERIFY; \
         } \
     } while (0)

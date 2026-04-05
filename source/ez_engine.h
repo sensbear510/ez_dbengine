@@ -100,3 +100,6 @@ EZ_API EZ_STATUS ez_db_get_record_vector(u64 h,ez_pvoid out_struct_array, u32* p
 
 EZ_API EZ_STATUS ez_handshake_verify(ez_pcstr data_file);
 EZ_API EZ_STATUS ez_handshake_generate(ez_pcstr data_file);
+
+EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str);
+EZ_API EZ_STATUS ez_dbreindex(u64 h);

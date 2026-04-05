@@ -177,6 +177,10 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
       <Project>{1AE87427-4A84-3CE5-AFC7-403913A2613B}</Project>
       <Name>ez_dbengine</Name>
     </ProjectReference>
+    <ProjectReference Include="C:\Users\user\work\ezdbengine\build\ez_stress_master.vcxproj">
+      <Project>{BE47CA9C-DC51-33C5-8EC7-9E84E0A82EFC}</Project>
+      <Name>ez_stress_master</Name>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

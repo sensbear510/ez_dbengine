@@ -1,7 +1,6 @@
-#ifndef EZ_TABLE_DAILY_H
-#define EZ_TABLE_DAILY_H
 
-#include "..\source\ez_def.h"
+#pragma once
+#include "ez_def.h"
 
 #pragma pack(push, 4) 
 typedef struct {
@@ -25,12 +24,11 @@ typedef struct {
     u32   sell_vol;           // [104] 最後賣出股數
     u32   sell_pri;           // [108] 最後賣出價 (x100)
     u32   pe_ratio;           // [112] 本益比 (x100)
-    u32   yield_rate;         // [116] 殖利率 (新增一個常用欄位湊數)
+    u32   yield_rate;         // [116] 殖利率 (新增一個常用欄位湊數)F
     u32   pbr_ratio;          // [120] 股價淨值比 (新增一個常用欄位湊數)
     */
     /* --- [C] 墊片 (4 Bytes) --- */
     u32   check_sum;          // [124] 校驗碼或結尾標記，剛好湊滿 128B
-} EZ_DAILY_TABLE;
+} DAILY_RECORD;
 #pragma pack(pop)
 
-#endif

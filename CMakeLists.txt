@@ -66,31 +66,29 @@ option(BUILD_TESTS "Build testing executables" OFF)
 
 if(BUILD_TESTS)
     message(STATUS "🚀 [Test Mode] Building testing executables...")
+    add_executable(ez_stress_master test/ez_stress_master.c)
+    target_include_directories(ez_stress_master PRIVATE source) 
+    target_link_libraries(ez_stress_master PRIVATE ez_dbengine)
     
-    add_executable(test_clipper_integration test/test_clipper_integration.c)
-    target_link_libraries(test_clipper_integration PRIVATE ez_dbengine)
-
-    add_executable(test_clipper test/test_clipper_full.c)
-    target_link_libraries(test_clipper PRIVATE ez_dbengine)
-else()
-    message(STATUS "🛡️ [Core Mode] Skipping tests. Building DLL/LIB only.")
+    # 🎯 物理校正 1：強制將執行檔也丟進 build/bin，防止汙染 Root
+    set_target_properties(ez_stress_master PROPERTIES 
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
 endif()
 
-# 6. 設定輸出路徑 (Flutter 專屬正直佈局)
+# 6. 設定輸出路徑 (統一管理)
 set_target_properties(ez_dbengine PROPERTIES 
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 
-# 🚀 物理拷貝：自動將測試數據 (.ebf / .edx) 複製到執行檔目錄
-# 防止 dbuse 因為路徑問題找不到檔案而導致 Handle 生成失敗
-# 🚀 精準物理拷貝：只過濾出數據檔案
-file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/test/ 
+# 🚀 物理校正 2：精準數據拷貝 (排除原始碼)
+# 使用 file(INSTALL) 並明確限制副檔名
+file(INSTALL ${CMAKE_CURRENT_SOURCE_DIR}/test/
      DESTINATION ${CMAKE_BINARY_DIR}/bin
      FILES_MATCHING 
      PATTERN "*.ebf" 
      PATTERN "*.edx" 
      PATTERN "*.csv"
-     EXCLUDE PATTERN "*.c"  # 👈 這裡明確排除所有 .c 原始碼
 )

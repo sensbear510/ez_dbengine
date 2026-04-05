@@ -10,4 +10,4 @@ cmake -S . -B build
 :: cmake --build build --config Debug
 
 echo [EZ_DBENGINE] 專案配置已完成，中間產物已隔離至 build 目錄。
-cd /d "%USERPROFILE%\"
+:: cd /d "%USERPROFILE%\"

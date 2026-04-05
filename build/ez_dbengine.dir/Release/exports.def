@@ -12,6 +12,7 @@ EXPORTS
 	_ez_uring_read
 	_internal_find_first
 	_platform_write_raw
+	ez_build_search_key
 	ez_db_bof
 	ez_db_eof
 	ez_db_found
@@ -27,6 +28,7 @@ EXPORTS
 	ez_dbclose_all
 	ez_dbcommit
 	ez_dbcreate
+	ez_dbcreate_index
 	ez_dbdelete
 	ez_dbdeleted
 	ez_dbfield_get
@@ -36,6 +38,7 @@ EXPORTS
 	ez_dbgotop
 	ez_dbinsert
 	ez_dbpack
+	ez_dbreindex
 	ez_dbreplace
 	ez_dbrowreplace
 	ez_dbseek

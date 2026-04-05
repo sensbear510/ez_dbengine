@@ -47,7 +47,12 @@ Through an underlying 64-Slot Ring Buffer and Lock-free atomic polling mechanism
 透過底層 64 Slots 的環形緩衝 (Ring Buffer) 與 Lock-free 原子輪詢叫號機制，實現無阻塞的資料吞吐，讓本地資料處理速度（特別是在行動裝置的快閃記憶體上）達到硬體極限。
 
 ---
+## 🏗️ System Architecture / 系統架構圖
 
+![EBF 2.0 Architecture](./docs/ebf_architecture02.png)
+
+> **Figure 1**: EBF 2.0 Physical Storage & Asynchronous I/O Engine Architecture. This diagram illustrates the complete data flow, starting from front-end FFI (Flutter/Python) to the core 16-WorkArea slots. Data is then "jetted" through a 64-slot Ring Buffer to native OS-level I/O models, including io_uring (Linux), kqueue (macOS/iOS), and IORing (Windows).  
+> **Figure 1**: EBF 2.0 物理儲存與非同步 I/O 引擎架構。展示了從前端 FFI (Flutter/Python) 到核心 16 個 WorkArea Slots，再透過 64-Slot Ring Buffer 噴射至各平台原生 I/O (io_uring/kqueue/IORing) 的完整流程。
 ## ✨ Technical Features / 底層技術特性
 
 * **🧱 Absolute Physical Alignment / 絕對物理對齊 (空間換取效率)**
@@ -78,6 +83,7 @@ Through an underlying 64-Slot Ring Buffer and Lock-free atomic polling mechanism
 
 ```
 
+
 ## 📚 核心指令集 (Core API Reference)
 This engine's API design pays close attention to Xbase semantics and has undergone physical-level optimizations for C language features. The following is a list of the core supported commands:  
 本引擎的 API 設計高度致敬 Xbase 語義，並針對 C 語言特性進行了物理層級的優化。以下為核心支援的指令一覽：
@@ -92,7 +98,7 @@ This engine's API design pays close attention to Xbase semantics and has undergo
 | `ez_dbsetorder`   | `SET ORDER TO`| 切換當前使用的索引標籤 (支援 8 組內嵌 Tag)。 
 
 ### 🧭 2. 游標導航 (Cursor Navigation)
-完全無縫接軌 Clipper 的逐筆掃描哲學，結合 L1 Catch Pool 快取，導航幾乎是零延遲。
+完全無縫接軌 Clipper 的逐筆掃描哲學，結合 16 Physical WorkArea Slots 快取，導航幾乎是零延遲。
 
 | 函式 (API)        | 功能對應 (Xbase)  | 說明 
 | :---              | :---             | :--- 
