@@ -103,3 +103,4 @@ EZ_API EZ_STATUS ez_handshake_generate(ez_pcstr data_file);
 
 EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str);
 EZ_API EZ_STATUS ez_dbreindex(u64 h);
+EZ_API void _internal_build_node(EZ_TAG_INFO* tag, EZ_RECORD* p_rec, ez_pchar p_node);

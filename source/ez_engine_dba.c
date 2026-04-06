@@ -9,23 +9,8 @@ extern s32 io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
 extern s32 _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
 extern EZ_WORKAREA* _ez_get_workarea(u64 h);
 extern u64 ez_util_compute_hash(EZ_WORKAREA* wa, ez_pcvoid data, u32 len);
-//extern void err_log(const char* fmt, ...);
 
-/* --- [A] 內部拼接：產出完整的索引節點 (Key + RowID) --- */
-static void _internal_build_node(EZ_TAG_INFO* tag, EZ_RECORD* p_rec, ez_pchar p_node) {
-    u32 current_pos = 0;
-    
-    // 1. 依照 Tag 定義拼接複合鍵
-    for (u8 f = 0; f < tag->field_count; f++) {
-        memcpy(p_node + current_pos, 
-               p_rec->data + tag->field_offsets[f], 
-               tag->field_lens[f]);
-        current_pos += tag->field_lens[f];
-    }
-    
-    // 2. 在 Key 的末尾壓入 8-byte RowID
-    memcpy(p_node + tag->key_len, &p_rec->_row_id, 8);
-}
+//extern void err_log(const char* fmt, ...);
 
 /* --- [B] 搜尋鍵助手：產出查詢專用的 Key (不含 RowID) --- */
 EZ_API EZ_STATUS ez_build_search_key(u64 h, ez_pchar out_key_buf, ...) {

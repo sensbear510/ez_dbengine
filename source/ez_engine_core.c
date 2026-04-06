@@ -89,7 +89,7 @@ static void _ez_internal_parse_fields(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcst
     tag->key_len = total_key_len;
 }
 /* --- [A] 內部拼接：產出完整的索引節點 (Key + RowID) --- */
-static void _internal_build_node(EZ_TAG_INFO* tag, EZ_RECORD* p_rec, ez_pchar p_node) {
+void _internal_build_node(EZ_TAG_INFO* tag, EZ_RECORD* p_rec, ez_pchar p_node) {
     u32 current_pos = 0;
     
     // 1. 依照 Tag 定義拼接複合鍵

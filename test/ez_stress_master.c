@@ -19,6 +19,7 @@
 #include "ez_table_daily.h" // 這裡定義了 DAILY_RECORD
 
 #define TEST_DB "master_audit.ebf"
+#define TEST_NDX "master_audit.ndx"
 
 /* ERROR 捕捉宏：
    - 捕捉 API 回傳碼 (res != 0)
@@ -111,7 +112,7 @@ int main() {
     uint64_t h_main = ez_dbuse(TEST_DB,&report);
 
     // [Step 2] 重型維護指令測試 (API 覆蓋)    
-    TRACE_API(h_main, ez_dbcreate_index, "daily.edx", "date+code");
+    TRACE_API(h_main, ez_dbcreate_index, TEST_NDX, "date+code");
     TRACE_API(h_main, ez_dbreindex); // 影子索引重建
     // 範例：定義一個新的測試結構（具體名稱請參照你的 ez_def.h 或相關標頭）
     // 確保它符合你追求的 4K 物理對齊邏輯
@@ -136,7 +137,7 @@ int main() {
 #endif
 
     // [Step 4] 清理與資源回收
-    TRACE_API(h_main, ez_dbpack, "daily.ebf");
+    TRACE_API(h_main, ez_dbpack, TEST_DB);
     
     ez_dbclose_all();
 

@@ -10,6 +10,7 @@ EXPORTS
 	_ez_internal_compute_fdt_hash_from_header
 	_ez_ioring_read
 	_ez_uring_read
+	_internal_build_node
 	_internal_find_first
 	_platform_close_raw
 	_platform_open_raw

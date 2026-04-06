@@ -70,7 +70,7 @@ if(BUILD_TESTS)
     target_include_directories(ez_stress_master PRIVATE source) 
     target_link_libraries(ez_stress_master PRIVATE ez_dbengine)
     
-    # 🎯 物理校正 1：強制將執行檔也丟進 build/bin，防止汙染 Root
+    # 🎯 物理校正 1：強制將執行檔也丟進 build/bin，防止汙染 Rootㄇㄩ
     set_target_properties(ez_stress_master PROPERTIES 
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     )
