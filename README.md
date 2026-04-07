@@ -5,12 +5,12 @@
 ![Paradigm](https://img.shields.io/badge/Paradigm-Xbase%20%2F%20Clipper-orange.svg)
 ![Architecture](https://img.shields.io/badge/Arch-64--bit-critical.svg)
 
-**ez_dbengine** is an ultra-lightweight, high-performance local database engine written in pure C/C++. It is designed for extreme I/O performance and seamless cross-platform FFI,Python (e.g., Flutter/Dart, Python) integration.  
-**ez_dbengine** 是一個輕量、高效能的區域型資料庫操作套件 (Local Database Engine)，使用純 C/C++ 語言打造，專為極致 I/O 效能與跨平台 FFI,Python  (如 Flutter/Dart,Python...) 整合而設計。
+**ez_dbengine** is an ultra-lightweight, high-performance local database engine written in C/C++. It is designed for extreme I/O performance and seamless cross-platform FFI,Python (e.g., Flutter/Dart, Python) AI integration.  
+**ez_dbengine** 是一個輕量、高效能的區域型資料庫操作套件 (Local Database Engine)，使用 C/C++ 語言打造，專為極致 I/O 效能與跨平台 FFI,Python  (如 Flutter/Dart,Python...) 整合 對於 Edge 端的 AI 處理 而設計。
 
-The core objective of this project is to bring the intuitive, blazing-fast database operation philosophy of the early **Clipper / FoxPro** era into modern applications. We retained the familiar Xbase cursor navigation 
+The core objective of this project is to bring the intuitive, blazing-fast database operation philosophy of the early **Clipper / FoxPro** era into modern AI applications. We retained the familiar Xbase cursor navigation 
 semantics while replacing the underlying layer with a modern, customized index structure and high-concurrency I/O models, completely solving the historical pain points of traditional desktop databases.  
-本專案的核心目標，是將早期 **Clipper / FoxPro** 那套直覺、極速的資料庫操作哲學帶入現代應用中。我們保留了開發者最熟悉的 Xbase 游標導航語義，同時在底層替換了現代化的自定義索引結構與高併發 I/O 模型，徹底解決了傳統桌面資料庫的歷史痛點。
+本專案的核心目標，是將早期 **Clipper / FoxPro** 那套直覺、方便的資料庫操作哲學帶入現代AI應用中。我們保留了開發者最熟悉的 Xbase 游標導航語義，同時在底層替換了現代化的自定義索引結構與高併發 I/O 模型，徹底解決了傳統桌面資料庫的歷史痛點。
 
 ---
 
@@ -27,7 +27,7 @@ No need for tedious SQL query assembly or ORM mapping. `ez_dbengine` provides na
 不再需要繁瑣的 SQL 語句組裝與 ORM 映射。`ez_dbengine` 提供原生、直覺的游標操作指令（如 `SKIP`, `GOTO`, `SEEK`, `EOF`, `BOF`）。這讓資料處理邏輯更加緊湊，特別適合需要對本地端大量數據進行逐筆掃描、即時計算的商務邏輯場景。
 
 ### 2. Ending the "Broken Index" Nightmare (終結「索引斷鍊」的歷史痛點)
-The greatest pain point for early Clipper/FoxPro developers was frequent "index corruption" and endless `REINDEX`ing. This engine utilizes a **custom robust index data structure** coupled with a **120B physical fingerprint verification mechanism**, ensuring an absolute binding between data records and index tags. Even under unexpected power losses or heavy write scenarios, index stability is maintained.  
+The greatest pain point for early Clipper/FoxPro developers was frequent "index corruption" and endless `REINDEX`ing. This engine utilizes a **custom robust index data structure** coupled with a **physical fingerprint verification mechanism**, ensuring an absolute binding between data records and index tags. Even under unexpected power losses or heavy write scenarios, index stability is maintained.  
 早期的 Clipper/FoxPro 開發者最痛苦的莫過於頻繁的「索引損壞」與無止盡的 `REINDEX`。本引擎採用了**自定義的強健索引資料結構**與**物理指紋驗證機制**，確保資料紀錄與索引標籤之間的絕對綁定。即使在異常斷電或頻繁寫入的情況下，也能維持索引的穩定性，大幅降低維護成本。
 Automated Shadow Mounting (全自動影子掛載): When calling ez_dbuse, the engine automatically scans and mounts up to 8 corresponding .edx files based on the header's inline_tags, eliminating manual index management.  
 (呼叫 ez_dbuse 時，引擎會根據標頭定義自動掃描並掛載最多 8 組 .edx 檔案，徹底實現索引管理自動化。) 
@@ -112,7 +112,7 @@ This engine's API design pays close attention to Xbase semantics and has undergo
 | `ez_db_lastrec`   | `LASTREC()`      | 取得當前總筆數。 
 
 ### 📝 3. 資料操作與查詢 (Data Manipulation & Query)
-所有的寫入與讀取皆受 **120B 物理指紋** 保護，確保資料的絕對純淨。
+所有的寫入與讀取皆受 **物理指紋** 保護，確保資料的絕對純淨。
 
 | 函式 (API)            | 功能對應 (Xbase)  | 說明 
 | :---                  | :---             | :--- 
