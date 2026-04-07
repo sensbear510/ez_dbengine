@@ -1,4 +1,18 @@
+/* --- [ez_engine_io.c] 物理噴射模式校準 --- */
+#ifndef _WIN32
+    #ifndef _GNU_SOURCE
+        #define _GNU_SOURCE  /* 🌟 必須是第一行，解鎖 posix_memalign 與 pwrite */
+    #endif
+    #include <signal.h>      /* 🌟 解決 liburing.h 找不到 sigset_t 的紅字 */
+    #include <fcntl.h>       /* 🌟 解決 AT_FDCWD 的紅字 */
+    #include <unistd.h>      /* 🌟 解決 pread/pwrite 的警告 */
+    #include <stdlib.h>      /* 🌟 解決 posix_memalign 的警告 */
+#endif
+
 #define EZ_ENGINE_EXPORTS 
+#include <stdio.h>
+#include <string.h>
+#include "ez_engine.h"
 #include "ez_engine_io.h"
 #include <stdio.h>
 #include <string.h>

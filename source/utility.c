@@ -28,8 +28,14 @@ u64 _ez_internal_compute_fdt_hash_from_header(const EZ_HEADER* hdr) {
  * [ 🔒 內部物理指紋計算 ]
  * 不開放給外部 API，僅供引擎初始化 (dbuse) 與 內部驗證 (Macro) 使用。
  */
+/* --- [utility.c] 物理對位終極版 --- */
 u64 _ez_internal_compute_fdt_hash(EZ_WORKAREA* wa) {
-    return _ez_internal_compute_fdt_hash_from_header(&wa->header);
+    /* 1. 先獲取物理位址數值 */
+    ez_addr raw_ptr = (ez_addr)wa + offsetof(EZ_WORKAREA, header);    
+    /* 2. 🌟 關鍵：透過 void* 中轉，徹底抹除 packed 屬性的追蹤鏈 */
+    void* silent_ptr = (void*)raw_ptr;    
+    /* 3. 再轉回目標型態，GCC 就會認為這是您手動指定的安全位址 */
+    return _ez_internal_compute_fdt_hash_from_header((const EZ_HEADER*)silent_ptr);    
 }
 
 /* [EBF 2.0 專用：FNV-1a 64-bit 物理指紋]  */

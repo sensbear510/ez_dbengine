@@ -38,7 +38,7 @@ EZ_API EZ_STATUS ez_build_search_key(u64 h, ez_pchar out_key_buf, ...) {
 static s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key, ez_pchar cmp_buf) {
     ez_pvoid hIdx = wa->io.hIndex;
     if (tag->h_slot > 0 && tag->h_slot <= 8) {
-        ez_pvoid* h_pool = (ez_pvoid*)wa->_runtime_res;
+        ez_pvoid* h_pool = EZ_GET_H_POOL(wa);
         hIdx = h_pool[tag->h_slot - 1];
     }
     if (!hIdx || hIdx == (ez_pvoid)INVALID_HANDLE_VALUE) return -1;

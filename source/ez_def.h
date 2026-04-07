@@ -14,15 +14,26 @@
     #define EZ_ATOMIC_GET(ptr)       InterlockedCompareExchange((long volatile*)(ptr), 0, 0)
     #define EZ_ATOMIC_SET(ptr, val)  InterlockedExchange((long volatile*)(ptr), (long)(val))
 #else
+    /* 🌟 必須放在所有 include 之前，開啟 Linux 噴射模式與 POSIX 宣告 */
+    #ifndef _GNU_SOURCE
+        #define _GNU_SOURCE
+    #endif
+    #include <string.h>    /* strtok_r 與 strdup 的家 */
     #include <pthread.h>
     #include <fcntl.h>
+    #include <sys/types.h>  /* 補上型別定義 */
     #include <sys/stat.h>
     #include <unistd.h>
+
     /* Linux / Android / GCC 映射  */
+    #define INVALID_HANDLE_VALUE ((ez_pvoid)-1)
+    #define ssize_t long     /* 修正 ssize_t 匹配問題 [cite: 39] */
     #define EZ_ATOMIC_ADD(ptr, val)  __sync_fetch_and_add(ptr, val)
     #define EZ_ATOMIC_SUB(ptr, val)  __sync_fetch_and_sub(ptr, val)
     #define EZ_ATOMIC_GET(ptr)       __sync_val_compare_and_swap(ptr, 0, 0)
     #define EZ_ATOMIC_SET(ptr, val)  __sync_lock_test_and_set(ptr, val)
+    #define strtok_s(buf, delim, context) strtok_r(buf, delim, context)
+    #define _strdup(s) strdup(s)    
 #endif
 
 #ifdef _MSC_VER
@@ -61,19 +72,33 @@ typedef u8* ez_pstr;
 #define ez_true  1
 #define ez_false 0
 
-/* --- [2] 物理保險：斷言工具 --- */
-/* --- [1] 跨平台靜態斷言 (Static Assert) --- */
-#ifndef ez_static_assert
-    #if defined(__cplusplus)
-        #define ez_static_assert static_assert
-    #elif defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
-        #define ez_static_assert _Static_assert
-    #elif defined(_MSC_VER)
-        #define ez_static_assert(expr, msg) static_assert(expr, msg)
-    #else
-        /* 舊版 C 語言保險寫法：利用陣列長度不能為負數 */
-        #define ez_static_assert(expr, msg) typedef char ez_p_assert_##__LINE__[(expr) ? 1 : -1]
-    #endif
+/* --- [ez_def.h] 跨平台靜態斷言 - 物理避雷針版 --- */
+#ifdef ez_static_assert
+    #undef ez_static_assert
+#endif
+
+#if defined(_MSC_VER)
+    /* Windows MSVC 環境保持原生支援 */
+    #define ez_static_assert(expr, msg) static_assert(expr, msg)
+#else
+    /* 🌟 Ubuntu / GCC / Android / Embedded 萬用正直寫法 */
+    /* 原理：如果 expr 為假，陣列長度為 -1，編譯器會報錯且不佔用記憶體 */
+    #define ez_static_assert(expr, msg) \
+        typedef char ez_p_assert_##__LINE__[(expr) ? 1 : -1]
+#endif
+
+/* --- [ez_def.h] 跨平台編譯器屬性對位 --- */
+#if defined(_MSC_VER)
+    /* Windows / MSVC 方案 */
+    #define EZ_UNUSED          /* MSVC 習慣在函式內使用 (void)var */
+    #define EZ_ATTR_UNUSED     /* MSVC 較少使用標籤，通常用警告屏蔽 */
+#elif defined(__GNUC__) || defined(__clang__)
+    /* Linux / Ubuntu / GCC 方案 */
+    #define EZ_UNUSED          __attribute__((unused))
+    #define EZ_ATTR_UNUSED     __attribute__((unused))
+#else
+    #define EZ_UNUSED
+    #define EZ_ATTR_UNUSED
 #endif
 
 /* --- [2] 跨平台結構體對齊 (Packing) --- */
@@ -81,9 +106,24 @@ typedef u8* ez_pstr;
 #if defined(_MSC_VER)
     #define EZ_PACKED_START __pragma(pack(push, 1))
     #define EZ_PACKED_END   __pragma(pack(pop))
+    #define EZ_ATTR_PACKED  /* MSVC 不需要這個 */    
 #else
     #define EZ_PACKED_START
-    #define EZ_PACKED_END   __attribute__((packed))
+    #define EZ_PACKED_END   
+    #define EZ_ATTR_PACKED  __attribute__((packed))    
+#endif
+
+typedef uintptr_t ez_addr;  /* 物理位址數值化，繞過指標對齊警告 */
+
+/* --- [ez_def.h] 物理提貨門神：解決跨平台對齊警告 --- */
+#if defined(_MSC_VER)
+    /* Windows MSVC 較寬鬆，直接轉型即可 */
+    #define EZ_GET_H_POOL(wa) ((ez_pvoid*)(wa)->_runtime_res)
+#else    
+    /* 🌟 Linux GCC 正直修正：先將結構體指標轉為 ez_addr，再偏移出成員位址 */
+    /* 這樣編譯器會視其為純粹的記憶體計算，不會觸發 packed-member 警告 */
+    #define EZ_GET_H_POOL(wa) \
+        ((ez_pvoid*)((ez_addr)(wa) + offsetof(EZ_WORKAREA, _runtime_res)))    
 #endif
 
 /* --- [驗證] Handle 物理准入開關 --- */
@@ -98,7 +138,7 @@ typedef u8* ez_pstr;
 typedef void (*EZ_CAST_FUNC)(char* dest, const void* val, unsigned int len, unsigned int dec);
 // 一個 FIELD_NODE = 32 byte
 EZ_PACKED_START
-typedef struct {
+typedef struct EZ_ATTR_PACKED {
     ez_u8   name[16];   // 16B: 欄位名稱 (UTF-8) 
     u8      type;       // 1B: 'C','N','D','L','I','M','B'
     u8      len;        // 1B: 物理長度 
@@ -247,11 +287,11 @@ typedef struct {
 /* [3] 物理對齊工作區 (精確 1024B)  */
 /* --- [8] 統一工作區 (WorkArea) - 物理黑盒子自動對齊版 --- */
 EZ_PACKED_START
-typedef union {
+typedef union EZ_ATTR_PACKED {
     /* [1] 邏輯成員區 (匿名結構：保持原始存取語法) */
-    struct {
+    struct EZ_ATTR_PACKED {
         EZ_HEADER header;           // 4096B
-        struct {
+        struct EZ_ATTR_PACKED {
             ez_pvoid  hFile;
             ez_pvoid  hIndex;
             u32       io_mode;
@@ -274,7 +314,8 @@ typedef union {
 
     /* [2] 物理硬殼區 (自動補齊至 8KB) */
     u8 _raw_padding[8192]; 
-} EZ_WORKAREA EZ_PACKED_END;
+} EZ_WORKAREA; 
+EZ_PACKED_END
 
 
 /* 物理保險：這行過了，代表你的 EBF 2.0 藍圖進了保險箱  */
@@ -393,6 +434,7 @@ extern u64 _ez_internal_compute_fdt_hash(EZ_WORKAREA* wa);
 // 不再只是看 Index，而是每一次操作都要現場計算 FDT Hash 與傳入的 h 比對。
 
 /* --- ez_def.h --- */
+
 #define EZ_TAKE_GATE_LOCK(check_h) \
     do { \
         /* 1. 邊界防禦 (攔截 -1 或 16+) */ \
@@ -410,3 +452,6 @@ extern u64 _ez_internal_compute_fdt_hash(EZ_WORKAREA* wa);
             return EZ_ERR_VERIFY; \
         } \
     } while (0)
+
+
+/* 🌟 重要：請在檔案最後多留 1~2 個空白行，避免 GCC 報錯 */

@@ -5,8 +5,8 @@
 ![Paradigm](https://img.shields.io/badge/Paradigm-Xbase%20%2F%20Clipper-orange.svg)
 ![Architecture](https://img.shields.io/badge/Arch-64--bit-critical.svg)
 
-**ez_dbengine** is an ultra-lightweight, high-performance local database engine written in pure C/C++. It is designed for extreme I/O performance and seamless cross-platform FFI (e.g., Flutter/Dart) integration.  
-**ez_dbengine** 是一個輕量、高效能的區域型資料庫操作套件 (Local Database Engine)，使用純 C/C++ 語言打造，專為極致 I/O 效能與跨平台 FFI (如 Flutter/Dart) 整合而設計。
+**ez_dbengine** is an ultra-lightweight, high-performance local database engine written in pure C/C++. It is designed for extreme I/O performance and seamless cross-platform FFI,Python (e.g., Flutter/Dart, Python) integration.  
+**ez_dbengine** 是一個輕量、高效能的區域型資料庫操作套件 (Local Database Engine)，使用純 C/C++ 語言打造，專為極致 I/O 效能與跨平台 FFI,Python  (如 Flutter/Dart,Python...) 整合而設計。
 
 The core objective of this project is to bring the intuitive, blazing-fast database operation philosophy of the early **Clipper / FoxPro** era into modern applications. We retained the familiar Xbase cursor navigation 
 semantics while replacing the underlying layer with a modern, customized index structure and high-concurrency I/O models, completely solving the historical pain points of traditional desktop databases.  
@@ -59,7 +59,7 @@ Through an underlying 64-Slot Ring Buffer and Lock-free atomic polling mechanism
   Leverages dynamic length alignment to boost I/O performance. The entire table utilizes 0x20 (Space) physical padding to eliminate file system sparse holes. Every record is precisely locked to a 4K-factor boundary (ranging from 128B to 4096B) based on its schema size, achieving extreme flash memory page alignment.  
   採用動態對齊長度推進IO效能，全表採用 `0x20` (Space) 實體填充，避免檔案系統空洞，所有紀錄根據結構大小，精確鎖定於 4K 因數邊界 (128B ~ 4096B)，實現極致的快閃記憶體分頁對齊。
 * **🛡️ Physical Fingerprint / 物理指紋防禦 (FNV-1a)**
-  Every record carries a 64-bit Hash verification covering `_row_id`, `_timestamp`, and the `user data[]`. Silent corruption is strictly prevented.  
+  Every record carries a 64-bit Hash verification covering `_row_id`, `_timestamp`, and the `user data[]`. Silent corruption is strictly prevented.
   每筆紀錄自帶 64-bit Hash 驗證。防禦範圍涵蓋 `_row_id`、`_timestamp` 與 `用戶數據區`，任何硬碟層級的靜默損壞皆無所遁形。
 * **🔄 Dynamic Schema Evolution / 動態結構演進**
 
@@ -89,13 +89,13 @@ This engine's API design pays close attention to Xbase semantics and has undergo
 本引擎的 API 設計高度致敬 Xbase 語義，並針對 C 語言特性進行了物理層級的優化。以下為核心支援的指令一覽：
 
 ### 📂 1. 資料庫與工作區管理 (Database & Workspace)
-| 函式 (API) | 功能對應 (Xbase) | 說明 
-| :---              | :---          | :---                               
-| `ez_dbcreate`     | `CREATE`      | 建立全新 EBF 資料庫與 4K 物理標頭。
-| `ez_dbuse`        | `USE`         | 開啟資料庫，自動掛載 8 組影子索引，具備斷電自動修復機制。
-| `ez_dbclose_all`  | `CLOSE ALL`   | 安全關閉所有工作區，同步釋放所有索引 Handle 防止洩漏。
-| `ez_dbselect`     | `SELECT`      | 切換當前的工作區 (支援 0~15 共 16 個獨立 WorkArea)。 
-| `ez_dbsetorder`   | `SET ORDER TO`| 切換當前使用的索引標籤 (支援 8 組內嵌 Tag)。 
+| 函式 (API)        | 功能對應 (Xbase) | 說明 
+| :---              | :---            | :---                               
+| `ez_dbcreate`     | `CREATE`        | 建立全新 EBF 資料庫與 4K 物理標頭。
+| `ez_dbuse`        | `USE`           | 開啟資料庫，自動掛載 8 組影子索引，具備斷電自動修復機制。
+| `ez_dbclose_all`  | `CLOSE ALL`     | 安全關閉所有工作區，同步釋放所有索引 Handle 防止洩漏。
+| `ez_dbselect`     | `SELECT`        | 切換當前的工作區 (支援 0~15 共 16 個獨立 WorkArea)。 
+| `ez_dbsetorder`   | `SET ORDER TO`  | 切換當前使用的索引標籤 (支援 8 組內嵌 Tag)。 
 
 ### 🧭 2. 游標導航 (Cursor Navigation)
 完全無縫接軌 Clipper 的逐筆掃描哲學，結合 16 Physical WorkArea Slots 快取，導航幾乎是零延遲。

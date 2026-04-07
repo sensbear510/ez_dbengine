@@ -16,8 +16,10 @@ project(ez_dbengine C)
 
 # 1. 核心編譯參數設定
 set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON) # 確保 Linux/macOS 的動態庫編譯正確
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
+set(CMAKE_C_EXTENSIONS OFF) # 🌟 關閉編譯器擴展，強制使用正直的 C11 標準
 
 # 🎯 物理校正：新增包含目錄，這樣 test 裡的程式碼才能找到 ez_engine.h
 include_directories(source)

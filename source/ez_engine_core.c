@@ -1,4 +1,9 @@
 /* --- [0. 編譯與導出控制] --- */
+#ifndef _WIN32
+    #ifndef _GNU_SOURCE
+        #define _GNU_SOURCE  /* 🌟 必須是整支檔案的第一行，才能開啟 O_DIRECT */
+    #endif
+#endif
 #define _CRT_SECURE_NO_WARNINGS
 #define EZ_ENGINE_EXPORTS   
 #define EZ_ENGINE_CORE_C    
@@ -309,7 +314,7 @@ EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
     }
 
     /* [C] 🔗 自動化索引掛載 (EDX 鏈結) */
-    ez_pvoid* h_pool = (ez_pvoid*)wa->_runtime_res; 
+    ez_pvoid* h_pool = EZ_GET_H_POOL(wa);    
     memset(h_pool, 0, 64); 
     for (int i = 0; i < 8; i++) {
         if (wa->header.inline_tags[i].tag_name[0] != '\0') {
@@ -361,7 +366,7 @@ EZ_API s32 ez_dbclose_all(ez_void) {
 
             if (wa) {
                 /* [A] 🔗 關閉關聯的索引檔 (EDX) */
-                ez_pvoid* h_pool = (ez_pvoid*)wa->_runtime_res;
+                ez_pvoid* h_pool = EZ_GET_H_POOL(wa);
                 for (int j = 0; j < 8; j++) {
                     if (h_pool[j] != NULL) {
 #ifdef _WIN32
@@ -642,7 +647,9 @@ EZ_API EZ_STATUS ez_dbappend(u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim
                 current_token = field_tmp;
             } else {
                 if (token == NULL) { // 🛑 欄位缺失攔截
-                    if (data_copy) free(data_copy); free(audit_pass_gate); return EZ_ERR_PARAM; 
+                    if (data_copy) {free(data_copy);} 
+                    free(audit_pass_gate); 
+                    return EZ_ERR_PARAM; 
                 }
                 current_token = token;
                 token = strtok_s(NULL, (ez_pcstr)delim, &saveptr);
@@ -650,7 +657,9 @@ EZ_API EZ_STATUS ez_dbappend(u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim
 
             // 🌟 門神審計：不正直的資料絕不放行
             if (!_ez_db_field_auditor((ez_char*)(current_payload + f->offset), current_token, f->type, f->len)) {
-                if (data_copy) free(data_copy); free(audit_pass_gate); return EZ_ERR_PARAM; 
+                if (data_copy) { free(data_copy); } 
+                free(audit_pass_gate); 
+                return EZ_ERR_PARAM; 
             }
         }
     }
@@ -737,7 +746,8 @@ EZ_API EZ_STATUS ez_dbrowreplace(u64 h, ez_pcvoid data, ez_pcstr delim) {
         // 若任一欄位審計失敗，不執行寫入
         if (!_ez_db_field_auditor((ez_char*)(p_rec->data + f->offset), token, f->type, f->len)) {
             EZ_AUDIT_LOG(f, "RowReplace Audit Blocked %s", token);
-            if (data_copy) free(data_copy); return EZ_ERR_PARAM;
+            if (data_copy) { free(data_copy); }
+            return EZ_ERR_PARAM;
         }
 
         if (!use_fixed_length) {
@@ -915,7 +925,7 @@ EZ_API s32 ez_dbcommit(u64 h) {
     if (!(wa->header.flags & 0x01) && !(wa->header.flags & 0x02)) return EZ_SUCCESS;
 
     // 1. 執行廣播式物理刷新：確保 EBF 與所有 EDX 檔案緩衝區落盤
-    ez_pvoid* h_pool = (ez_pvoid*)wa->_runtime_res;
+    ez_pvoid* h_pool = EZ_GET_H_POOL(wa);
     for (int i = 0; i < 8; i++) {
         if (h_pool[i]) _platform_fsync_raw(h_pool[i]);
     }
@@ -1159,7 +1169,7 @@ static ez_void _platform_close(EZ_WORKAREA* wa) {
     }
 
     // 2. 關閉獨立掛載的索引檔 (edx) - 隱藏在 runtime 池中
-    ez_pvoid* h_pool = (ez_pvoid*)wa->_runtime_res;
+    ez_pvoid* h_pool = EZ_GET_H_POOL(wa);
     for (int i = 0; i < 8; i++) {
         if (h_pool[i]) {
 #ifdef _WIN32
@@ -1289,7 +1299,7 @@ EZ_API ez_void _platform_close_raw(ez_pvoid hFile) {
 }
 
 /* --- [7.1 影子檔案寫入：專供 reconstruct 使用] --- */
-static s32 _platform_write_sync_tmp(ez_pcstr path, ez_pcvoid buf, u32 len) {
+static EZ_UNUSED s32 _platform_write_sync_tmp(ez_pcstr path, ez_pcvoid buf, u32 len) {
     // 影子寫入必須使用 O_APPEND 或 CREATE_ALWAYS 確保數據持續增長 
 #ifdef _WIN32
     HANDLE hTmp = CreateFileA((LPCSTR)path, GENERIC_WRITE, 0, NULL, 
@@ -1306,7 +1316,7 @@ static s32 _platform_write_sync_tmp(ez_pcstr path, ez_pcvoid buf, u32 len) {
     // Linux/Mobile 端：使用 O_APPEND 確保原子寫入末端 
     int fd = open((const char*)path, O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (fd == -1) return EZ_ERR_IO_ERROR;
-    ss32 res = write(fd, buf, len);
+    s32 res = write(fd, buf, len);
     close(fd);
     return (res == (ssize_t)len) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
 #endif
@@ -1375,7 +1385,7 @@ EZ_API s32 ez_db_mount_index(ez_pcstr edx_path, u32 slot_id) {
 
     // 2. 存入你剛擴展到 64B 的 _runtime_res 緩衝池 
     // 這裡我們把 _runtime_res 當成 ez_pvoid 陣列使用
-    ez_pvoid* h_pool = (ez_pvoid*)wa->_runtime_res;
+    ez_pvoid* h_pool = EZ_GET_H_POOL(wa);
     h_pool[slot_id - 1] = hIdx;
 
     // 3. 確保 Header 裡的 Tag 知道自己屬於哪個 Slot 
@@ -1577,7 +1587,7 @@ static ez_bool _ez_db_field_auditor(ez_char* dest, const ez_char* src, u8 type, 
 }
 
 // 系統核心：全型態物理審計邏輯
-static s32 _ez_sys_field_audit(u8* field_ptr, EZ_FIELD_NODE* f) {
+static EZ_UNUSED s32 _ez_sys_field_audit(u8* field_ptr, EZ_FIELD_NODE* f) {
     switch (f->type) {
         case 'L': // 🚀 邏輯型態硬核審查
             if (!_ez_is_valid_logical_char(*field_ptr)) {
@@ -1665,7 +1675,7 @@ EZ_WORKAREA* _ez_get_workarea(u64 h) {
     return EZ_NULL;
 }
 
-static u32 _ez_find_free_slot() {
+static EZ_UNUSED u32 _ez_find_free_slot() {
     for (u32 i = 0; i < MAX_WORKAREAS; i++) {
         // 檢查 magic 是否為空，或檢查 handle_map 是否為 0
         if (g_handle_map[i].m_fdthandle == EZ_INVALID_HASH) return i;
@@ -1760,7 +1770,7 @@ EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str
 }
 
 /* [A] 排序比較函式：直接比對原始 Key 內容 */
-static int _idx_reindex_cmp(void* context, const void* a, const void* b) {
+static EZ_ATTR_UNUSED int _idx_reindex_cmp(void* context, const void* a, const void* b) {
     u32 key_len = *(u32*)context;
     return memcmp(a, b, key_len);
 }
@@ -1774,7 +1784,7 @@ EZ_API EZ_STATUS ez_dbreindex(u64 h) {
     EZ_TAG_INFO* tag = &wa->header.inline_tags[wa->current_order - 1];
     
     // 🌟 修正：使用 tag_name 拼接檔名，解決 path 欄位不存在的問題
-    ez_char edx_path[512], tmp_edx[512];
+    ez_char edx_path[512], tmp_edx[1024];
     snprintf(edx_path, sizeof(edx_path), "%s.edx", tag->tag_name); 
     snprintf(tmp_edx, sizeof(tmp_edx), "%s.tmp", edx_path);
 
@@ -1810,7 +1820,7 @@ EZ_API EZ_STATUS ez_dbreindex(u64 h) {
     _platform_close(&tmp_wa); 
 
     // 4. 原子替換：保證索引檔案絕對正直，不出現半殘狀態
-    ez_pvoid* h_pool = (ez_pvoid*)wa->_runtime_res;
+    ez_pvoid* h_pool = EZ_GET_H_POOL(wa);
     if (h_pool[wa->current_order - 1]) {
         _platform_close_raw(h_pool[wa->current_order - 1]);
         h_pool[wa->current_order - 1] = NULL;
