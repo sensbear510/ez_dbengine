@@ -49,7 +49,7 @@ Through an underlying 64-Slot Ring Buffer and Lock-free atomic polling mechanism
 ---
 ## 🏗️ System Architecture / 系統架構圖
 
-![EBF 2.0 Architecture](./docs/ebf_architecture02.png)
+![EBF 2.0 Architecture](./docs/ebf_architecture03.png)
 
 > **Figure 1**: EBF 2.0 Physical Storage & Asynchronous I/O Engine Architecture. This diagram illustrates the complete data flow, starting from front-end FFI (Flutter/Python) to the core 16-WorkArea slots. Data is then "jetted" through a 64-slot Ring Buffer to native OS-level I/O models, including io_uring (Linux), kqueue (macOS/iOS), and IORing (Windows).  
 > **Figure 1**: EBF 2.0 物理儲存與非同步 I/O 引擎架構。展示了從前端 FFI (Flutter/Python) 到核心 16 個 WorkArea Slots，再透過 64-Slot Ring Buffer 噴射至各平台原生 I/O (io_uring/kqueue/IORing) 的完整流程。
