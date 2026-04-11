@@ -1,3 +1,8 @@
+#ifndef _WIN32
+    #define _GNU_SOURCE    // 🚀 必須在所有 include 之前，解鎖 usleep
+    #include <unistd.h>    
+    #include <pthread.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,7 +14,7 @@
     #define SLEEP_MS(ms) Sleep(ms)
 #else
     #include <pthread.h>
-    #include <unistd.h>
+    #include <unistd.h>    
     #define GET_TID() (unsigned int)pthread_self()
     #define SLEEP_MS(ms) usleep(ms * 1000)
 #endif
@@ -106,8 +111,8 @@ int main() {
 
     EZ_STATUS status = ez_dbcreate(TEST_DB,daily_field_map);
     if (status != EZ_SUCCESS) {
-        printf( ez_get_error_str(status) );        
-        return;
+        printf("%s\n", ez_get_error_str(status) );
+        return 0;
     }
     uint64_t h_main = ez_dbuse(TEST_DB,&report);
 
@@ -122,8 +127,8 @@ int main() {
         { .name = "name", .type = 'C', .len = 20, .offset = 6 },
         { .type = 0 } // 結束標記 (視你的 ez_dbalter 邏輯而定)
     };
-    
-    TRACE_API(h_main, ez_dbalter, TEST_DB, (EZ_FIELD_MAP*)new_fdt, &report);// 物理結構演進 (最容易出錯的地方)    
+    ez_addr fdt_addr = (ez_addr)new_fdt;
+    TRACE_API(h_main, ez_dbalter, TEST_DB, (EZ_FIELD_MAP*)fdt_addr, &report);// 物理結構演進 (最容易出錯的地方)    
     
 
     // [Step 3] 多工對撞 (Windows/Linux 並行)

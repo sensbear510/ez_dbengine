@@ -40,9 +40,11 @@ if(WIN32)
     set(PLATFORM_LIBS Kernel32 User32) 
     message(STATUS "Build Mode: Windows (MSVC - IoRing/IOCP enabled)")
 else()
-    # Linux / macOS / Android 平台
+    # Linux / macOS / Android 平台 (POSIX 共用區)
     add_compile_options("-Wall" "-Wextra" "-O2")
     add_definitions(-DEZ_API=) 
+    
+    # 🌟 核心修正：所有非 Windows 平台都必須鏈結 pthread 以支援執行緒
     set(PLATFORM_LIBS pthread m) 
     
     if(CMAKE_SYSTEM_NAME MATCHES "Linux")
@@ -52,8 +54,17 @@ else()
             add_definitions(-DHAVE_IO_URING)
         endif()
         message(STATUS "Build Mode: Linux (io_uring detected)")
+        
     elseif(APPLE)
-        message(STATUS "Build Mode: macOS (Clang detected)")
+        # 🍎 macOS 專屬：對準 kqueue 與 APE 物理特性
+        add_definitions(-D__APPLE_USE_RFC_3542) # 支援進階網路/IO 語義
+        message(STATUS "Build Mode: macOS (Clang/kqueue enabled)")
+        
+        # 🌟 如果是 M4 版本，可以加入硬體加速優化 (預留)
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64")
+            add_compile_options("-march=armv8-a+crc+crypto") 
+            message(STATUS "Architecture: Apple Silicon (M-Series) Alignment")
+        endif()
     endif()
 endif()
 

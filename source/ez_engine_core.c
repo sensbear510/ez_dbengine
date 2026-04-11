@@ -53,6 +53,20 @@ u32 g_current_area = 0;
 FILE* g_debug_log_out = NULL;
 
 
+/* --- [Internal] 依照 FDT 定義進行物理建鍵 ( va_list 版本) --- */
+static EZ_STATUS _ez_internal_build_key_va(EZ_TAG_INFO* tag, ez_pchar out_buf, va_list args) {
+    u32 offset = 0;
+    for (u8 i = 0; i < tag->field_count; i++) {
+        ez_pcvoid val = va_arg(args, ez_pcvoid);
+        if (!val) return EZ_ERR_PARAM;
+        
+        /* 物理對位：根據索引定義的各欄位長度強制拷貝 */
+        memcpy(out_buf + offset, val, tag->field_lens[i]);
+        offset += tag->field_lens[i];
+    }
+    return (offset == tag->key_len) ? EZ_SUCCESS : EZ_ERR_KEY_MISMATCH;
+}
+
 /* --- 內部工具：解析欄位字串並填充物理位移 --- */
 static void _ez_internal_parse_fields(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcstr fields_str) {
     char buf[256];
@@ -1834,4 +1848,65 @@ EZ_API EZ_STATUS ez_dbreindex(u64 h) {
 
     free(sort_buf);
     return EZ_SUCCESS;
+}
+
+/* --- [ez_engine_core.c] 指定名稱的原子搜尋 (自動導航) --- */
+EZ_API EZ_STATUS ez_dbseek_by_tag(u64 h, ez_pcstr tag_name, ...) {
+    EZ_WORKAREA* wa = _ez_get_workarea(h);
+    if (!wa || !tag_name) return EZ_ERR_INVALID_WA;
+
+    /* 1. 符號表尋址：找出名稱對應的 ID */
+    u32 target_id = 0;
+    for (u32 i = 0; i < EZ_MAX_TAGS; i++) {
+        if (wa->header.inline_tags[i].tag_name[0] != '\0' &&
+            strncmp(wa->header.inline_tags[i].tag_name, tag_name, 64) == 0) {
+            target_id = i + 1;
+            break;
+        }
+    }
+    if (target_id == 0) return EZ_ERR_NOT_FOUND;
+
+    /* 2. 🛡️ 撥亂反正：強制校準 Order */
+    wa->current_order = target_id;
+
+    /* 3. 自動建鍵 */
+    EZ_TAG_INFO* tag = &wa->header.inline_tags[target_id - 1];
+    ez_char aligned_key[256] = {0};
+    va_list args;
+    va_start(args, tag_name);
+    EZ_STATUS s = _ez_internal_build_key_va(tag, aligned_key, args);
+    va_end(args);
+
+    if (s != EZ_SUCCESS) return s;
+
+    /* 4. 執行搜尋 */
+    return ez_dbseek(h, aligned_key);
+}
+
+/* --- [ez_engine_core.c] 指定數值 ID 的原子搜尋 (強制校準狀態) --- */
+EZ_API EZ_STATUS ez_dbseek_by_tag_id(u64 h, u32 tag_id, ...) {
+    EZ_WORKAREA* wa = _ez_get_workarea(h);
+    if (!wa) return EZ_ERR_INVALID_WA;
+
+    /* 1. 物理邊界檢查 (1~8) */
+    if (tag_id < 1 || tag_id > EZ_MAX_TAGS) return EZ_ERR_PARAM;
+
+    /* 2. 🛡️ 撥亂反正：不論目前的 wa->current_order 是什麼，強制重設 */
+    wa->current_order = tag_id;
+
+    /* 3. 取得該坑位的 Tag 定義 */
+    EZ_TAG_INFO* tag = &wa->header.inline_tags[tag_id - 1];
+    if (tag->tag_name[0] == '\0') return EZ_ERR_NOT_FOUND;
+
+    /* 4. 自動建鍵 */
+    ez_char aligned_key[256] = {0};
+    va_list args;
+    va_start(args, tag_id);
+    EZ_STATUS s = _ez_internal_build_key_va(tag, aligned_key, args);
+    va_end(args);
+
+    if (s != EZ_SUCCESS) return s;
+
+    /* 5. 噴射搜尋：內部會依照剛才重設的 current_order 執行 */
+    return ez_dbseek(h, aligned_key);
 }

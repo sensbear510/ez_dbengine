@@ -24,6 +24,7 @@
     #include <sys/types.h>  /* 補上型別定義 */
     #include <sys/stat.h>
     #include <unistd.h>
+    #include <stdarg.h>     /* 必須包含這個，Linux 才能識別 va_start, va_arg, va_end */
 
     /* Linux / Android / GCC 映射  */
     #define INVALID_HANDLE_VALUE ((ez_pvoid)-1)

@@ -46,6 +46,8 @@ EXPORTS
 	ez_dbreplace
 	ez_dbrowreplace
 	ez_dbseek
+	ez_dbseek_by_tag
+	ez_dbseek_by_tag_id
 	ez_dbselect
 	ez_dbsetorder
 	ez_dbskip

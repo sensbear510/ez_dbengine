@@ -104,3 +104,10 @@ EZ_API EZ_STATUS ez_handshake_generate(ez_pcstr data_file);
 EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str);
 EZ_API EZ_STATUS ez_dbreindex(u64 h);
 EZ_API void _internal_build_node(EZ_TAG_INFO* tag, EZ_RECORD* p_rec, ez_pchar p_node);
+
+/* * 強固性 API：
+ * 支援原子化搜尋，自動處理 SetOrder 與物理建鍵。
+ * 即使目前 WorkArea 的 Order 狀態錯誤，也會自動撥亂反正。
+ */
+EZ_API EZ_STATUS ez_dbseek_by_tag(u64 h, ez_pcstr tag_name, ...);
+EZ_API EZ_STATUS ez_dbseek_by_tag_id(u64 h, u32 tag_id, ...);
