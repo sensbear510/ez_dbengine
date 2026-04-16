@@ -24,6 +24,15 @@ static EZ_IO_SLOT* g_io_ring       = NULL;
 static vu32        g_pending_io    = 0;
 static vu32        g_next_slot     = 0; // 核心修正：自動叫號，避免 Slot 覆蓋 
 
+/* [1.1] 門神同步物件：給予全域生命 */
+#if defined(_WIN32)
+    static CRITICAL_SECTION   g_io_cs;
+    static CONDITION_VARIABLE g_io_cv;
+#else
+    static pthread_mutex_t     g_io_mutex = PTHREAD_MUTEX_INITIALIZER;
+    static pthread_cond_t      g_io_cond  = PTHREAD_COND_INITIALIZER;
+#endif
+
 #if defined(_WIN32)
     /* --- Windows 專屬：手動定義區 (防爆、防舊 SDK)  --- */
     typedef void* HIORING;
@@ -71,12 +80,18 @@ EZ_API s32 ez_io_init() {
     if (g_io_final_mode != -1) return EZ_SUCCESS;
 
     #if defined(_WIN32)
+        // 🌟 Windows 必須手動初始化，否則會 Crash
+        InitializeCriticalSection(&g_io_cs);
+        InitializeConditionVariable(&g_io_cv);
         g_io_ring = (EZ_IO_SLOT*)_aligned_malloc(sizeof(EZ_IO_SLOT) * 64, 4096);
     #else
         if (posix_memalign((void**)&g_io_ring, 4096, sizeof(EZ_IO_SLOT) * 64) != 0) return EZ_ERR_MALLOC;
     #endif
     if (!g_io_ring) return EZ_ERR_MALLOC;
     memset(g_io_ring, 0, sizeof(EZ_IO_SLOT) * 64);
+    for(int i=0; i<64; i++) {
+        g_io_ring[i].m_vu32_status = EZ_IO_SUCCESS; // 🌟 確保初始狀態不是 PENDING
+    }
 
 #if defined(_WIN32)
     HMODULE hK = GetModuleHandleW(L"kernel32.dll");
@@ -203,23 +218,6 @@ EZ_API s32 ez_io_shutdown() {
 
 EZ_API EZ_IO_SLOT* ez_io_get_ring() { return g_io_ring; }
 
-/* 核心橋接：實現 64 個 Slot 輪詢叫號，防止物理覆蓋  */
-static s32 _core_bridge(EZ_WORKAREA* wa, u64 off, ez_pvoid buf, u32 len) {
-    if (!g_io_ring) return EZ_ERR_IO_INIT;
-
-    // 自動叫號：0~63 循環 
-    u32 idx = __sync_fetch_and_add(&g_next_slot, 1) % 64; 
-
-    // 如果 Slot 正在忙，就收割直到空出 
-    while (EZ_ATOMIC_GET(&g_io_ring[idx].m_vu32_status) == EZ_IO_PENDING) {
-        ez_io_poll(); 
-    }
-
-    EZ_IO_SLOT* s = &g_io_ring[idx];
-    s->m_pfd_h = wa->io.hFile; s->m_u64_offset = off; s->m_pbuffer = buf; s->m_u32_length = len;
-    return ez_io_submit_read(idx);
-}
-
 /* 在 ez_engine_io.c 中補上  */
 /* [1] 阻塞式安全讀取：解決 dba.c 等同步 API 的提貨需求  */
 /* 修正後的 ez_engine_io.c 實作  */
@@ -230,14 +228,38 @@ EZ_API EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 s
 
     if (!g_io_ring) return EZ_ERR_IO_INIT;
 
-    // 使用跨平台宏替代直接調用 __sync
-    idx = EZ_ATOMIC_ADD(&g_next_slot, 1) % 64; 
-
-    while (EZ_ATOMIC_GET(&g_io_ring[idx].m_vu32_status) == EZ_IO_PENDING) {
-        ez_io_poll(); 
+    /* --- [A] 物理排隊門神 --- */
+#ifdef _WIN32
+    EnterCriticalSection(&g_io_cs);
+#else
+    pthread_mutex_lock(&g_io_mutex);
+#endif
+    // 🌟 核心修正：如果 64 個 Slot 全滿，讓執行緒進入睡眠，而不是死命 poll
+    while (EZ_ATOMIC_GET(&g_pending_io) >= 64) {
+#ifdef _WIN32
+        SleepConditionVariableCS(&g_io_cv, &g_io_cs, INFINITE);
+#else
+        pthread_cond_wait(&g_io_cond, &g_io_mutex);
+#endif
     }
 
+    // 使用跨平台宏替代直接調用 __sync
+    idx = EZ_ATOMIC_ADD(&g_next_slot, 1) % 64; 
     s = &g_io_ring[idx];
+
+    // 🌟 物理保險：既然門神說有位子，理論上這裡不應該是 PENDING
+    // 如果這裡還是 PENDING，代表 g_pending_io 的計數器與實際 Slot 狀態脫節了
+    if (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_PENDING) {
+        // 這種情況極少發生，但若發生，幫忙 poll 一下是正直的
+        while (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_PENDING) ez_io_poll();
+    }
+
+#ifdef _WIN32
+    LeaveCriticalSection(&g_io_cs);
+#else
+    pthread_mutex_unlock(&g_io_mutex);
+#endif
+
     s->m_pfd_h = hFile; 
     s->m_u64_offset = offset; 
     s->m_pbuffer = buffer; 
@@ -250,10 +272,16 @@ EZ_API EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 s
     while (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_PENDING) {
         ez_io_poll(); 
     }
+    // 🌟 提貨完成後，喚醒其他正在等待 Slot 的執行緒
+#ifdef _WIN32
+    WakeConditionVariable(&g_io_cv);
+#else
+    pthread_cond_signal(&g_io_cond);
+#endif
 
     return (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_SUCCESS) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
 }
 
-EZ_API s32 _ez_ioring_read(EZ_WORKAREA* wa, u64 off, ez_pvoid buf, u32 len) { return _core_bridge(wa, off, buf, len); }
-EZ_API s32 _ez_uring_read(EZ_WORKAREA* wa, u64 off, ez_pvoid buf, u32 len)  { return _core_bridge(wa, off, buf, len); }
-EZ_API s32 _ez_event_read(EZ_WORKAREA* wa, u64 off, ez_pvoid buf, u32 len)  { return _core_bridge(wa, off, buf, len); }
+EZ_API s32 _ez_ioring_read(EZ_WORKAREA* wa, u64 off, ez_pvoid buf, u32 len) { return io_safe_read(wa->io.hFile, off, buf, len); }
+EZ_API s32 _ez_uring_read(EZ_WORKAREA* wa, u64 off, ez_pvoid buf, u32 len)  { return io_safe_read(wa->io.hFile, off, buf, len); }
+EZ_API s32 _ez_event_read(EZ_WORKAREA* wa, u64 off, ez_pvoid buf, u32 len)  { return io_safe_read(wa->io.hFile, off, buf, len); }

@@ -1,9 +1,12 @@
+
 /* --- [0. 編譯與導出控制] --- */
 #ifndef _WIN32
     #ifndef _GNU_SOURCE
         #define _GNU_SOURCE  /* 🌟 必須是整支檔案的第一行，才能開啟 O_DIRECT */
     #endif
+    #include <pthread.h>
 #endif
+
 #define _CRT_SECURE_NO_WARNINGS
 #define EZ_ENGINE_EXPORTS   
 #define EZ_ENGINE_CORE_C    
@@ -12,6 +15,12 @@
 #include <string.h>
 #include "ez_engine.h"
 #include "ez_debug.h"
+/* --- [0. 編譯與導出控制] --- */
+#ifdef _WIN32
+    static CRITICAL_SECTION g_io_cs;
+    static CONDITION_VARIABLE g_io_cv;
+#endif
+
 
 /* --- [1. 外部模組交互作用] --- */
 extern s32 _ez_ioring_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len);
@@ -569,7 +578,7 @@ EZ_API EZ_STATUS ez_db_recsiz(u64 h) {
  * @param buffer      : 用戶緩衝區
  * @param buffer_size : 傳入緩衝區的物理大小，用於邊界防禦
  */
-EZ_API s32 ez_get_record(u64 h,ez_pvoid buffer, u32 buffer_size) {
+EZ_API EZ_STATUS ez_get_record(u64 h,ez_pvoid buffer, u32 buffer_size, ez_bool include_deleted) {
 
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
@@ -594,6 +603,12 @@ EZ_API s32 ez_get_record(u64 h,ez_pvoid buffer, u32 buffer_size) {
     EZ_RECORD* p_rec = (EZ_RECORD*)rec_buf;
 
     if (_dispatch_io_read(wa, offset, rec_buf, wa->rec_size) == EZ_SUCCESS) {
+
+        // 🛡️ 物理檢查：如果該筆資料已標記刪除 (MSB=1)，且用戶沒要求包含刪除資料
+        if (!include_deleted && (p_rec->_row_id & 0x8000000000000000ULL)) {
+            wa->current_rec++; // 跳過這筆，指向下一筆
+            return ez_get_record(h, buffer, buffer_size, include_deleted); // 遞迴或循環尋找下一筆資料
+        }
         
         // 4. 【校驗】：指紋比對
         u64 calc_hash = ez_util_compute_hash(wa, &p_rec->_row_id, EZ_FINGERPRINT_SIZE_BY(wa));
@@ -1438,7 +1453,7 @@ EZ_API EZ_STATUS ez_db_get_record_vector(u64 h, ez_pvoid out_struct_array, u32* 
         // 2. 橫向物理讀取 (取得純淨 Payload)
         // 🌟 修正：直接宣告最大純淨緩衝區，不使用 EZ_RECORD
         u8 payload_buf[EZ_MAX_RECORD_SIZE]; 
-        status = ez_get_record(h, payload_buf, sizeof(payload_buf));
+        status = ez_get_record(h, payload_buf, sizeof(payload_buf), false);
         if (status != EZ_SUCCESS) break;
 
         // 3. 縱向向量映射：依據 FDT 地圖進行橫向填充

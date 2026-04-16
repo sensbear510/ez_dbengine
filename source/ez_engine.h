@@ -72,7 +72,7 @@ EZ_API EZ_STATUS ez_dbinsert(u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim
 // 【物理隔離】：由欄位名自動查找 Offset 並更新 
 EZ_API EZ_STATUS ez_dbreplace(u64 h, ez_pcstr fieldname, ez_pcvoid val);
 // 【純淨讀取】：引擎讀取 
-EZ_API EZ_STATUS ez_get_record(u64 h,ez_pvoid buffer, u32 buffer_size);
+EZ_API EZ_STATUS ez_get_record(u64 h,ez_pvoid buffer, u32 buffer_size, ez_bool include_deleted);
 EZ_API ez_bool   ez_dbdeleted(u64 h);
 EZ_API EZ_STATUS ez_dbdelete(u64 h);
 EZ_API EZ_STATUS ez_dbpack(u64 h,ez_pcstr);
