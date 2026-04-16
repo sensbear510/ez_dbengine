@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # ez_dbengine (EBF 2.0) 🚀
 
 ![Language](https://img.shields.io/badge/Language-C%2F%2B%2B-blue.svg)
@@ -163,3 +164,7 @@ Physical Resource Lifecycle (物理資源生命週期)
 
 Handle Recycling (控點回收): _platform_close ensures that all 8 index handles in the _runtime_res pool are properly closed, preventing system resource exhaustion during frequent database cycling.  
 (_platform_close 確保 _runtime_res 池中的 8 組索引控點完全關閉，防止在頻繁開關資料庫時耗盡系統資源。)
+=======
+# ezdbengine
+ez_dbengine is an ultra-lightweight, high-performance local database engine written in pure C/C++. It is designed for extreme I/O performance and seamless cross-platform FFI,Python (e.g., Flutter/Dart, Python) integration. 
+>>>>>>> 28e7e766c60b543d9ced7e875d7d2003f75d1822
