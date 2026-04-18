@@ -21,7 +21,29 @@
     static CONDITION_VARIABLE g_io_cv;
 #endif
 
+// 🌟 使用對齊屬性，確保陣列從 64-byte 邊界開始
+#if defined(_MSC_VER)
+    __declspec(align(64)) static EZ_WORKTABLE g_handle_map[MAX_WORKAREAS];
+#else
+    static EZ_WORKTABLE g_handle_map[MAX_WORKAREAS] __attribute__((aligned(64)));
+#endif
 
+#if defined(_WIN32)
+    static CRITICAL_SECTION g_mgr_cs;  // 專門保護 handle_map 與 ref_count
+    static bool g_mgr_init = false;
+#else
+    static pthread_mutex_t g_mgr_mutex = PTHREAD_MUTEX_INITIALIZER;
+#endif
+
+// 內部初始化工具
+static void _ez_ensure_mgr_init() {
+#if defined(_WIN32)
+    if (!g_mgr_init) {
+        InitializeCriticalSection(&g_mgr_cs);
+        g_mgr_init = true;
+    }
+#endif
+}
 /* --- [1. 外部模組交互作用] --- */
 extern s32 _ez_ioring_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len);
 extern s32 _ez_uring_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len);
@@ -276,107 +298,168 @@ EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_MAP* map) {
 // 【修正】：使用資料檔案
 /* --- ez_dbuse 完整版 --- */
 EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
+
+    _ez_ensure_mgr_init();
+
     (void)report;
     EZ_WORKAREA peek_wa = {0};
     EZ_HEADER tmp_hdr;
-    u32 target_slot = 0xFF;
+    u32 target_slot = 0xFF; // 🌟 這裡保留宣告
 
-    /* 1. 🔍 預算指紋 (Peek Header) */
+    /* 1. 🔍 預算指紋 (Peek Header) - 這部分在鎖外是安全的 */
     if (_platform_open(&peek_wa, path, ez_true) != EZ_SUCCESS) return 0;
     _platform_read_sync(&peek_wa, 0, &tmp_hdr, sizeof(EZ_HEADER));
-    _platform_close(&peek_wa); // 讀完立刻釋放，準備正式掛載
+    _platform_close(&peek_wa); 
 
-    if (tmp_hdr.magic != 0x00464245) return 0;        
+    if (tmp_hdr.magic != 0x00464245) return 0;
 
-    // 取得這支檔案結構的 DNA 指紋
     u64 h = _ez_internal_compute_fdt_hash_from_header(&tmp_hdr);
 
-    /* 2. 🛡️ 物理防重佔檢查 (優先回傳已存在的 Handle) */
-    EZ_WORKAREA* existing_wa = _ez_get_workarea(h);
-    if (existing_wa) {
-        // 發現已開啟，同步磁頭到該 Slot 並直接回傳舊票，不佔新坑
-        g_current_area = (u32)(existing_wa - g_workareas);
-        return h; 
-    }
-
-    /* 3. 🚀 尋找物理空位 (新開檔流程) */
-    // 優先檢查當前 Slot，否則掃描 16 個坑位
-    if (g_handle_map[g_current_area].m_fdthandle == 0) {
-        target_slot = g_current_area;
-    } else {
-        for (u32 i = 0; i < 16; i++) {
-            if (g_handle_map[i].m_fdthandle == 0) {
-                target_slot = i;
-                break;
-            }
-        }
-    }
-
-    // 若 16 個 Slot 全滿，回傳無效
-    if (target_slot == 0xFF) return 0;
-
-    EZ_WORKAREA* wa = &g_workareas[target_slot];
-    memset(wa, 0, sizeof(EZ_WORKAREA)); 
-
-    /* [A] 🛡️ 影子檔案恢復 (Crash Recovery) */
-    ez_char tmp_path[256];
-    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
-    if (_platform_file_exists(tmp_path)) {
-        if (_platform_file_exists(path)) {
-            _platform_file_delete(tmp_path);
-        } else {
-            _platform_file_rename(tmp_path, path);
-        }
-    }
-
-    /* [B] 🧱 基礎開檔與 Header 載入 */
-    if (_platform_open(wa, path, ez_true) != 0) return 0;
-    if (_platform_read_sync(wa, 0, &wa->header, 4096) != 0) {
-        _platform_close(wa);
-        return 0;
-    }
-
-    /* [C] 🔗 自動化索引掛載 (EDX 鏈結) */
-    ez_pvoid* h_pool = EZ_GET_H_POOL(wa);    
-    memset(h_pool, 0, 64); 
-    for (int i = 0; i < 8; i++) {
-        if (wa->header.inline_tags[i].tag_name[0] != '\0') {
-            ez_char edx_path[512];
-            snprintf(edx_path, sizeof(edx_path), "%s_%s.edx", path, wa->header.inline_tags[i].tag_name);
-            if (_platform_file_exists(edx_path)) {
-#ifdef _WIN32
-                wchar_t w_edx[512];
-                MultiByteToWideChar(CP_UTF8, 0, edx_path, -1, w_edx, 512);
-                h_pool[i] = (ez_pvoid)CreateFileW(w_edx, GENERIC_READ|GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    // 🌟 [這裡開始改]：移除原本放在鎖外的「防重佔」與「找空位」邏輯，全部移到鎖內
+    
+#if defined(_WIN32)
+    EnterCriticalSection(&g_mgr_cs);
 #else
-                h_pool[i] = (ez_pvoid)(intptr_t)open(edx_path, O_RDWR);
+    pthread_mutex_lock(&g_mgr_mutex);
 #endif
-                wa->header.inline_tags[i].h_slot = i + 1;
+
+    u64 final_h = 0;
+    // u32 target_slot = 0xFF; // 🌟 刪除這行，避免重複宣告
+
+    // 1. 🔍 檢查 DNA 指紋是否已存在 (引用計數模式)
+    for (u32 i = 0; i < MAX_WORKAREAS; i++) {
+        if (g_handle_map[i].m_fdthandle == h) {
+            EZ_ATOMIC_ADD(&g_handle_map[i].m_ref_count, 1);
+            g_current_area = i;
+            final_h = h;
+            break;
+        }
+    }
+     
+    if (final_h == 0) {
+        // 2. 🚀 尋找物理空位 (新開檔流程)
+        // 🌟 把您原本的高效邏輯放回鎖內
+        if (g_handle_map[g_current_area].m_fdthandle == 0) {
+            target_slot = g_current_area; // 優先檢查當前 Slot
+        } else {
+            for (u32 i = 0; i < MAX_WORKAREAS; i++) {
+                if (g_handle_map[i].m_fdthandle == 0) {
+                    target_slot = i; // 全域搜尋空位
+                    break;
+                }
             }
         }
     }
 
-    /* [D] ✅ 物理完整性核擊 */
-    if (_ez_internal_verify(wa) != 0) {
-        _platform_close(wa);
+    // 若找到空位且是新開檔
+    if (final_h == 0 && target_slot != 0xFF) {
+
+        EZ_WORKAREA* wa = &g_workareas[target_slot];
         memset(wa, 0, sizeof(EZ_WORKAREA));
-        return 0;
-    }
 
-    /* [E] 📝 最終登記到對照表 */
-    g_handle_map[target_slot].m_fdthandle = h;
-    g_handle_map[target_slot].m_pwork     = wa;
-
-    g_current_area = target_slot; 
-    if (wa->header.flags & 0x02) { // 🌟 偵測到斷電殘留旗標
-        for (int k = 1; k <= 8; k++) {
-            if (wa->header.inline_tags[k-1].tag_name[0] != '\0') {
-                wa->current_order = k; ez_dbreindex(h); 
+        /* [A] 🛡️ 影子檔案恢復 (Crash Recovery) */
+        ez_char tmp_path[256];
+        snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
+        if (_platform_file_exists(tmp_path)) {
+            if (_platform_file_exists(path)) {
+                _platform_file_delete(tmp_path);
+            } else {
+                _platform_file_rename(tmp_path, path);
             }
         }
-        wa->header.flags &= ~0x02; ez_dbcommit(h);
+
+        /* [B] 🧱 基礎開檔與 Header 載入 */
+        if (_platform_open(wa, path, ez_true) == 0) {
+            if (_platform_read_sync(wa, 0, &wa->header, 4096) == 0) {
+                
+                /* [C] 🔗 自動化索引掛載 (EDX 鏈結) */
+                ez_pvoid* h_pool = EZ_GET_H_POOL(wa);
+                memset(h_pool, 0, 64);
+                for (int i = 0; i < 8; i++) {
+                    if (wa->header.inline_tags[i].tag_name[0] != '\0') {
+                        ez_char edx_path[512];
+                        snprintf(edx_path, sizeof(edx_path), "%s_%s.edx", path, wa->header.inline_tags[i].tag_name);
+                        if (_platform_file_exists(edx_path)) {
+#ifdef _WIN32
+                            wchar_t w_edx[512];
+                            MultiByteToWideChar(CP_UTF8, 0, edx_path, -1, w_edx, 512);
+                            h_pool[i] = (ez_pvoid)CreateFileW(w_edx, GENERIC_READ|GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+#else
+                            h_pool[i] = (ez_pvoid)(intptr_t)open(edx_path, O_RDWR);
+#endif
+                            wa->header.inline_tags[i].h_slot = i + 1;
+                        }
+                    }
+                }
+
+                /* [D] ✅ 物理完整性核擊 */
+                if (_ez_internal_verify(wa) == 0) {
+                    /* [E] 📝 最終登記到對照表 */
+                    g_handle_map[target_slot].m_fdthandle = h;
+                    g_handle_map[target_slot].m_pwork     = &g_workareas[target_slot];
+                    g_handle_map[target_slot].m_ref_count   = 1; // 🌟 統一名稱為 ref_count
+
+                    g_current_area = target_slot;
+                    final_h = h;
+
+                    if (wa->header.flags & 0x02) {
+                        for (int k = 1; k <= 8; k++) {
+                            if (wa->header.inline_tags[k-1].tag_name[0] != '\0') {
+                                wa->current_order = k; ez_dbreindex(h);
+                            }
+                        }
+                        wa->header.flags &= ~0x02; ez_dbcommit(h);
+                    }
+                } else {
+                    _platform_close(wa);
+                    memset(wa, 0, sizeof(EZ_WORKAREA));
+                }
+            } else {
+                _platform_close(wa);
+            }
+        }
     }
-    return h; 
+    
+#if defined(_WIN32)
+    LeaveCriticalSection(&g_mgr_cs);
+#else
+    pthread_mutex_unlock(&g_mgr_mutex);
+#endif    
+    return final_h; 
+}
+
+EZ_API EZ_STATUS ez_dbclose(u64 h) {
+    _ez_ensure_mgr_init();
+
+#if defined(_WIN32)
+    EnterCriticalSection(&g_mgr_cs);
+#else
+    pthread_mutex_lock(&g_mgr_mutex);
+#endif
+
+    EZ_STATUS status = EZ_ERR_NOT_FOUND;
+
+    for (u32 i = 0; i < MAX_WORKAREAS; i++) {
+        if (g_handle_map[i].m_fdthandle == h) {
+            // 原子遞減並檢查是否需要銷毀
+            if (EZ_ATOMIC_SUB(&g_handle_map[i].m_ref_count, 1) <= 0) {
+                _platform_close(g_handle_map[i].m_pwork);
+                memset(g_handle_map[i].m_pwork, 0, sizeof(EZ_WORKAREA));
+                g_handle_map[i].m_fdthandle = 0;
+                g_handle_map[i].m_ref_count = 0;
+            }
+            status = EZ_SUCCESS;
+            break;
+        }
+    }
+
+#if defined(_WIN32)
+    LeaveCriticalSection(&g_mgr_cs);
+#else
+    pthread_mutex_unlock(&g_mgr_mutex);
+#endif
+
+    return status;
 }
 
 EZ_API s32 ez_dbclose_all(ez_void) {
@@ -578,6 +661,64 @@ EZ_API EZ_STATUS ez_db_recsiz(u64 h) {
  * @param buffer      : 用戶緩衝區
  * @param buffer_size : 傳入緩衝區的物理大小，用於邊界防禦
  */
+/**
+ * ez_get_record (物理噴射提貨版)
+ * 修正點：改用 while 迴圈防止長距離刪除資料導致的遞迴崩潰
+ */
+EZ_API EZ_STATUS ez_get_record(u64 h, ez_pvoid buffer, u32 buffer_size, ez_bool include_deleted) {
+    EZ_WORKAREA* wa = _ez_get_workarea(h);
+    if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
+
+    u32 payload_len = EZ_DATA_SIZE_BY(wa);
+    u8 rec_buf[EZ_MAX_RECORD_SIZE]; 
+    EZ_RECORD* p_rec = (EZ_RECORD*)rec_buf;
+
+    // 🌟 [物理門神]：改用迴圈，正直地掃描每一筆直到找到活著的資料或 EOF
+    while (wa->current_rec <= wa->total_recs) {
+        
+        // 1. 物理定位與跨距計算
+        u64 offset = wa->data_start_ptr + ((wa->current_rec - 1) * (u64)wa->rec_size);
+
+        // 2. 執行阻塞式安全讀取 (內部已對位 io_safe_read 與門神叫號)
+        if (_dispatch_io_read(wa, offset, rec_buf, wa->rec_size) != EZ_SUCCESS) {
+            err_log("磁碟讀取物理失敗: Offset %llu, Length %u", offset, wa->rec_size);
+            return EZ_ERR_IO_ERROR;
+        }
+
+        // 3. 🛡️ 邏輯刪除攔截：檢查 RowID 的 MSB (0x8000...)
+        if (!include_deleted && (p_rec->_row_id & 0x8000000000000000ULL)) {
+            wa->current_rec++; // 指向下一筆，繼續迴圈
+            continue; 
+        }
+
+        // 4. 邊界防禦：檢查 buffer 空間是否足夠承接 Payload
+        if (buffer_size < payload_len) {
+            err_log("提貨攔截: Buffer size %u < Payload length %u (RecNo: %llu)", 
+                    buffer_size, payload_len, wa->current_rec);
+            return EZ_ERR_MALLOC; 
+        }
+
+        // 5. 【校驗】：指紋比對 (確保資料在磁碟搬運過程中未毀損)
+        u64 calc_hash = ez_util_compute_hash(wa, &p_rec->_row_id, EZ_FINGERPRINT_SIZE_BY(wa));
+        if (calc_hash != p_rec->_hash_key) {
+            err_log("校驗失敗! 物理座標: %llu, 期望 Hash: %llx, 實際 Hash: %llx", 
+                    wa->current_rec, calc_hash, p_rec->_hash_key);
+            return EZ_ERR_VERIFY;
+        }
+
+        // 6. 安全搬運純淨數據 (跳過 24B 元數據)
+        memcpy(buffer, p_rec->data, payload_len);
+        
+        wa->current_rec++; // 成功提取一筆，指針前移
+        return EZ_SUCCESS; // 順利回傳
+    }
+
+    // 7. 抵達 EOF
+    wa->eof = ez_true;
+    return EZ_ERR_EOF;
+}
+
+/*
 EZ_API EZ_STATUS ez_get_record(u64 h,ez_pvoid buffer, u32 buffer_size, ez_bool include_deleted) {
 
     EZ_WORKAREA* wa = _ez_get_workarea(h);
@@ -591,6 +732,7 @@ EZ_API EZ_STATUS ez_get_record(u64 h,ez_pvoid buffer, u32 buffer_size, ez_bool i
 
     // 2. 邊界防禦：檢查 buffer 是否裝得下這筆 Payload
     u32 payload_len = EZ_DATA_SIZE_BY(wa);
+
     if (buffer_size < payload_len) {
         err_log("提貨攔截: Buffer size %u < Payload length %u (RecNo: %llu)", 
                 buffer_size, payload_len, wa->current_rec);
@@ -631,6 +773,7 @@ EZ_API EZ_STATUS ez_get_record(u64 h,ez_pvoid buffer, u32 buffer_size, ez_bool i
     err_log("磁碟讀取物理失敗: Offset %llu, Length %u", offset, wa->rec_size);
     return EZ_ERR_IO_ERROR;
 }
+*/
 
 /* --- [ez_engine_core.c] --- */
 /* --- [ez_engine_core.c] 原子化修正版 --- */
@@ -1923,5 +2066,68 @@ EZ_API EZ_STATUS ez_dbseek_by_tag_id(u64 h, u32 tag_id, ...) {
     if (s != EZ_SUCCESS) return s;
 
     /* 5. 噴射搜尋：內部會依照剛才重設的 current_order 執行 */
+    return ez_dbseek(h, aligned_key);
+}
+
+/* 內部工具：從指標陣列構建物理 Key */
+static EZ_STATUS _ez_internal_build_key_array(EZ_TAG_INFO* tag, ez_pchar out_buf, ez_pcvoid* values) {
+    u32 offset = 0;
+    for (u8 i = 0; i < tag->field_count; i++) {
+        ez_pcvoid val = values[i]; // 從陣列取出對應欄位的指標
+        if (!val) return EZ_ERR_PARAM;
+        
+        // 依照索引定義的長度進行物理拷貝
+        memcpy(out_buf + offset, val, tag->field_lens[i]);
+        offset += tag->field_lens[i];
+    }
+    return (offset == tag->key_len) ? EZ_SUCCESS : EZ_ERR_KEY_MISMATCH;
+}
+
+/* 陣列版：透過標籤名稱搜尋 */
+/* 為了代碼完整性，這裡也列出名稱版的對應呼叫 */
+EZ_API EZ_STATUS ez_dbseek_by_tag_array(u64 h, ez_pcstr tag_name, ez_pcvoid* values) {
+    EZ_WORKAREA* wa = _ez_get_workarea(h);
+    if (!wa || !tag_name || !values) return EZ_ERR_INVALID_WA;
+
+    // 1. 尋找名稱對應的槽位 ID
+    u32 target_id = 0;
+    for (u32 i = 0; i < EZ_MAX_TAGS; i++) {
+        if (wa->header.inline_tags[i].tag_name[0] != '\0' &&
+            strncmp(wa->header.inline_tags[i].tag_name, tag_name, 64) == 0) {
+            target_id = i + 1;
+            break;
+        }
+    }
+    
+    if (target_id == 0) return EZ_ERR_NOT_FOUND;
+
+    // 2. 轉交給 ID 版本處理 (減少重複代碼，確保邏輯一致)
+    return ez_dbseek_by_tag_id_array(h, target_id, values);
+}
+
+/**
+ * 指定數值 ID 的陣列版搜尋 (FFI 專用)
+ * 強制校準 WorkArea 的索引順序並執行搜尋
+ */
+EZ_API EZ_STATUS ez_dbseek_by_tag_id_array(u64 h, u32 tag_id, ez_pcvoid* values) {
+    EZ_WORKAREA* wa = _ez_get_workarea(h);
+    if (!wa) return EZ_ERR_INVALID_WA;
+
+    // 1. 物理邊界檢查 (對應 8 組內嵌 Tag)
+    if (tag_id < 1 || tag_id > EZ_MAX_TAGS) return EZ_ERR_PARAM;
+
+    // 2. 🛡️ 撥亂反正：強制校準當前工作區的索引順序
+    wa->current_order = tag_id;
+
+    // 3. 取得該坑位的 Tag 定義並確認其有效性
+    EZ_TAG_INFO* tag = &wa->header.inline_tags[tag_id - 1];
+    if (tag->tag_name[0] == '\0') return EZ_ERR_NOT_FOUND;
+
+    // 4. 自動建鍵 (利用剛才定義的陣列建鍵工具)
+    ez_char aligned_key[256] = {0};
+    EZ_STATUS s = _ez_internal_build_key_array(tag, aligned_key, values);
+    if (s != EZ_SUCCESS) return s;
+
+    // 5. 噴射搜尋：內部會依照剛才重設的 current_order 執行
     return ez_dbseek(h, aligned_key);
 }

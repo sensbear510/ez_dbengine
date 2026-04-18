@@ -29,6 +29,7 @@ EXPORTS
 	ez_db_verify_schema
 	ez_dbalter
 	ez_dbappend
+	ez_dbclose
 	ez_dbclose_all
 	ez_dbcommit
 	ez_dbcreate
@@ -47,7 +48,9 @@ EXPORTS
 	ez_dbrowreplace
 	ez_dbseek
 	ez_dbseek_by_tag
+	ez_dbseek_by_tag_array
 	ez_dbseek_by_tag_id
+	ez_dbseek_by_tag_id_array
 	ez_dbselect
 	ez_dbsetorder
 	ez_dbskip

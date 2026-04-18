@@ -323,6 +323,20 @@ EZ_PACKED_END
 ez_static_assert(sizeof(EZ_WORKAREA) == 8192, "WA_MUST_BE_EXACTLY_8192_BYTES");
 ez_static_assert((sizeof(EZ_WORKAREA) % 4096) == 0, "WA_MUST_BE_PAGE_ALIGNED");
 
+EZ_PACKED_START
+typedef struct EZ_ATTR_PACKED {
+    u64          m_fdthandle;   // 8B: 結構 DNA 指紋
+    ez_pvoid     m_pwork;       // 8B: 指向 8KB WorkArea 的實體指標
+    u32          m_ref_count;   // 4B: 引用計數 (針對 FFI 多重開啟防護)
+    u32          reserved;      // 4B: 物理對齊預留
+    u8           padding[8];    // 8B: 填充補丁，確保單個 Slot 為 32 Bytes
+} EZ_WORKTABLE;
+EZ_PACKED_END
+
+/* 物理保險：確保對照表不會造成 Cache Line 跨越污染 */
+ez_static_assert(sizeof(EZ_WORKTABLE) == 32, "WORKTABLE_MUST_BE_32_BYTES");
+
+
 typedef int32_t EZ_STATUS;
 
 #define EZ_SUCCESS             0
@@ -417,10 +431,6 @@ typedef enum {
 
 #define MAX_WORKAREAS    16
 
-typedef struct {
-    u64          m_fdthandle;   
-    EZ_WORKAREA* m_pwork; 
-} EZ_WORKTABLE;
 
 // 告訴編譯器：這些變數在別的地方（core.obj），請去那裡找
 extern EZ_WORKAREA g_workareas[MAX_WORKAREAS]; 

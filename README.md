@@ -71,7 +71,8 @@ Through an underlying 64-Slot Ring Buffer and Lock-free atomic polling mechanism
 ├── source/           # Core Engine Source Code (.c, .h)
 ├── test/             # Unit Tests & Sample Data (.ebf, .edx)
 ├── include/          # Public API Headers (Optional)
-├── build/            # Build Artifacts & Binaries
+├── build_win/        # Build Artifacts & Binaries in Windows
+├── build_linux/      # Build Artifacts & Binaries in Linux
 ├── docs/             # Documentation & README images
 └── CMakeLists.txt    # Global Build Configuration
 
@@ -79,7 +80,6 @@ Through an underlying 64-Slot Ring Buffer and Lock-free atomic polling mechanism
 ├── source/           # 核心引擎 (.c, .h)
 ├── test/             # 壓力測試與測試數據 (.ebf, .edx)
 ├── include/          # 公開標頭檔 (選用)
-├── build/            # 經由 CMake 的編譯輸出
 └── CMakeLists.txt    # 全域跨平台編譯設定
 
 ```
@@ -118,6 +118,8 @@ This engine's API design pays close attention to Xbase semantics and has undergo
 | 函式 (API)            | 功能對應 (Xbase)  | 說明 
 | :---                  | :---             | :--- 
 | `ez_dbseek`           | `SEEK`           | O(log N) 極速二分搜尋，自動利用當前設定的索引樹。 
+| `ez_dbseek_by_tag`    | `SEEK`           | O(log N) 極速二分搜尋，直接指定 NDX TagName 不需要 SELECT 。 
+| `ez_dbseek_by_tag_id` | `SEEK`           | O(log N) 極速二分搜尋，直接指定 NDX TagId 不需要 SELECT。 
 | `ez_dbappend`         | `APPEND BLANK`   | 尾部新增紀錄，含索引缺失禁寫保護與自動 Hash 封裝。 [
 | `ez_dbreplace`        | `REPLACE`        | 更新指定欄位內容，並觸發 指紋重鑄。 
 | `ez_get_record`       | `Scatter Memvar` | 讀取當前紀錄的純淨 用戶數據，自帶 Hash 攔截防禦。 

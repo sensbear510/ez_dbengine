@@ -31,10 +31,6 @@ typedef struct {
 } EZ_FIELD_MAP;
 
 /* --- [3] 核心 API 集 --- */
-/* 在 ez_engine.h 中定義，實現證據同步 */
-/* --- ez_engine.h --- */
-
-/* --- ez_engine.h --- */
 
 // A. 創世、工作區與檔案管理
 // 【原子化創世】：同步建立 EBF(4K Header) 與預設 EDX(row_id) 
@@ -44,6 +40,7 @@ EZ_API EZ_STATUS ez_db_reconstruct(u64 h, ez_pcstr path, EZ_MIGRATE_REPORT* repo
 // 【Catch 機制】：開啟檔案並將 FDT 載入 WorkArea 實現型態自我描述 
 EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report);
 //EZ_API EZ_STATUS ez_dbuse(ez_pcstr path);
+EZ_API EZ_STATUS ez_dbclose(u64 h);
 EZ_API EZ_STATUS ez_dbclose_all(ez_void);
 EZ_API EZ_STATUS ez_dbselect(u64 h);     
 EZ_API EZ_STATUS ez_dbsetorder(u64 h, u32 order);
@@ -62,6 +59,15 @@ EZ_API EZ_STATUS ez_db_recsiz(u64 h);
 // C. 資料操作 (128B 物理保護與原子化)
 // 【64-bit Hash 搜尋】：對齊隱藏頭中的 RowID 或 Hash Key 
 EZ_API EZ_STATUS ez_dbseek(u64 h, ez_pcstr key);
+/* * 強固性 API：
+ * 支援原子化搜尋，自動處理 SetOrder 與物理建鍵。
+ * 即使目前 WorkArea 的 Order 狀態錯誤，也會自動撥亂反正。
+ */
+EZ_API EZ_STATUS ez_dbseek_by_tag(u64 h, ez_pcstr tag_name, ...);
+EZ_API EZ_STATUS ez_dbseek_by_tag_id(u64 h, u32 tag_id, ...);
+// 新增陣列版本，專門給 FFI 使用
+EZ_API EZ_STATUS ez_dbseek_by_tag_array(u64 h, ez_pcstr tag_name, ez_pcvoid* values);
+EZ_API EZ_STATUS ez_dbseek_by_tag_id_array(u64 h, u32 tag_id, ez_pcvoid* values);
 
 // 【捨棄CLIPPER 新增一筆紀錄到底部, 再逐一欄位更新的作法, 改為直接新增資料的作法】
 EZ_API EZ_STATUS ez_dbappend(u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim);
@@ -105,9 +111,3 @@ EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str
 EZ_API EZ_STATUS ez_dbreindex(u64 h);
 EZ_API void _internal_build_node(EZ_TAG_INFO* tag, EZ_RECORD* p_rec, ez_pchar p_node);
 
-/* * 強固性 API：
- * 支援原子化搜尋，自動處理 SetOrder 與物理建鍵。
- * 即使目前 WorkArea 的 Order 狀態錯誤，也會自動撥亂反正。
- */
-EZ_API EZ_STATUS ez_dbseek_by_tag(u64 h, ez_pcstr tag_name, ...);
-EZ_API EZ_STATUS ez_dbseek_by_tag_id(u64 h, u32 tag_id, ...);
