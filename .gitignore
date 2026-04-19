@@ -1,4 +1,41 @@
-"Debug/" 
-"Release/" 
-"*.exe" 
-"*.dll" 
+# --- [1] C 核心編譯雜物 (Windows/Linux/CMake) ---
+build_win/
+build_linux/
+
+*.obj
+*.o
+*.lib
+*.a
+*.dll
+*.so
+*.exe
+*.pdb
+*.exp
+*.ilk
+*.suo
+*.user
+.vs/
+.vscode/
+
+# --- [2] Flutter / Dart 專屬隔離 ---
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+ios/Flutter/Generated.xcconfig
+android/key.properties
+**/*.g.dart
+
+# --- [3] 專案暫存與 Log ---
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+
+# --- [4] EBF 實體測試資料 (防止測試用的 DB 跑進 Git) ---
+test_data/
+*.ebf
+*.edx
+*.hash
