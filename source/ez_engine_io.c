@@ -24,6 +24,8 @@ static EZ_IO_SLOT* g_io_ring       = NULL;
 static vu32        g_pending_io    = 0;
 static vu32        g_next_slot     = 0; // 核心修正：自動叫號，避免 Slot 覆蓋 
 
+extern EZ_STATE_OBSERVER g_ez_observer;
+
 /* [1.1] 門神同步物件：給予全域生命 */
 #if defined(_WIN32)
     static CRITICAL_SECTION   g_io_cs;
@@ -272,6 +274,12 @@ EZ_API EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 s
     while (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_PENDING) {
         ez_io_poll(); 
     }
+
+    // 🌟 [新增通知]：數據已就緒，通知上層
+    if (g_ez_observer && EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_SUCCESS) {
+        g_ez_observer(idx, EZ_EV_READ_COMPLETE, offset);
+    }    
+
     // 🌟 提貨完成後，喚醒其他正在等待 Slot 的執行緒
 #ifdef _WIN32
     WakeConditionVariable(&g_io_cv);

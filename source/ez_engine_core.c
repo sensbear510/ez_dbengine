@@ -1,5 +1,4 @@
 
-/* --- [0. 編譯與導出控制] --- */
 #ifndef _WIN32
     #ifndef _GNU_SOURCE
         #define _GNU_SOURCE  /* 🌟 必須是整支檔案的第一行，才能開啟 O_DIRECT */
@@ -15,7 +14,7 @@
 #include <string.h>
 #include "ez_engine.h"
 #include "ez_debug.h"
-/* --- [0. 編譯與導出控制] --- */
+
 #ifdef _WIN32
     static CRITICAL_SECTION g_io_cs;
     static CONDITION_VARIABLE g_io_cv;
@@ -44,7 +43,10 @@ static void _ez_ensure_mgr_init() {
     }
 #endif
 }
-/* --- [1. 外部模組交互作用] --- */
+
+EZ_STATE_OBSERVER g_ez_observer = NULL;
+
+/* --- [外部模組交互作用] --- */
 extern s32 _ez_ioring_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len);
 extern s32 _ez_uring_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len);
 extern s32 _ez_event_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len);
@@ -53,7 +55,7 @@ extern u64 _ez_internal_compute_fdt_hash_from_header(const EZ_HEADER* hdr);
 extern void _ez_idx_bulk_insert(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid buffer, u32 count);
 extern EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
 
-/* --- [2. 內部私有原型] --- */
+/* --- [內部私有原型] --- */
 EZ_WORKAREA* _ez_get_workarea(u64 h);
 static u32 _ez_find_free_slot();
 static s32 _ez_internal_verify(EZ_WORKAREA* wa);
@@ -76,7 +78,7 @@ static s32 _ez_is_valid_date_format(u8* ptr, u32 len);
 static s32 _ez_contains_alpha(u8* ptr, u32 len);
 EZ_API s32 _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pvoid buf, u32 len);
 
-/* --- [3. 全域數據] --- */
+/* --- [全域數據] --- */
 
 EZ_WORKAREA g_workareas[MAX_WORKAREAS]; 
 static EZ_WORKTABLE g_handle_map[MAX_WORKAREAS];
@@ -138,11 +140,11 @@ static void _ez_internal_parse_fields(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcst
     // 🌟 最終定案：這個 Tag 在索引節點中的 Key 總長度
     tag->key_len = total_key_len;
 }
-/* --- [A] 內部拼接：產出完整的索引節點 (Key + RowID) --- */
+/* --- 內部拼接：產出完整的索引節點 (Key + RowID) --- */
 void _internal_build_node(EZ_TAG_INFO* tag, EZ_RECORD* p_rec, ez_pchar p_node) {
     u32 current_pos = 0;
     
-    // 1. 依照 Tag 定義拼接複合鍵
+    // 依照 Tag 定義拼接複合鍵
     for (u8 f = 0; f < tag->field_count; f++) {
         memcpy(p_node + current_pos, 
                p_rec->data + tag->field_offsets[f], 
@@ -150,20 +152,20 @@ void _internal_build_node(EZ_TAG_INFO* tag, EZ_RECORD* p_rec, ez_pchar p_node) {
         current_pos += tag->field_lens[f];
     }
     
-    // 2. 在 Key 的末尾壓入 8-byte RowID
+    // 在 Key 的末尾壓入 8-byte RowID
     memcpy(p_node + tag->key_len, &p_rec->_row_id, 8);
 }
 
-/* --- [A] 物理轉值矩陣 (Casting Matrix) --- */
+/* --- 物理轉值矩陣 (Casting Matrix) --- */
 typedef ez_void (*EZ_CAST_FUNC)(ez_pchar dest, ez_pcvoid val, u32 len, u32 dec);
 
 /* --- 內部工具：動態取得完美 4K 因數的 Record Size --- */
 static u32 _get_aligned_rec_size(u32 raw_data_len) {
     u32 req = raw_data_len + EZ_META_SIZE; 
-    // 2. 🌟 溢位攔截：第一版嚴格禁止超過 4096 Bytes
+    // 🌟 溢位攔截：第一版嚴格禁止超過 4096 Bytes
     if (req > 4096) return 0; // 回傳 0 代表物理溢位   
 
-    // 3. 向上取 2 的次方 (確保是 4096 的因數)
+    // 向上取 2 的次方 (確保是 4096 的因數)
     u32 stride = 64; 
     while (stride < req) {
         stride <<= 1; // 64 -> 128 -> 256 ... -> 4096
@@ -177,7 +179,7 @@ static ez_void _cast_num(ez_pchar dest, ez_pcvoid val, u32 len, u32 dec) {
     snprintf(dest, len + 1, fmt, *(f64*)val); // 這裡對齊 f64 
 }
 
-/* [A] 物理轉值矩陣 (Casting Matrix) - 支援 B 型態 */
+/* 物理轉值矩陣 (Casting Matrix) - 支援 B 型態 */
 static ez_void _cast_char(ez_pchar dest, ez_pcvoid val, u32 len, u32 dec) {
     (void)dec; // 顯式消除未使用參數的警告
     u32 in_len = (u32)strlen((ez_pcstr)val);
@@ -200,7 +202,7 @@ static EZ_CAST_FUNC _get_caster(u8 type) {
     }
 }
 
-/* [2] 實作物理檢索：不使用假設，直接翻找 Header  */
+/* 實作物理檢索：不使用假設，直接翻找 Header  */
 static EZ_FIELD_NODE* _find_field_physically(EZ_WORKAREA* wa, ez_pcstr fieldname) {
     // metadata_reserve 起點即為 FDT 陣列 
     EZ_FIELD_NODE* fdt = (EZ_FIELD_NODE*)wa->header.fdt_pool;
@@ -219,7 +221,7 @@ static EZ_FIELD_NODE* _find_field_physically(EZ_WORKAREA* wa, ez_pcstr fieldname
     return NULL; // 找不到該欄位
 }
 
-/* --- [4. 核心分派器] --- */
+/* --- [核心分派器] --- */
 static s32 _dispatch_io_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len) {
     switch(wa->io.io_mode) {
         case 1: return _ez_ioring_read(wa, offset, buf, len); 
@@ -229,7 +231,7 @@ static s32 _dispatch_io_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len)
     }
 }
 
-/* --- [5. 搜尋邏輯] --- */
+/* --- [搜尋邏輯] --- */
 s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key, ez_char* cmp_buf) {
     if (!wa || !tag || wa->io.hIndex == (ez_pvoid)INVALID_HANDLE_VALUE) return -1;
     u32 node_size = tag->key_len + 8; 
@@ -249,17 +251,17 @@ s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key, ez_ch
     return result;
 }
 
-/* --- [6. 公開 API 實作] --- */
+/* --- [公開 API 實作] --- */
 EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_MAP* map) {
-    // 1. 準備 4K 乾淨緩衝 (標頭) 
+    // 準備 4K 乾淨緩衝 (標頭) 
     EZ_HEADER head;
     memset(&head, 0, sizeof(EZ_HEADER));
 
-    // 2. 填入物理基因 
+    // 填入物理基因 
     head.magic = 0x00464245;       // "EBF\0"     
     head.data_start_ptr = EZ_DATA_START_PTR;    // 固定 4K 起跑線 
     
-    // 3. 序列化 FDT 到 metadata_reserve 
+    // 序列化 FDT 到 metadata_reserve 
     u32 total_data_len = 0;
     EZ_FIELD_NODE* fdt = (EZ_FIELD_NODE*)head.fdt_pool;
     u32 current_offset = 0;
@@ -280,12 +282,12 @@ EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_MAP* map) {
         total_data_len += map[f_idx].len; 
     }
     head.field_count = f_idx;
-    // 2. 🌟 動態對齊並烙印進 Header
+    // 🌟 動態對齊並烙印進 Header
     u32 optimal_size = _get_aligned_rec_size(total_data_len);
     if (optimal_size == 0) return EZ_ERR_ROW_OVERFLOW;     
     head.rec_size = (u16)optimal_size;               // 動態 Size (例如 128, 256...)
     
-    // 4. 物理噴射：建立檔案並寫入 4096 標頭 
+    // 物理噴射：建立檔案並寫入 4096 標頭 
     // 這裡調用您已實作好的 _platform_open (需支援 O_CREAT) 與 _platform_write_sync
     EZ_WORKAREA wa = {0};
     if (_platform_open(&wa, path, ez_false) != EZ_SUCCESS) return EZ_ERR_IO_ERROR;
@@ -295,8 +297,7 @@ EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_MAP* map) {
     return res;
 }
 
-// 【修正】：使用資料檔案
-/* --- ez_dbuse 完整版 --- */
+// 使用資料檔案
 EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
 
     _ez_ensure_mgr_init();
@@ -306,16 +307,14 @@ EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
     EZ_HEADER tmp_hdr;
     u32 target_slot = 0xFF; // 🌟 這裡保留宣告
 
-    /* 1. 🔍 預算指紋 (Peek Header) - 這部分在鎖外是安全的 */
+    /* 🔍 預算指紋 (Peek Header) - 這部分在鎖外是安全的 */
     if (_platform_open(&peek_wa, path, ez_true) != EZ_SUCCESS) return 0;
     _platform_read_sync(&peek_wa, 0, &tmp_hdr, sizeof(EZ_HEADER));
     _platform_close(&peek_wa); 
 
     if (tmp_hdr.magic != 0x00464245) return 0;
 
-    u64 h = _ez_internal_compute_fdt_hash_from_header(&tmp_hdr);
-
-    // 🌟 [這裡開始改]：移除原本放在鎖外的「防重佔」與「找空位」邏輯，全部移到鎖內
+    u64 h = _ez_internal_compute_fdt_hash_from_header(&tmp_hdr);    
     
 #if defined(_WIN32)
     EnterCriticalSection(&g_mgr_cs);
@@ -323,10 +322,9 @@ EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
     pthread_mutex_lock(&g_mgr_mutex);
 #endif
 
-    u64 final_h = 0;
-    // u32 target_slot = 0xFF; // 🌟 刪除這行，避免重複宣告
+    u64 final_h = 0;    
 
-    // 1. 🔍 檢查 DNA 指紋是否已存在 (引用計數模式)
+    // 🔍 檢查 DNA 指紋是否已存在 (引用計數模式)
     for (u32 i = 0; i < MAX_WORKAREAS; i++) {
         if (g_handle_map[i].m_fdthandle == h) {
             EZ_ATOMIC_ADD(&g_handle_map[i].m_ref_count, 1);
@@ -337,8 +335,8 @@ EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
     }
      
     if (final_h == 0) {
-        // 2. 🚀 尋找物理空位 (新開檔流程)
-        // 🌟 把您原本的高效邏輯放回鎖內
+        // 尋找物理空位 (新開檔流程)
+        // 把您原本的高效邏輯放回鎖內
         if (g_handle_map[g_current_area].m_fdthandle == 0) {
             target_slot = g_current_area; // 優先檢查當前 Slot
         } else {
@@ -357,7 +355,7 @@ EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
         EZ_WORKAREA* wa = &g_workareas[target_slot];
         memset(wa, 0, sizeof(EZ_WORKAREA));
 
-        /* [A] 🛡️ 影子檔案恢復 (Crash Recovery) */
+        /* 🛡️ 影子檔案恢復 (Crash Recovery) */
         ez_char tmp_path[256];
         snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
         if (_platform_file_exists(tmp_path)) {
@@ -368,11 +366,11 @@ EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
             }
         }
 
-        /* [B] 🧱 基礎開檔與 Header 載入 */
+        /* 🧱 基礎開檔與 Header 載入 */
         if (_platform_open(wa, path, ez_true) == 0) {
             if (_platform_read_sync(wa, 0, &wa->header, 4096) == 0) {
                 
-                /* [C] 🔗 自動化索引掛載 (EDX 鏈結) */
+                /* 🔗 自動化索引掛載 (EDX 鏈結) */
                 ez_pvoid* h_pool = EZ_GET_H_POOL(wa);
                 memset(h_pool, 0, 64);
                 for (int i = 0; i < 8; i++) {
@@ -392,9 +390,9 @@ EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
                     }
                 }
 
-                /* [D] ✅ 物理完整性核擊 */
+                /* ✅ 物理完整性核擊 */
                 if (_ez_internal_verify(wa) == 0) {
-                    /* [E] 📝 最終登記到對照表 */
+                    /* 📝 最終登記到對照表 */
                     g_handle_map[target_slot].m_fdthandle = h;
                     g_handle_map[target_slot].m_pwork     = &g_workareas[target_slot];
                     g_handle_map[target_slot].m_ref_count   = 1; // 🌟 統一名稱為 ref_count
@@ -1073,6 +1071,12 @@ EZ_API s32 ez_db_reconstruct(u64 h, ez_pcstr path, EZ_MIGRATE_REPORT* report) {
                 }
             }
         }
+        // 🌟 [新增觀測點]：每遷移 100 筆或 1000 筆噴一次進度
+        if (g_ez_observer && (i % 100 == 0 || i == wa->total_recs)) {
+            // 利用 offset 參數傳回當前完成的筆數 (i)
+            // 這樣上層可以用 (i / total_recs) 算出精確百分比
+            g_ez_observer(g_current_area, EZ_EV_READ_COMPLETE, i);
+        }
         p_new->_hash_key = ez_util_compute_hash(wa, &p_new->_row_id, EZ_FINGERPRINT_SIZE_BY(wa));
         u64 new_offset = (u64)wa->data_start_ptr + (i - 1) * (u64)wa->header.rec_size;
         if (_platform_write_sync(&tmp_wa, new_offset, new_buf, wa->header.rec_size) != EZ_SUCCESS) {
@@ -1423,18 +1427,24 @@ EZ_STATUS _platform_write_sync(EZ_WORKAREA* wa, u64 offset, ez_pcvoid buf, u32 l
 
 /* --- [修改：變更為非 static 並允許指定 hFile] --- */
 EZ_API s32 _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len) {
+    s32 res = EZ_ERR_IO_ERROR;
 #ifdef _WIN32
     DWORD wb = 0; OVERLAPPED ov = {0};
     ov.Offset = (DWORD)offset; ov.OffsetHigh = (DWORD)(offset >> 32);
     if (WriteFile((HANDLE)hFile, buf, len, &wb, &ov) || GetLastError() == ERROR_IO_PENDING) {
         if (GetOverlappedResult((HANDLE)hFile, &ov, &wb, TRUE)) return EZ_SUCCESS;
-    }
+    }    
 #else
     // POSIX (Linux/macOS): 使用 pwrite 確保執行緒安全的偏移寫入
     // 若為 Linux 且開啟了 O_DIRECT，buf 必須是 4K 對齊的
     if (pwrite((s32)(intptr_t)hFile, buf, len, (off_t)offset) == (ssize_t)len) return EZ_SUCCESS;
 #endif
-    return EZ_ERR_IO_ERROR;
+    // 🌟 [新增通知]：物理寫入成功，通知 DBU 閃燈    
+    if (res == EZ_SUCCESS) {
+        // 註：寫入通常發生在當前 g_current_area        
+        if (g_ez_observer) g_ez_observer(g_current_area, EZ_EV_WRITE_COMPLETE, offset);
+    }
+    return res;    
 }
 
 // 🌟 物理轉發：確保 core 所有的讀取都經過您的 Slot 叫號系統
@@ -2113,21 +2123,26 @@ EZ_API EZ_STATUS ez_dbseek_by_tag_id_array(u64 h, u32 tag_id, ez_pcvoid* values)
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa) return EZ_ERR_INVALID_WA;
 
-    // 1. 物理邊界檢查 (對應 8 組內嵌 Tag)
+    // 物理邊界檢查 (對應 8 組內嵌 Tag)
     if (tag_id < 1 || tag_id > EZ_MAX_TAGS) return EZ_ERR_PARAM;
 
-    // 2. 🛡️ 撥亂反正：強制校準當前工作區的索引順序
+    // 🛡️ 撥亂反正：強制校準當前工作區的索引順序
     wa->current_order = tag_id;
 
-    // 3. 取得該坑位的 Tag 定義並確認其有效性
+    // 取得該坑位的 Tag 定義並確認其有效性
     EZ_TAG_INFO* tag = &wa->header.inline_tags[tag_id - 1];
     if (tag->tag_name[0] == '\0') return EZ_ERR_NOT_FOUND;
 
-    // 4. 自動建鍵 (利用剛才定義的陣列建鍵工具)
+    // 自動建鍵 (利用剛才定義的陣列建鍵工具)
     ez_char aligned_key[256] = {0};
     EZ_STATUS s = _ez_internal_build_key_array(tag, aligned_key, values);
     if (s != EZ_SUCCESS) return s;
 
-    // 5. 噴射搜尋：內部會依照剛才重設的 current_order 執行
+    // 噴射搜尋：內部會依照剛才重設的 current_order 執行
     return ez_dbseek(h, aligned_key);
+}
+
+/* 上層掛載資訊觀察 callback */
+EZ_API void ez_set_state_observer(EZ_STATE_OBSERVER cb) {
+    g_ez_observer = cb;
 }

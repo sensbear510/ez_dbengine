@@ -111,3 +111,17 @@ EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str
 EZ_API EZ_STATUS ez_dbreindex(u64 h);
 EZ_API void _internal_build_node(EZ_TAG_INFO* tag, EZ_RECORD* p_rec, ez_pchar p_node);
 
+// 1. 定義事件型態，讓上層知道現在是讀還是寫
+typedef enum {
+    EZ_EV_READ_COMPLETE  = 1,
+    EZ_EV_WRITE_COMPLETE = 2
+} EZ_EVENT_TYPE;
+
+// 2. 定義觀察者函式指標 (Callback Signature)
+// slot: 0-15 (WorkArea ID)
+// event: 事件型態
+// offset: 該次操作的物理位址
+typedef void (*EZ_STATE_OBSERVER)(uint32_t slot, uint32_t event, uint64_t offset);
+
+// 3. 導出掛載函式
+EZ_API void ez_set_state_observer(EZ_STATE_OBSERVER cb);

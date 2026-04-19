@@ -466,3 +466,11 @@ extern u64 _ez_internal_compute_fdt_hash(EZ_WORKAREA* wa);
 
 
 /* 🌟 重要：請在檔案最後多留 1~2 個空白行，避免 GCC 報錯 */
+/* --- 建議增加的觀測數據結構 --- */
+typedef struct {
+    u64 rec_no;          // 當前處理的紀錄編號
+    u64 physical_offset; // 檔案中的絕對位址
+    u32 io_mode;         // 噴射模式 (kqueue/IORing/...)
+    u32 burst_count;     // 向量化提貨的批次大小
+    u64 fdt_hash;        // 當前 Table 的 DNA 指紋
+} EZ_IO_TELEMETRY;
