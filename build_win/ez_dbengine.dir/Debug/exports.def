@@ -1,6 +1,7 @@
 EXPORTS 
 	g_current_area 	 DATA
 	g_debug_log_out 	 DATA
+	g_ez_observer 	 DATA
 	__local_stdio_printf_options
 	__local_stdio_scanf_options
 	_ez_event_read
@@ -67,6 +68,7 @@ EXPORTS
 	ez_io_shutdown
 	ez_io_submit_read
 	ez_io_submit_write
+	ez_set_state_observer
 	ez_sha256_final
 	ez_sha256_init
 	ez_sha256_update
