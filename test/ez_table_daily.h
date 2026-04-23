@@ -1,34 +1,41 @@
-
 #pragma once
 #include "ez_def.h"
 
+/**
+ * DAILY_RECORD Structure
+ * Precisely aligned to 128 bytes to match the engine's physical stride requirements.
+ * Uses 4-byte packing to ensure consistent memory offsets across different platforms.
+ */
 #pragma pack(push, 4) 
 typedef struct {
-    /* --- [A] 字串區 (總計 60 Bytes) --- */
-    ez_utf8  date[12];           // [00] YYYY-MM-DD
-    ez_utf8  code[12];           // [12] 證券代號
-    ez_utf8  name[36];           // [24] 證券名稱 (縮減至 36B，已足夠 UTF-8 名稱)
+    /* --- [A] String Segment (Total: 60 Bytes) --- */
+    ez_utf8  date[12];           /* [00] Date in ISO 8601 format: YYYY-MM-DD */
+    ez_utf8  code[12];           /* [12] Securities Code (e.g., Stock Ticker) */
+    ez_utf8  name[36];           /* [24] Securities Name (UTF-8 encoded) */
 
-    /* --- [B] 數值區 (總計 64 Bytes) --- */
-    u32   trade_volume;       // [60] 成交股數
-    u64   trade_amount;       // [68] 成交金額 (U64)    
-    u32   open;               // [72] 開盤價 (x100)
-    u32   high;               // [76] 最高價 (x100)
-    u32   low;                // [80] 最低價 (x100)
-    u32   close;              // [84] 收盤價 (x100)
-    s32   diff;               // [88] 漲跌價差
-    u32   trade_count;        // [92] 成交筆數
-    /*
-    u32   buy_vol;            // [96] 最後買進股數
-    u32   buy_pri;            // [100] 最後買進價 (x100)
-    u32   sell_vol;           // [104] 最後賣出股數
-    u32   sell_pri;           // [108] 最後賣出價 (x100)
-    u32   pe_ratio;           // [112] 本益比 (x100)
-    u32   yield_rate;         // [116] 殖利率 (新增一個常用欄位湊數)F
-    u32   pbr_ratio;          // [120] 股價淨值比 (新增一個常用欄位湊數)
-    */
-    /* --- [C] 墊片 (4 Bytes) --- */
-    u32   check_sum;          // [124] 校驗碼或結尾標記，剛好湊滿 128B
+    /* --- [B] Numeric Segment (Total: 64 Bytes) --- */
+    u32   trade_volume;       /* [60] Total shares traded */
+    u64   trade_amount;       /* [68] Total trade monetary amount (U64) */    
+    u32   open;               /* [72] Opening price (Scaled x100) */
+    u32   high;               /* [76] Highest price (Scaled x100) */
+    u32   low;                /* [80] Lowest price (Scaled x100) */
+    u32   close;              /* [84] Closing price (Scaled x100) */
+    s32   diff;               /* [88] Price difference/change */
+    u32   trade_count;        /* [92] Total number of transactions */
+    
+    /**
+     * Optional/Reserved Fields (Legacy/Extended Meta):
+     * buy_vol, buy_pri, sell_vol, sell_pri, pe_ratio, yield_rate, pbr_ratio
+     * Currently omitted but maintained in documentation for physical stride alignment.
+     */
+
+    /* --- [C] Checksum / Padding (4 Bytes) --- */
+    u32   check_sum;          /* [124] Final 4-byte checksum or padding to reach exactly 128B */
 } DAILY_RECORD;
 #pragma pack(pop)
 
+/**
+ * Physical Verification:
+ * Ensures the structure size aligns with the engine's minimum 128-byte record block.
+ */
+ez_static_assert(sizeof(DAILY_RECORD) == 128, "Physical Alignment Failure: DAILY_RECORD must be exactly 128 bytes!");

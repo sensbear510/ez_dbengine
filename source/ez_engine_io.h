@@ -1,11 +1,14 @@
 #include "ez_engine.h"
-// 物理對齊：處理各平台對 C11 stdatomic 的支援差異
+/**
+ * Physical Alignment: Managing cross-platform C11 stdatomic support variance.
+ * Implementation Strategy:
+ * - MSVC: Even with C11 enabled, stdatomic.h support can be inconsistent. 
+ * Falling back to stable Windows-native atomic types or intrinsics.
+ * - GCC/Clang (Linux/Android/iOS): Utilizing standard C11 stdatomic.h.
+ */
 #if defined(_MSC_VER)
-    // MSVC 即使開啟 C11，有時仍不喜歡 stdatomic.h
-    // 我們改用更穩定的內建原子型別或直接定義
     #include <windows.h>    
 #else
-    // Linux / Android / iOS (GCC & Clang)
     #include <stdatomic.h>    
 #endif
 
@@ -21,31 +24,41 @@ typedef enum {
 #else
     #define EZ_ALIGN64 __attribute__((aligned(64)))
 #endif
-typedef EZ_ALIGN64 struct {
-    /* --- [0-7] 核心狀態與長度 --- */
-    vu32        m_vu32_status;      // 原子狀態
-    u32         m_u32_length;       // I/O 長度 (移到前面湊 8 bytes)
 
-    /* --- [8-39] 物理置換區 (32 Bytes) --- */
+/**
+ * EZ_IO_SLOT (64-byte Cache Line Aligned)
+ * m_u32_mode: 0=Jet(IoRing/uring), 1=Event(IOCP/epoll), 4=kqueue
+ */
+typedef EZ_ALIGN64 struct {
+    /* --- [0-7] Core Status and Length --- */
+    vu32        m_vu32_status;      /* Atomic status indicator */
+    u32         m_u32_length;       /* I/O payload length */
+
+    /* --- [8-39] Physical Context (32 Bytes) --- */
     union {
 #if defined(_WIN32)
-        OVERLAPPED m_ov;            // Windows 專用通訊結構
+        OVERLAPPED m_ov;            /* Windows overlapped I/O structure */
 #endif
         struct {
-            u32     m_pad_inner[7]; // 預留 28 bytes
-            s32     m_s32_sys_err;  // [36-39] 系統錯誤碼塞在這裡！
+            /* 🌟 [8-11] Mode Branding: Identifies the driver used for this slot */
+            u32     m_u32_mode;     /* 0: IORing/uring, 1: epoll/IOCP, 4: kqueue */
+            
+            /* [12-35] Padding to match OVERLAPPED size */
+            u32     m_pad_inner[6]; 
+            
+            /* [36-39] Raw system error code */
+            s32     m_s32_sys_err;  
         } m_st_ctx;
     } m_u_io_ctx;
 
-    /* --- [40-63] 核心資料指標 (24 Bytes) --- */
-    ez_pvoid    m_pfd_h;            // Windows HANDLE 或 Linux fd
-    u64         m_u64_offset;       // 檔案偏移量
-    ez_pvoid    m_pbuffer;          // 數據緩衝區指標
+    /* --- [40-63] Target Resource Pointers --- */
+    ez_pvoid    m_pfd_h;            /* File handle or Descriptor */
+    u64         m_u64_offset;       /* Target file offset */
+    ez_pvoid    m_pbuffer;          /* Data buffer pointer */
 
 } EZ_IO_SLOT; 
 
-// 物理強制檢查：確保一個 Slot 剛好佔據一個 CPU Cache Line
-ez_static_assert(sizeof(EZ_IO_SLOT) == 64, "物理對齊失敗：非精確 64-byte 邊界！");
+ez_static_assert(sizeof(EZ_IO_SLOT) == 64, "Physical Alignment Error: Structure size shifted!");
 
 EZ_API EZ_IO_SLOT* ez_io_get_ring();
 EZ_API s32 ez_io_init();

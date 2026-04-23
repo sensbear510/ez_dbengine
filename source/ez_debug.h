@@ -3,13 +3,19 @@
 #include <stdio.h>
 #include <time.h>
 
-// 定義日誌目標，預設為 stderr，你可以在 main 初始化時改為某個文件指針
+/**
+ * Global debug log output stream. 
+ * Defaults to stderr. Can be redirected to a file pointer during initialization.
+ */
 extern FILE* g_debug_log_out; 
 
 #ifdef _DEBUG
     #include <assert.h>
 
-    // 1. 跨平台中斷
+    /**
+     * 1. Cross-platform Debug Break
+     * Triggers a hardware breakpoint or signal to pause execution for debugging.
+     */
     #if defined(_MSC_VER)
         #define debug_break() __debugbreak()
     #elif defined(__GNUC__) || defined(__clang__)
@@ -19,7 +25,10 @@ extern FILE* g_debug_log_out;
         #define debug_break() assert(0)
     #endif
 
-    // 2. 核心日誌邏輯 (私有，供內部巨集使用)
+    /**
+     * 2. Core Logging Logic (Internal)
+     * Handles timestamping, level marking, file/line info, and stream flushing.
+     */
     #define _log_output(level, fmt, ...) do { \
         time_t now = time(NULL); \
         struct tm* t = localtime(&now); \
@@ -30,10 +39,16 @@ extern FILE* g_debug_log_out;
         fflush(out); \
     } while (0)
 
-    // 3. 公開巨集
+    /**
+     * 3. Public Debugging Macros
+     */
     #define dbg_print(fmt, ...) _log_output("DEBUG", fmt, ##__VA_ARGS__)
     #define err_log(fmt, ...)   _log_output("ERROR", fmt, ##__VA_ARGS__)
 
+    /**
+     * Runtime Assertion with Logging
+     * Logs the failed condition and triggers a debug break if the condition is false.
+     */
     #define dbg_assert(condition) do { \
         if (!(condition)) { \
             err_log("ASSERT FAILED: %s", #condition); \
@@ -42,24 +57,37 @@ extern FILE* g_debug_log_out;
     } while (0)
 
 #else
+    /**
+     * Release Mode: Strip all debugging overhead
+     */
     #define debug_break()       ((void)0)
     #define dbg_print(fmt, ...) ((void)0)
     #define err_log(fmt, ...)   ((void)0)
     #define dbg_assert(cond)    ((void)0)
 #endif
 
-/* 在 ez_debug.h 中 */
+/**
+ * Cross-platform __FILENAME__ helper
+ * Extracts the file name from the full path for cleaner logging.
+ */
 #if defined(_WIN32)
     #define __FILENAME__ (strrchr(__FILE__, '\\') ? strrchr(__FILE__, '\\') + 1 : __FILE__)
 #else
     #define __FILENAME__ (strrchr(__FILE__, '/') ? strrchr(__FILE__, '/') + 1 : __FILE__)
 #endif
 
-// 全系統統一叫號：自動帶入檔名、行號、函數名
-// 簡化定義，讓 err_log 處理底層格式，我們只負責業務邏輯
+/**
+ * EZ_AUDIT_LOG
+ * System-wide unified audit logger for database field validation.
+ * Automatically captures function name, line number, and field context.
+ */
 #define EZ_AUDIT_LOG(f, fmt, ...) \
     err_log("<%s:%d> Field '%s' Error: " fmt, \
             __FUNCTION__, (int)__LINE__, f->name, ##__VA_ARGS__)
             
+/**
+ * External Log Callback
+ * Specifically designed for Flutter FFI integration to pipe logs back to the UI/Dart layer.
+ */
 typedef void (*EZ_LOG_CALLBACK)(const char* msg);
-extern EZ_LOG_CALLBACK g_flutter_log_cb; // 這是給 Flutter 用的專線
+extern EZ_LOG_CALLBACK g_flutter_log_cb;

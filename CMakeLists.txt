@@ -1,30 +1,30 @@
 cmake_minimum_required(VERSION 3.10)
 
-# 強制要求 Out-of-source Build，防止根目錄被汙染
+# Enforce Out-of-source Build to prevent root directory pollution
 if(${CMAKE_SOURCE_DIR} STREQUAL ${CMAKE_BINARY_DIR})
     message(FATAL_ERROR "
-    🛑 禁止在原始碼根目錄直接執行 CMake！
-    請執行以下步驟清理並重新配置：
-    1. 刪除根目錄下的 CMakeCache.txt 與 CMakeFiles/ 資料夾。
-    2. 建立一個 build 資料夾：mkdir build
-    3. 進入 build 資料夾：cd build
-    4. 執行編譯命令：cmake ..
+    🛑 Manual build in the source root is forbidden!
+    Please follow these steps:
+    1. Delete CMakeCache.txt and CMakeFiles/ in the root.
+    2. Create a build directory: mkdir build
+    3. Enter the directory: cd build
+    4. Run configuration: cmake ..
     ")
 endif()
 
 project(ez_dbengine C)
 
-# 1. 核心編譯參數設定
+# --- [1. Core Compilation Parameters] ---
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
-set(CMAKE_POSITION_INDEPENDENT_CODE ON) # 確保 Linux/macOS 的動態庫編譯正確
+set(CMAKE_POSITION_INDEPENDENT_CODE ON) 
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
-set(CMAKE_C_EXTENSIONS OFF) # 🌟 關閉編譯器擴展，強制使用正直的 C11 標準
+set(CMAKE_C_EXTENSIONS OFF) # Force strict C11 compliance
 
-# 🎯 物理校正：新增包含目錄，這樣 test 裡的程式碼才能找到 ez_engine.h
+# Include source directory for internal header visibility
 include_directories(source)
 
-# 2. 搜尋核心源碼 (移動到 source 子目錄)
+# --- [2. Search Core Source Code] ---
 set(SOURCES 
     source/ez_engine_core.c 
     source/ez_engine_dba.c 
@@ -33,71 +33,74 @@ set(SOURCES
     source/utility.c    
 )
 
-# 3. 🎯 平台分支邏輯
+# --- [3. Multi-Driver Build Strategy] ---
+# 🟢 Logic: Enable all supported drivers simultaneously for runtime adaptation.
 if(WIN32)
-    # Windows 平台：優先選用 MSVC 特有選項
     add_compile_options("/utf-8" "/W4") 
     set(PLATFORM_LIBS Kernel32 User32) 
-    message(STATUS "Build Mode: Windows (MSVC - IoRing/IOCP enabled)")
+    # Always include IoRing and IOCP logic paths
+    add_definitions(-D_WIN32_WINNT=0x0A00) 
+    message(STATUS "Build Mode: Windows (IoRing + IOCP Ready)")
 else()
-    # Linux / macOS / Android 平台 (POSIX 共用區)
     add_compile_options("-Wall" "-Wextra" "-O2")
     add_definitions(-DEZ_API=) 
-    
-    # 🌟 核心修正：所有非 Windows 平台都必須鏈結 pthread 以支援執行緒
     set(PLATFORM_LIBS pthread m) 
     
-    if(CMAKE_SYSTEM_NAME MATCHES "Linux")
+    if(ANDROID)
+        # Android: Enforce epoll and direct synchronous O_DIRECT paths
+        add_definitions(-D__ANDROID__)
+        add_definitions(-DHAVE_EPOLL)
+        message(STATUS "Build Mode: Android (epoll + O_DIRECT Ready)")        
+    elseif(CMAKE_SYSTEM_NAME MATCHES "Linux")
+        # 🌟 Critical Update: Enable both io_uring and epoll paths (Build All)
+        add_definitions(-DHAVE_IO_URING)
+        add_definitions(-DHAVE_EPOLL)
+        
+        # Link liburing if available, but keep code paths for both drivers
         find_library(URING_LIB uring)
         if(URING_LIB)
             list(APPEND PLATFORM_LIBS ${URING_LIB})
-            add_definitions(-DHAVE_IO_URING)
+            message(STATUS "Linux Feature: io_uring linked")
         endif()
-        message(STATUS "Build Mode: Linux (io_uring detected)")
+        message(STATUS "Build Mode: Linux (io_uring + epoll Ready)")
         
     elseif(APPLE)
-        # 🍎 macOS 專屬：對準 kqueue 與 APE 物理特性
-        add_definitions(-D__APPLE_USE_RFC_3542) # 支援進階網路/IO 語義
-        message(STATUS "Build Mode: macOS (Clang/kqueue enabled)")
+        # Apple: Aligned for kqueue and ARM8/ARM9 architectures
+        add_definitions(-D__APPLE_USE_RFC_3542)
+        message(STATUS "Build Mode: macOS (kqueue + POSIX AIO Ready)")
         
-        # 🌟 如果是 M4 版本，可以加入硬體加速優化 (預留)
         if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64")
             add_compile_options("-march=armv8-a+crc+crypto") 
-            message(STATUS "Architecture: Apple Silicon (M-Series) Alignment")
+            message(STATUS "Architecture: Apple Silicon Hardware Optimization Enabled")
         endif()
     endif()
 endif()
 
-# 4. 建立動態函式庫 (DLL/SO/dylib)
-# 這是 Flutter FFI 要掛載的核心，包含了 Handle 驗證與 Regex 邏輯
+# --- [4. Target Dynamic Library] ---
 add_library(ez_dbengine SHARED ${SOURCES})
 target_link_libraries(ez_dbengine PRIVATE ${PLATFORM_LIBS})
 
-# [5] 建立整合測試執行檔 (條件式編譯)
-# 定義開關：預設為 OFF，避免測試程式尚未對齊時造成編譯中斷 
-option(BUILD_TESTS "Build testing executables" OFF)
-
+# --- [5. Performance Stress Test Master] ---
+option(BUILD_TESTS "Build stress test executables" OFF)
 if(BUILD_TESTS)
-    message(STATUS "🚀 [Test Mode] Building testing executables...")
+    message(STATUS "🚀 [Test Mode] Constructing ez_stress_master...")
     add_executable(ez_stress_master test/ez_stress_master.c)
     target_include_directories(ez_stress_master PRIVATE source) 
     target_link_libraries(ez_stress_master PRIVATE ez_dbengine)
     
-    # 🎯 物理校正 1：強制將執行檔也丟進 build/bin，防止汙染 Rootㄇㄩ
     set_target_properties(ez_stress_master PROPERTIES 
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     )
 endif()
 
-# 6. 設定輸出路徑 (統一管理)
+# --- [6. Artifact Management] ---
 set_target_properties(ez_dbengine PROPERTIES 
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 
-# 🚀 物理校正 2：精準數據拷貝 (排除原始碼)
-# 使用 file(INSTALL) 並明確限制副檔名
+# Automated data deployment for validation
 file(INSTALL ${CMAKE_CURRENT_SOURCE_DIR}/test/
      DESTINATION ${CMAKE_BINARY_DIR}/bin
      FILES_MATCHING 

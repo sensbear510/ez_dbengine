@@ -1,4 +1,4 @@
-#define _POSIX_C_SOURCE 199309L // 🎯 這是關鍵：強制 Linux 啟用 1993 POSIX 實時擴展
+#define _POSIX_C_SOURCE 199309L /* 🎯 Critical: Force Linux to enable POSIX 1993 real-time extensions */
 #define _CRT_SECURE_NO_WARNINGS
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,15 +7,16 @@
 #include "ez_engine.h"
 #include "ez_table_daily.h"
 
-/* 恢復原始物理常數定義 */
-#define TEST_DB   "ez_full_stress.ebf"
-#define CSV_FILE  "daily_2026-03-19.csv"
+/* Physical Constant Definitions */
+#define TEST_DB    "ez_full_stress.ebf"
+#define CSV_FILE   "daily_2026-03-19.csv"
 #define BATCH_SIZE 100
 
 #ifdef _WIN32
     #include <windows.h>
     #define strtok_r strtok_s
     typedef LARGE_INTEGER EZ_TICK;
+    /* Windows high-resolution performance counter */
     void get_tick(EZ_TICK* t) { QueryPerformanceCounter(t); }
     double get_ms(EZ_TICK start, EZ_TICK end) {
         LARGE_INTEGER freq; QueryPerformanceFrequency(&freq);
@@ -24,13 +25,18 @@
 #else
     #include <time.h>    
     typedef struct timespec EZ_TICK;
+    /* POSIX monotonic clock for precise Linux/Android timing */
     void get_tick(EZ_TICK* t) { clock_gettime(CLOCK_MONOTONIC, t); }
     double get_ms(EZ_TICK start, EZ_TICK end) {
         return (end.tv_sec - start.tv_sec) * 1000.0 + (end.tv_nsec - start.tv_nsec) / 1000000.0;
     }
 #endif
 
-/* 修正後的 TRACE 宏：對齊 C99/C11 變參語法，解決展開後的語法錯誤  */
+/**
+ * TRACE_EXEC
+ * Precision Execution Tracker: Aligned with C11 variadic macro syntax.
+ * Captures execution status and physical time cost for each API call.
+ */
 #define TRACE_EXEC(h, func, ...) do { \
     EZ_TICK ts, te; \
     get_tick(&ts); \
@@ -39,6 +45,11 @@
     printf("<<< %-18s | Res: %d | Time: %10.3f ms\n", #func, (int)res, get_ms(ts, te)); \
 } while(0)
 
+/**
+ * parse_to_rec
+ * Physical CSV Parser: Maps CSV tokens to the DAILY_RECORD memory structure.
+ * Handles quoted strings and type casting for numeric fields.
+ */
 void parse_to_rec(char* line, DAILY_RECORD* rec) {
     char *token, *saveptr = NULL;
     int col = 0;
@@ -71,6 +82,7 @@ int main() {
     EZ_TICK t_start, t_end, s, e;
     get_tick(&t_start);
 
+    /* Target Field Definition Table (FDT) for Stress Test */
     EZ_FIELD_MAP fdt[] = {
         { "date", 'C', 10, 0, 0 }, { "code", 'C', 12, 0, 10 }, { "name", 'C', 36, 0, 22 },
         { "trade_volume", 'N', 8, 0, 58 }, { "trade_amount", 'N', 12, 0, 66 },
@@ -79,13 +91,13 @@ int main() {
         { "trade_count", 'N', 6, 0, 118 }, { "check_sum", 'N', 4, 0, 124 }, { {0}, 0, 0, 0, 0 }
     };
 
-    printf("=== EDB 2.0 物理全功能測試：物理校正與 API 對齊 ===\n");
+    printf("=== EDB 2.0 Physical Stress Test: Calibration & API Alignment ===\n");
 
-    /* 🎯 修正 1：對齊 ez_dbcreate(path, map) */
-    
+    /* 🎯 Verification 1: ez_dbcreate alignment */
     EZ_STATUS status = ez_dbcreate(TEST_DB, fdt);
     printf("ez_dbcreate: %d\n", status);
     
+    /* 🎯 Verification 2: ez_dbuse with migration report support */
     uint64_t h = ez_dbuse(TEST_DB, &m_rep);
     if (!h) return -1;
 
@@ -99,42 +111,45 @@ int main() {
         return -1;
     }
 
+    /* Batch Data Injection */
     int total = 0;
     get_tick(&s);
     while (fgets(line, sizeof(line), fp)) {
         DAILY_RECORD rec; memset(&rec, 0, sizeof(DAILY_RECORD));
         parse_to_rec(line, &rec);
-        /* 🎯 修正 2：對齊 ez_dbappend(h, data, count, delim) */
+        /* 🎯 Verification 3: Atomic ez_dbappend with NULL delimiter support */
         ez_dbappend(h, &rec, 1, NULL);
         total++;
     }
     get_tick(&e);
-    printf(">>> 全量灌錄 (%d 筆) 耗時: %8.3f ms\n", total, get_ms(s, e));
+    printf(">>> Total Injected (%d records) Time: %8.3f ms\n", total, get_ms(s, e));
     fclose(fp);
 
+    /* Indexing and Re-indexing Performance Validation */
     TRACE_EXEC(h, ez_dbcreate_index, "idx_code.edx", "code");
     TRACE_EXEC(h, ez_dbreindex);
 
-    /* 🎯 修正 3：對齊 ez_dbseek_by_tag API 名稱 */
+    /* 🎯 Verification 4: ez_dbseek_by_tag automated navigation */
     if (ez_dbseek_by_tag(h, "idx_code.edx", "0050") == EZ_SUCCESS) {
         DAILY_RECORD buf;
         int count = 0;
-        /* 🎯 修正 4：補齊 ez_get_record 引數數量 (h, buffer, size) */
+        /* 🎯 Verification 5: ez_get_record physical boundary defense (include_deleted: false) */
         while (ez_get_record(h, &buf, sizeof(DAILY_RECORD), false) == EZ_SUCCESS) {
             if (strncmp(buf.code, "0050", 4) != 0) break;
             count++;
             if (ez_dbskip(h, 1) != EZ_SUCCESS) break;
         }
-        printf(">>> 0050 滾動讀取筆數: %d\n", count);
+        printf(">>> 0050 Rolling Read Count: %d\n", count);
     }
 
+    /* Schema Evolution Test */
     EZ_FIELD_MAP new_fdt[] = {
         { "date", 'C', 10, 0, 0 }, { "code", 'C', 6, 0, 10 }, { "close", 'N', 8, 2, 16 }, { {0}, 0, 0, 0, 0 }
     };
-    /* 🎯 修正 5：對齊 ez_dbalter(h, path, map, report) */
+    /* 🎯 Verification 6: ez_dbalter Heavy-mode physical reconstruction support */
     TRACE_EXEC(h, ez_dbalter, "ez_final.ebf", new_fdt, &m_rep);
 
-    /* 🎯 修正 6：對齊 ez_dbclose_all 語法 */
+    /* 🎯 Verification 7: Total system shutdown and resource cleanup */
     ez_dbclose_all();
 
     get_tick(&t_end);

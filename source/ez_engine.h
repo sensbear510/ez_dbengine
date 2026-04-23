@@ -2,10 +2,10 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-#include "ez_def.h"   /* 包含 EZ_STATUS 物理錯誤碼定義 */
-#include "ez_debug.h" /* 包含 dbg_print, err_log, dbg_assert */
+#include "ez_def.h"   /* Contains physical status codes and EZ_STATUS definitions */
+#include "ez_debug.h" /* Contains logging and assertion macros */
 
-/* --- [1] DLL 導出與跨平台定義 --- */
+/* --- [1] DLL Export and Cross-Platform Definitions --- */
 #ifdef _WIN32
     #ifdef EZ_ENGINE_EXPORTS
         #define EZ_API __declspec(dllexport)
@@ -13,6 +13,10 @@
         #define EZ_API __declspec(dllimport)
     #endif
 
+    /**
+     * External WorkArea Access
+     * Exposes the global WorkArea array to external modules when not in the core C file.
+     */
     #ifndef EZ_ENGINE_CORE_C
         extern EZ_WORKAREA g_workareas[16];
         extern u32 g_current_area;
@@ -21,31 +25,58 @@
     #define EZ_API 
 #endif
 
-/* --- [2] FDT 映射結構 (DBU 界面與自動 Offset 核心) --- */
+/**
+ * [2] FDT (Field Definition Table) Mapping Structure
+ * Used for DBU interface and the core offset calculation engine.
+ */
 typedef struct {
-    char     name[16];   /* 欄位名稱 (UTF-8)  */
-    char     type;       /* 'C', 'N', 'D', 'L'  */
-    uint8_t  len;        /* 物理長度  */
-    uint8_t  dec;        /* 小數位數  */
-    uint16_t offset;     /* 自動計算的位移 (由 ez_dbcreate 填入)  */
+    char     name[16];   /* Field Name (UTF-8) */
+    char     type;       /* Data Type: 'C', 'N', 'D', 'L' */
+    uint8_t  len;        /* Physical length */
+    uint8_t  dec;        /* Decimal places */
+    uint16_t offset;     /* Auto-calculated offset (populated by ez_dbcreate) */
 } EZ_FIELD_MAP;
 
-/* --- [3] 核心 API 集 --- */
+/* --- [3] Core API Collection --- */
+extern s32 g_io_final_mode;
 
-// A. 創世、工作區與檔案管理
-// 【原子化創世】：同步建立 EBF(4K Header) 與預設 EDX(row_id) 
+/**
+ * EZ_IO_CHECK_READY
+ * Physical defense macro: Blocks any API call if the engine is not healthy.
+ */
+#define EZ_IO_CHECK_READY() { \
+    if (g_io_final_mode < 0) { \
+        return (g_io_final_mode == -2) ? EZ_ERR_IO_FATAL : EZ_ERR_IO_INIT; \
+    } \
+}
+
+/**
+ * Group A: Initialization, WorkArea, and File Management
+ */
+
+EZ_API s32 ez_io_init(s32 forced_mode);
+
+/* Unified Creation: Synchronously builds EBF (4K Header) and default EDX (row_id index) */
 EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_MAP* map);
+
+/* Schema Evolution: Alters table structure and migrates data to a new map definition */
 EZ_API EZ_STATUS ez_dbalter(u64 h, ez_pcstr path, EZ_FIELD_MAP* new_map, EZ_MIGRATE_REPORT* report);
+
+/* Recovery: Reconstructs database headers and indexes from existing data files */
 EZ_API EZ_STATUS ez_db_reconstruct(u64 h, ez_pcstr path, EZ_MIGRATE_REPORT* report);
-// 【Catch 機制】：開啟檔案並將 FDT 載入 WorkArea 實現型態自我描述 
+
+/* Catch Mechanism: Opens a file and loads FDT into WorkArea for self-describing metadata */
 EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report);
-//EZ_API EZ_STATUS ez_dbuse(ez_pcstr path);
+
+/* Cleanup and Context Management */
 EZ_API EZ_STATUS ez_dbclose(u64 h);
 EZ_API EZ_STATUS ez_dbclose_all(ez_void);
 EZ_API EZ_STATUS ez_dbselect(u64 h);     
 EZ_API EZ_STATUS ez_dbsetorder(u64 h, u32 order);
 
-// B. 導航與狀態 (Clipper 語義)
+/**
+ * Group B: Navigation and State (Clipper Semantics)
+ */
 EZ_API EZ_STATUS ez_dbgotop(u64 h);
 EZ_API EZ_STATUS ez_dbgobottom(u64 h);
 EZ_API EZ_STATUS ez_dbskip(u64 h, s32 n);
@@ -56,72 +87,99 @@ EZ_API s64       ez_db_recno(u64 h);
 EZ_API s64       ez_db_lastrec(u64 h);    
 EZ_API EZ_STATUS ez_dbgoto(u64 h, u64 recno);
 EZ_API EZ_STATUS ez_db_recsiz(u64 h);
-// C. 資料操作 (128B 物理保護與原子化)
-// 【64-bit Hash 搜尋】：對齊隱藏頭中的 RowID 或 Hash Key 
+
+/**
+ * Group C: Data Manipulation (128B Physical Protection & Atomicity)
+ */
+
+/* 64-bit Hash Search: Aligns with RowID or Hash Key in hidden headers */
 EZ_API EZ_STATUS ez_dbseek(u64 h, ez_pcstr key);
-/* * 強固性 API：
- * 支援原子化搜尋，自動處理 SetOrder 與物理建鍵。
- * 即使目前 WorkArea 的 Order 狀態錯誤，也會自動撥亂反正。
+
+/** * Robust Seek API: 
+ * Supports atomic searches, automatically handles SetOrder and index key building.
+ * Corrects WorkArea order state automatically if mismatched.
  */
 EZ_API EZ_STATUS ez_dbseek_by_tag(u64 h, ez_pcstr tag_name, ...);
 EZ_API EZ_STATUS ez_dbseek_by_tag_id(u64 h, u32 tag_id, ...);
-// 新增陣列版本，專門給 FFI 使用
+
+/* Array-based Seek versions specifically for FFI/Flutter integration */
 EZ_API EZ_STATUS ez_dbseek_by_tag_array(u64 h, ez_pcstr tag_name, ez_pcvoid* values);
 EZ_API EZ_STATUS ez_dbseek_by_tag_id_array(u64 h, u32 tag_id, ez_pcvoid* values);
 
-// 【捨棄CLIPPER 新增一筆紀錄到底部, 再逐一欄位更新的作法, 改為直接新增資料的作法】
+/** * Modern Record Handling:
+ * Replaces the old Clipper style (Append -> Update) with direct, atomic data insertion.
+ */
 EZ_API EZ_STATUS ez_dbappend(u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim);
-// 【整筆資料更新]
 EZ_API EZ_STATUS ez_dbrowreplace(u64 h, ez_pcvoid data, ez_pcstr delim);
-// 【跟 ez_dbappend 一樣 只是對齊 CLIPPER 指令操作]
 EZ_API EZ_STATUS ez_dbinsert(u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim);
-// 【物理隔離】：由欄位名自動查找 Offset 並更新 
+
+/* Field-level isolation: Automatically finds offset by field name and updates */
 EZ_API EZ_STATUS ez_dbreplace(u64 h, ez_pcstr fieldname, ez_pcvoid val);
-// 【純淨讀取】：引擎讀取 
-EZ_API EZ_STATUS ez_get_record(u64 h,ez_pvoid buffer, u32 buffer_size, ez_bool include_deleted);
+
+/* Low-level Record Access */
+EZ_API EZ_STATUS ez_get_record(u64 h, ez_pvoid buffer, u32 buffer_size, ez_bool include_deleted);
 EZ_API ez_bool   ez_dbdeleted(u64 h);
 EZ_API EZ_STATUS ez_dbdelete(u64 h);
-EZ_API EZ_STATUS ez_dbpack(u64 h,ez_pcstr);
+EZ_API EZ_STATUS ez_dbpack(u64 h, ez_pcstr);
 EZ_API EZ_STATUS ez_dbcommit(u64 h);           
 
-// D. 批次數據交割 (dba.c 核心)
+/**
+ * Group D: Batch Data Delivery (dba.c Core)
+ */
 EZ_API EZ_STATUS ez_dbget_batch_alloc(u64 h, EZ_RESULT_SET* out_set, ez_pcvoid key);
 EZ_API ez_void   ez_free_result(EZ_RESULT_SET* set);
 
-// E. 輔助工具與防禦
+/**
+ * Group E: Utility and Security Defense
+ */
 EZ_API f64       ez_core_get_progress(ez_void);
 EZ_API EZ_STATUS ez_db_verify_schema(EZ_WORKAREA* wa, u32 expected_hash);
 
-// F. 跨平台 I/O 與工具
-/* 物理統一：阻塞式安全讀取  */
-EZ_API EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
-EZ_API u64 ez_util_compute_hash(EZ_WORKAREA* wa, ez_pcvoid data, u32 len);
+/**
+ * Group F: Cross-Platform I/O and Tools
+ */
 
+/* Platform Unity: Safe block-based reading */
+EZ_API EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
+
+/* Hash Utilities and FDT Mapping */
+EZ_API u64 ez_util_compute_hash(EZ_WORKAREA* wa, ez_pcvoid data, u32 len);
 EZ_API EZ_STATUS ez_util_map_fields(EZ_WORKAREA* wa, EZ_FIELD_MAP* map);
 EZ_API ez_void ez_util_pad_blank(u8* str, u32 len);
 EZ_API EZ_STATUS ez_util_file_replace(ez_pcstr path, ez_pcstr tmp_path);
-EZ_API EZ_STATUS _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
-EZ_API EZ_STATUS ez_db_mount_index(ez_pcstr edx_path, u32 slot_id);
-EZ_API EZ_STATUS ez_db_get_record_vector(u64 h,ez_pvoid out_struct_array, u32* p_count, u32 struct_size, ez_bool strip_str);
 
+/* Low-level Raw Write Access */
+EZ_API EZ_STATUS _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
+
+/* Indexing and Vectorized Access */
+EZ_API EZ_STATUS ez_db_mount_index(ez_pcstr edx_path, u32 slot_id);
+EZ_API EZ_STATUS ez_db_get_record_vector(u64 h, ez_pvoid out_struct_array, u32* p_count, u32 struct_size, ez_bool strip_str);
+
+/* Security Handshake (Metadata validation) */
 EZ_API EZ_STATUS ez_handshake_verify(ez_pcstr data_file);
 EZ_API EZ_STATUS ez_handshake_generate(ez_pcstr data_file);
 
+/* Index Management */
 EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str);
 EZ_API EZ_STATUS ez_dbreindex(u64 h);
 EZ_API void _internal_build_node(EZ_TAG_INFO* tag, EZ_RECORD* p_rec, ez_pchar p_node);
 
-// 1. 定義事件型態，讓上層知道現在是讀還是寫
+/**
+ * Group G: Event Observation and State Monitoring
+ * Designed for real-time monitoring of I/O events in high-concurrency environments.
+ */
+
 typedef enum {
     EZ_EV_READ_COMPLETE  = 1,
     EZ_EV_WRITE_COMPLETE = 2
 } EZ_EVENT_TYPE;
 
-// 2. 定義觀察者函式指標 (Callback Signature)
-// slot: 0-15 (WorkArea ID)
-// event: 事件型態
-// offset: 該次操作的物理位址
+/** * Observer Callback Signature
+ * @param slot: 0-15 (WorkArea ID)
+ * @param event: Type of I/O event
+ * @param offset: Absolute physical address of the operation
+ */
 typedef void (*EZ_STATE_OBSERVER)(uint32_t slot, uint32_t event, uint64_t offset);
 
-// 3. 導出掛載函式
+/* Attach the global state observer */
 EZ_API void ez_set_state_observer(EZ_STATE_OBSERVER cb);

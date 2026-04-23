@@ -1,0 +1,149 @@
+# ez_dbengine (EBF 2.0) 🚀
+
+![Language](https://img.shields.io/badge/Language-C%2F%2B%2B-blue.svg)
+![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android%20%7C%20macOS-lightgrey.svg)
+![Paradigm](https://img.shields.io/badge/Paradigm-Xbase%20%2F%20Clipper-orange.svg)
+![Architecture](https://img.shields.io/badge/Arch-64--bit-critical.svg)
+
+**ez_dbengine** is an ultra-lightweight, high-performance local database engine written in C/C++. It is specifically engineered for extreme I/O performance and seamless cross-platform FFI integration (e.g., Flutter/Dart, Python), making it an ideal choice for **Edge AI data processing** and high-frequency local storage.
+
+Our core mission is to integrate the intuitive database philosophy of **Clipper / FoxPro** into the modern AI landscape. By retaining developer-friendly Xbase cursor semantics and replacing the backend with advanced custom indexing and high-concurrency, multi-threaded I/O models, we have completely eliminated the legacy limitations of traditional desktop databases.
+
+---
+
+📄 **License**
+Copyright (C) 2026 CHI HSIUNG YANG (楊啟雄). Licensed under the MIT License.
+You are free to use, modify, and commercialize this software, provided that the original copyright notice is retained.
+
+---
+
+## 💡 Core Philosophy
+
+### 1. Resurrecting Clipper / FoxPro Semantics
+Eliminate tedious SQL query assembly and complex ORM mapping. `ez_dbengine` provides native, intuitive cursor operation commands (e.g., `SKIP`, `GOTO`, `SEEK`, `EOF`, `BOF`). This makes data processing logic highly compact, especially suitable for business scenarios requiring record-by-record scanning and real-time calculations on massive local datasets.
+
+### 2. Ending the "Broken Index" Nightmare
+A major pain point for legacy Xbase developers was frequent index corruption. This engine utilizes a **custom robust index data structure** coupled with a **physical fingerprint verification mechanism**, ensuring an absolute binding between data records and index tags.
+* **Automated Shadow Mounting:** When calling `ez_dbuse`, the engine automatically scans and mounts up to 8 corresponding `.edx` files based on the header's `inline_tags`.
+* **Integrity Write Lock:** `ez_dbappend` strictly verifies index handles. If a defined index file is missing, the write operation is rejected to ensure absolute synchronization between data and indices.
+
+### 3. OS-Level High-Concurrency I/O Models
+`ez_dbengine` deeply integrates modern OS asynchronous "Jet I/O" technologies with adaptive fallback mechanisms:
+* **Windows:** Supports `IoRing` (Win 11) / `IOCP` / `ReadFileEx`.
+* **Linux / Android:** Supports cutting-edge `io_uring`, with backward compatibility for `epoll` and `AIO`.
+* **macOS / iOS:** Supports `kqueue` and `POSIX aio`.
+
+Through a **64-Slot Ring Buffer** and a **Lock-free atomic polling mechanism**, it achieves non-blocking data throughput, pushing local data processing speeds to hardware limits.
+
+---
+## 🏗️ System Architecture 
+
+![EBF 2.0 Architecture](./docs/ebf_architecture03.png)
+
+
+## ✨ Technical Features
+
+* **🧱 Absolute Physical Alignment**
+    Leverages dynamic length alignment to maximize I/O. The entire table uses `0x20` (Space) physical padding to eliminate file system sparse holes. Records are precisely locked to a **4K-factor boundary** (128B to 4096B) to achieve extreme flash memory page alignment and reduce write amplification.
+* **🛡️ Physical Fingerprint Defense (FNV-1a)**
+    Every record carries a 64-bit Hash verification covering `_row_id`, `_timestamp`, and `user data[]`. Any hardware-level silent data corruption is strictly prevented and detected during read/write operations.
+* **🔄 Multitasking & Concurrent Evolution**
+    The system evolves original single-threaded Clipper operations into a robust multi-threaded environment. While legacy synchronous modes are preserved, the new concurrent API is recommended for modern high-performance applications.
+
+### 📂 Project Layout 
+
+```text
+.
+├── source/           # Core Engine Source Code (.c, .h)
+├── test/             # Unit Tests & Sample Data (.ebf, .edx)
+├── include/          # Public API Headers (Optional)
+├── build_win/        # Build Artifacts & Binaries in Windows
+├── build_linux/      # Build Artifacts & Binaries in Linux
+├── build_android/    # Build Artifacts & Binaries in Android
+├── ffi/              # interface with Python & Flutter & rust
+├── docs/             # Documentation & README images
+└── CMakeLists.txt    # Global Build Configuration
+
+```
+
+## 📚 Core API Reference
+This engine's API design pays close attention to Xbase semantics and has undergone physical-level optimizations for C language features. The following is a list of the core supported commands:  
+
+### 🧭 2. Cursor Navigation
+Designed for seamless compatibility with Xbase row-scanning logic, utilizing 16 physical WorkArea slots for near-zero latency navigation.
+
+### 📂 1. Database & Workspace Management
+| Function (API)    | Functional Correspondence (Xbase) | Description                                                                                   |
+| :---              | :---                              | :---                                                                                          |
+| `ez_dbcreate`     | `CREATE`                          | Initializes a new EBF database with a specialized 4K physical header.                         |
+| `ez_dbuse`        | `USE`                             | Opens a database and automatically mounts up to 8 shadow indices with power-failure recovery. |
+| `ez_dbclose`      | `CLOSE`                           | Safely closes active workspaces and releases index handles to prevent resource leaks.         |
+| `ez_dbclose_all`  | `CLOSE ALL`                       | Safely closes all active workspaces and releases index handles to prevent resource leaks.     |
+| `ez_dbselect`     | `SELECT`                          | Switches between 16 independent WorkAreas (indexed 0–15).                                     |
+| `ez_dbsetorder`   | `SET ORDER TO`                    | Selects the active index tag from up to 8 embedded tags within the current header.            |
+
+### 🧭 2. Cursor Navigation
+Designed for seamless compatibility with Xbase row-scanning logic, utilizing 16 physical WorkArea slots for near-zero latency navigation.
+
+
+| Function (API)    | Functional Correspondence (Xbase) | Description                                                                   |
+| :---              | :---                              | :---                                                                          |
+| `ez_dbgotop`      | `GO TOP`                          | Moves the cursor to the first record in the table.                            |
+| `ez_dbgobottom`   | `GO BOTTOM`                       | Moves the cursor to the last record in the table.                             |
+| `ez_dbskip`       | `SKIP n`                          | Moves the cursor forward or backward by `n` records.                          |
+| `ez_dbgoto`       | `GOTO n`                          | Performs absolute positioning to a specific Physical Record Number (RecNo).   |
+| `ez_db_eof`       | `EOF()`                           | Returns true if the cursor has reached the End of File.                       |
+| `ez_db_bof`       | `BOF()`                           | Returns true if the cursor has reached the Beginning of File.                 |
+| `ez_db_recno`     | `RECNO()`                         | Retrieves the current Physical Record Number (RecNo).                         |
+| `ez_db_lastrec`   | `LASTREC()`                       | Retrieves the total number of records in the current table.                   |
+
+
+### 📝 3. Data Manipulation & Query
+All read and write operations are protected by **Physical Fingerprints**, ensuring absolute data integrity and purity.
+
+| Function (API)        | Functional Correspondence (Xbase) | Description                                                                                               |
+| :---                  | :---                              | :---                                                                                                      | 
+| `ez_dbseek`           | `SEEK`                            | High-speed O(log N) binary search utilizing the currently active index tree.                              |
+| `ez_dbseek_by_tag`    | `SEEK`                            | High-speed O(log N) search by specifying an NDX TagName directly, bypassing the need for manual `SELECT`. |
+| `ez_dbseek_by_tag_id` | `SEEK`                            | High-speed O(log N) search by specifying an NDX TagID directly, bypassing the need for manual `SELECT`.   |
+| `ez_dbappend`         | `APPEND BLANK`                    | Appends a new record with write-protection against missing indices and automated Hash packaging.          |
+| `ez_dbreplace`        | `REPLACE`                         | Updates the content of a specific field and triggers a **Fingerprint Recast**.                            |
+| `ez_dbrowreplace`     | `REPLACE`                         | Updates an entire record and triggers a **Fingerprint Recast**.                                           |
+| `ez_get_record`       | `Scatter Memvar`                  | Retrieves raw user data with built-in Hash interception defense.                                          |
+| `ez_dbdelete`         | `DELETE`                          | Performs logical deletion by marking the MSB of the `_row_id`.                                            |
+| `ez_dbget_batch_alloc`| `N/A`                             | Vectorized batch delivery; extracts large volumes of matching data with 1% sampling validation.           |
+
+### 🏗️ 4. Schema Evolution & Maintenance
+
+| Function (API)        | Functional Correspondence (Xbase) | Description                                                                                                       |
+| :---                  | :---                              | :---                                                                                                              |
+| `ez_dbalter`          | `MODIFY STRUCTURE`                | Dynamically modifies field structures. Automatically determines lightweight rename or heavyweight reorganization. |
+| `ez_dbpack`           | `PACK`                            | Physically removes logically deleted records and compacts the database file.                                      |
+| `ez_db_reconstruct`   | `N/A`                             | Core engine reconstructor; manages data migration, offset re-mapping, and synchronized index regeneration.        |
+| `ez_dbcommit`         | `COMMIT`                          | Forces a synchronized "jet" write (fsync) of modified 4K headers to physical storage.                             |
+
+
+### 🗂️ 5. Indexing & `.edx` Physical Alignment
+This engine addresses the pain point of traditional Xbase indexes being prone to corruption. It employs a `.edx` structure that is deeply bound to a 120-byte physical fingerprint, ensuring absolute consistency between the database (`.ebf`) and the index file (`.edx`).  
+
+**【.edx entity node specifications】**
+Each index node (Node) has a fixed length of `Key_Length + 8 Bytes`:
+* `Key`: The field value extracted from the entity (e.g., a 10-byte string).
+* `RowID` (8 bytes): Corresponds to `_row_id` in `.ebf`, ensuring 100% accurate positioning.
+
+**【.edx entity node specifications】**
+Each index node (Node) has a fixed length of `Key_Length + 8 Bytes`:
+* `Key`: The field value extracted from the entity (e.g., a 10-byte string).
+* `RowID` (8 bytes): Corresponds to `_row_id` in `.ebf`, ensuring 100% accurate positioning.
+
+| Function (API)        | Functional Correspondence (Xbase) | Description                                                                   |
+| :---                  | :---                              | :---                                                                          |
+| `ez_dbcreate_index`   | `INDEX ON`                        | **Tree Creation**: Scans .ebf, sorts keys in memory, and writes to .edx.      |
+| `ez_dbsetorder`       | `SET ORDER TO`                    | **Mounting**: Loads .edx handles and root pointers into the WorkArea memory.  |
+| `ez_dbreindex`        | `REINDEX`                         | **Self-Healing**: Rescans .ebf to rebuild all .edx files from scratch.        |
+| `ez_dbseek`           | `SEEK`                            | **Addressing**: Performs O(log N) binary search directly on the .edx file.    |
+
+
+Physical Resource Lifecycle 
+
+Handle Recycling : _platform_close ensures that all 8 index handles in the _runtime_res pool are properly closed, preventing system resource exhaustion during frequent database cycling.  

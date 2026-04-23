@@ -4,15 +4,17 @@
 #include <string.h>
 #include <stdarg.h>
 
-/* [1] 外部工具與 I/O 宣告 */
+/* --- [1] External Utility and I/O Declarations --- */
 extern s32 io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
 extern s32 _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
 extern EZ_WORKAREA* _ez_get_workarea(u64 h);
 extern u64 ez_util_compute_hash(EZ_WORKAREA* wa, ez_pcvoid data, u32 len);
 
-//extern void err_log(const char* fmt, ...);
-
-/* --- [B] 搜尋鍵助手：產出查詢專用的 Key (不含 RowID) --- */
+/**
+ * ez_build_search_key
+ * Search Key Helper: Constructs a query-specific Key (excluding RowID) 
+ * based on the current index tag definition.
+ */
 EZ_API EZ_STATUS ez_build_search_key(u64 h, ez_pchar out_key_buf, ...) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa) return EZ_ERR_INVALID_WA;
@@ -27,6 +29,7 @@ EZ_API EZ_STATUS ez_build_search_key(u64 h, ez_pchar out_key_buf, ...) {
         ez_pcvoid field_ptr = va_arg(args, ez_pcvoid);
         if (!field_ptr) { va_end(args); return EZ_ERR_PARAM; }
         
+        /* Physical Alignment: Copy field data according to index metadata */
         memcpy(out_key_buf + current_pos, field_ptr, tag->field_lens[i]);
         current_pos += tag->field_lens[i];
     }
@@ -34,9 +37,14 @@ EZ_API EZ_STATUS ez_build_search_key(u64 h, ez_pchar out_key_buf, ...) {
     return (current_pos == tag->key_len) ? EZ_SUCCESS : EZ_ERR_KEY_MISMATCH;
 }
 
-/* --- [C] 內部搜尋：在索引檔 (.edx) 中執行二分搜尋 --- */
+/**
+ * _internal_find_first
+ * Internal Index Search: Executes a binary search within the .edx index file.
+ * Returns the index of the first matching node.
+ */
 static s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key, ez_pchar cmp_buf) {
     ez_pvoid hIdx = wa->io.hIndex;
+    /* Determine target index handle from the runtime handle pool */
     if (tag->h_slot > 0 && tag->h_slot <= 8) {
         ez_pvoid* h_pool = EZ_GET_H_POOL(wa);
         hIdx = h_pool[tag->h_slot - 1];
@@ -51,12 +59,13 @@ static s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key
         s64 mid = low + (high - low) / 2;
         u64 offset = tag->root_ptr + (mid * node_size);
         
+        /* Fetch Key from disk for comparison */
         if (io_safe_read(hIdx, offset, cmp_buf, tag->key_len) != EZ_SUCCESS) return -1;
         
         int cmp = memcmp(key, cmp_buf, tag->key_len);
         if (cmp == 0) { 
             res_idx = mid; 
-            high = mid - 1; 
+            high = mid - 1; /* Continue searching left to find the absolute first entry */
         } 
         else if (cmp < 0) high = mid - 1;
         else low = mid + 1;
@@ -64,7 +73,11 @@ static s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key
     return res_idx;
 }
 
-/* --- [D] 批量提貨 API：向量化掃描、提貨與 1/100 Hash 校驗 --- */
+/**
+ * ez_dbget_batch_alloc
+ * Batch Delivery API: Implements a 3-stage vectorized scan and extraction process.
+ * Features a 1/100 sampling hash verification to ensure physical data integrity.
+ */
 EZ_API EZ_STATUS ez_dbget_batch_alloc(u64 h, EZ_RESULT_SET* out_set, ez_pcvoid key) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa || wa->io.hFile == NULL) return EZ_ERR_INVALID_WA;
@@ -78,12 +91,12 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(u64 h, EZ_RESULT_SET* out_set, ez_pcvoid k
     ez_pchar cmp_buf = (ez_pchar)malloc(tag->key_len);
     if (!cmp_buf) return EZ_ERR_MALLOC;
 
-    // 1. 定位起點
+    /* Stage 1: Locate the starting point in the index */
     s64 first_idx = _internal_find_first(wa, tag, key, cmp_buf);
     free(cmp_buf);
     if (first_idx == -1) return EZ_ERR_NOT_FOUND;
 
-    // 2. 第一階段：遍歷索引計算匹配總筆數
+    /* Stage 2: Scan index to calculate total matching records */
     u32 count = 0;
     u32 batch_nodes = 128;
     ez_pchar batch_idx_buf = (ez_pchar)malloc(node_size * batch_nodes);
@@ -104,34 +117,34 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(u64 h, EZ_RESULT_SET* out_set, ez_pcvoid k
         if (stop_scan) break;
     }
 
-    // 3. 第二階段：分配結果空間
+    /* Stage 3: Allocate memory for the result set */
     u32 total_bytes = count * EZ_DATA_SIZE_BY(wa); 
     ez_pchar result_mem = (ez_pchar)malloc(total_bytes);
     if (!result_mem) { free(batch_idx_buf); return EZ_ERR_MALLOC; }
 
-    // 4. 第三階段：批量提貨與抽樣物理校驗
-    u64 rec_cache[EZ_BATCH_CACHE]; // 8192 Bytes 對齊
+    /* Stage 4: Vectorized data extraction and sampling integrity check */
+    u64 rec_cache[EZ_BATCH_CACHE]; /* 8192-byte aligned buffer */
     u32 processed = 0;
     while (processed < count) {
         u32 current_batch = (count - processed) > EZ_BATCH_CACHE ? EZ_BATCH_CACHE : (count - processed);
         
-        // 從索引檔批量提取 RecNo
+        /* Batch extract RecNos from the index file */
         for (u32 m = 0; m < current_batch; m++) {
             u64 rec_pos = tag->root_ptr + ((u64)(first_idx + processed + m) * node_size) + tag->key_len;
             io_safe_read(hIdx, rec_pos, &rec_cache[m], 8);
         }
         
-        // 從資料檔批量灌入數據
+        /* Batch pull pure data payload from the main file */
         for (u32 n = 0; n < current_batch; n++) {
             if (rec_cache[n] == 0) continue;
             
             u64 data_pos = EZ_RECORD_OFFSET(wa, rec_cache[n]);
             ez_pchar target_ptr = result_mem + ((u64)(processed + n) * EZ_DATA_SIZE_BY(wa));
             
-            // 提取純淨數據區 (跳過 24B Meta)
+            /* Extract data payload (Bypassing 24-byte Meta hidden header) */
             io_safe_read(wa->io.hFile, data_pos + EZ_META_SIZE, target_ptr, EZ_DATA_SIZE_BY(wa));
 
-            // 每 100 筆執行一次物理指紋校驗
+            /* Physical Integrity Check: Perform digital fingerprinting every 100 records */
             if ((processed + n) % 100 == 0) { 
                 EZ_RECORD temp_rec;
                 io_safe_read(wa->io.hFile, data_pos, &temp_rec, EZ_RECORD_SIZE_BY(wa));
@@ -144,7 +157,7 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(u64 h, EZ_RESULT_SET* out_set, ez_pcvoid k
         processed += current_batch;
     }
 
-    // 封裝提貨單
+    /* Finalize Result Set encapsulation */
     out_set->data_ptr = result_mem;
     out_set->actual_count = count;
     out_set->total_bytes = total_bytes;
@@ -153,7 +166,10 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(u64 h, EZ_RESULT_SET* out_set, ez_pcvoid k
     return EZ_SUCCESS;
 }
 
-/* --- [E] 寫入同步：利用拼接核心產出 Node 並更新索引 --- */
+/**
+ * _ez_idx_bulk_insert
+ * Synchronized Index Update: Appends new nodes to the index file during batch record additions.
+ */
 void _ez_idx_bulk_insert(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid buffer, u32 count) {
     if (!wa || !tag || !buffer || count == 0) return;
     
@@ -168,7 +184,7 @@ void _ez_idx_bulk_insert(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid buffer, u3
         EZ_RECORD* p_rec = (EZ_RECORD*)((u8*)buffer + (i * wa->rec_size));
         ez_pchar p_node = idx_batch + (i * node_size);
         
-        // 核心拼接邏輯 (含複合鍵抓取與 RowID 壓入)
+        /* Concatenate composite keys and RowID */
         _internal_build_node(tag, p_rec, p_node);
     }
 
@@ -177,7 +193,10 @@ void _ez_idx_bulk_insert(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid buffer, u3
     free(idx_batch);
 }
 
-/* --- [F] 檔案驗證：校對 Magic 與 Schema Hash --- */
+/**
+ * ez_db_verify_schema
+ * File Validation: Verifies file magic signature and schema hash consistency.
+ */
 EZ_API EZ_STATUS ez_db_verify_schema(EZ_WORKAREA* wa, u32 expected_hash) {
     if (io_safe_read(wa->io.hFile, 0, &wa->header, EZ_HEADER_SIZE) != EZ_SUCCESS) return EZ_ERR_IO_ERROR;
     if (wa->header.magic != 0x00464245) return EZ_ERR_MAGIC;
@@ -185,7 +204,10 @@ EZ_API EZ_STATUS ez_db_verify_schema(EZ_WORKAREA* wa, u32 expected_hash) {
     return EZ_SUCCESS;
 }
 
-/* [G] 釋放結果集：清空指標與計數器 --- */
+/**
+ * ez_free_result
+ * Result Set Cleanup: Safely releases memory and resets counters.
+ */
 EZ_API ez_void ez_free_result(EZ_RESULT_SET* set) {
     if (set && set->data_ptr) { 
         free(set->data_ptr); 
