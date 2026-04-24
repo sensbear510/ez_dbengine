@@ -14,7 +14,7 @@
 # EXTERNAL cache entries
 ########################
 
-//Build testing executables
+//Build stress test executables
 BUILD_TESTS:BOOL=ON
 
 //Path to a program.

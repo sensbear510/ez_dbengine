@@ -2,6 +2,8 @@ EXPORTS
 	g_current_area 	 DATA
 	g_debug_log_out 	 DATA
 	g_ez_observer 	 DATA
+	g_io_final_mode 	 DATA
+	g_io_ring 	 DATA
 	__local_stdio_printf_options
 	__local_stdio_scanf_options
 	_ez_event_read
@@ -37,7 +39,6 @@ EXPORTS
 	ez_dbcreate_index
 	ez_dbdelete
 	ez_dbdeleted
-	ez_dbfield_get
 	ez_dbget_batch_alloc
 	ez_dbgobottom
 	ez_dbgoto
@@ -45,12 +46,10 @@ EXPORTS
 	ez_dbinsert
 	ez_dbpack
 	ez_dbreindex
-	ez_dbreplace
 	ez_dbrowreplace
 	ez_dbseek
 	ez_dbseek_by_tag
 	ez_dbseek_by_tag_array
-	ez_dbseek_by_tag_id
 	ez_dbseek_by_tag_id_array
 	ez_dbselect
 	ez_dbsetorder

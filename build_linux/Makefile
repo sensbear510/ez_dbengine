@@ -129,6 +129,19 @@ ez_dbengine/fast:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/ez_dbengine.dir/build.make CMakeFiles/ez_dbengine.dir/build
 .PHONY : ez_dbengine/fast
 
+#=============================================================================
+# Target rules for targets named ez_stress_master
+
+# Build rule for target.
+ez_stress_master: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 ez_stress_master
+.PHONY : ez_stress_master
+
+# fast build rule for target.
+ez_stress_master/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ez_stress_master.dir/build.make CMakeFiles/ez_stress_master.dir/build
+.PHONY : ez_stress_master/fast
+
 source/ez_engine_core.o: source/ez_engine_core.c.o
 .PHONY : source/ez_engine_core.o
 
@@ -249,6 +262,30 @@ source/utility.c.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/ez_dbengine.dir/build.make CMakeFiles/ez_dbengine.dir/source/utility.c.s
 .PHONY : source/utility.c.s
 
+test/ez_stress_master.o: test/ez_stress_master.c.o
+.PHONY : test/ez_stress_master.o
+
+# target to build an object file
+test/ez_stress_master.c.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ez_stress_master.dir/build.make CMakeFiles/ez_stress_master.dir/test/ez_stress_master.c.o
+.PHONY : test/ez_stress_master.c.o
+
+test/ez_stress_master.i: test/ez_stress_master.c.i
+.PHONY : test/ez_stress_master.i
+
+# target to preprocess a source file
+test/ez_stress_master.c.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ez_stress_master.dir/build.make CMakeFiles/ez_stress_master.dir/test/ez_stress_master.c.i
+.PHONY : test/ez_stress_master.c.i
+
+test/ez_stress_master.s: test/ez_stress_master.c.s
+.PHONY : test/ez_stress_master.s
+
+# target to generate assembly for a file
+test/ez_stress_master.c.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ez_stress_master.dir/build.make CMakeFiles/ez_stress_master.dir/test/ez_stress_master.c.s
+.PHONY : test/ez_stress_master.c.s
+
 # Help Target
 help:
 	@echo "The following are some of the valid targets for this Makefile:"
@@ -258,6 +295,7 @@ help:
 	@echo "... edit_cache"
 	@echo "... rebuild_cache"
 	@echo "... ez_dbengine"
+	@echo "... ez_stress_master"
 	@echo "... source/ez_engine_core.o"
 	@echo "... source/ez_engine_core.i"
 	@echo "... source/ez_engine_core.s"
@@ -273,6 +311,9 @@ help:
 	@echo "... source/utility.o"
 	@echo "... source/utility.i"
 	@echo "... source/utility.s"
+	@echo "... test/ez_stress_master.o"
+	@echo "... test/ez_stress_master.i"
+	@echo "... test/ez_stress_master.s"
 .PHONY : help
 
 

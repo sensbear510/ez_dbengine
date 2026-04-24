@@ -110,7 +110,7 @@ static EZ_STATUS _ez_internal_build_key_va(EZ_TAG_INFO* tag, ez_pchar out_buf, v
  * _ez_internal_parse_fields
  * Parses a field string (e.g., "FIELD1+FIELD2") and populates physical offsets in the Tag Info.
  */
-static void _ez_internal_parse_fields(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcstr fields_str) {
+static bool _ez_internal_parse_fields(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcstr fields_str) {
     char buf[256];
     strncpy(buf, fields_str, 255);
     buf[255] = '\0';
@@ -136,9 +136,16 @@ static void _ez_internal_parse_fields(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcst
                 break;
             }
         }
+        if (!found) {
+            // if field name doesn't exists in FDT
+            err_log("FDT Field Not Found: %s", token);
+            return false;
+        }
+        
         token = strtok_s(NULL, "+", &context);
     }
     tag->key_len = total_key_len;
+    return true;
 }
 
 /**
@@ -1210,6 +1217,112 @@ static ez_void _platform_close(EZ_WORKAREA* wa) {
     }
 }
 
+/**
+ * _platform_read_raw
+ * Purpose: Physical Dispatcher ensuring all Core read requests pass through 
+ * the Slot-based I/O Management System.
+ * * Strategy: Hooks directly into the blocking-safe read routine in ez_engine_io.c.
+ * This guarantees that even high-level core operations benefit from the 
+ * underlying asynchronous Slot architecture.
+ */
+EZ_API s32 _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pvoid buf, u32 len) {
+    // Directly dispatch to the safe-blocking I/O implementation
+    return io_safe_read(hFile, offset, buf, len); 
+}
+
+/**
+ * _platform_open_raw
+ * Purpose: Opens a file physically without mounting a full WorkArea structure.
+ * Returns the raw OS file handle (HANDLE for Win32, FD for Linux).
+ */
+EZ_API ez_pvoid _platform_open_raw(ez_pcstr path) {
+#ifdef _WIN32
+    wchar_t wpath[MAX_PATH];
+    MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, MAX_PATH);
+    
+    /**
+     * Unified Overlapped I/O:
+     * Always enable FILE_FLAG_OVERLAPPED to support asynchronous IORing operations
+     * while maintaining standard read/write compatibility.
+     */
+    return (ez_pvoid)CreateFileW(wpath, GENERIC_READ | GENERIC_WRITE, 
+        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED, NULL); 
+#else
+    /**
+     * Linux Execution:
+     * Prioritize O_DIRECT to achieve true physical storage commitment.
+     * Fallback to standard O_RDWR if the filesystem does not support direct I/O.
+     */
+    int fd = open(path, O_RDWR | O_DIRECT);
+    if (fd == -1) fd = open(path, O_RDWR); // Graceful fallback
+    return (ez_pvoid)(intptr_t)fd;
+#endif
+}
+
+/**
+ * _platform_close_raw
+ * Purpose: Physically closes the raw OS file handle.
+ */
+EZ_API ez_void _platform_close_raw(ez_pvoid hFile) {
+    if (!hFile || hFile == (ez_pvoid)INVALID_HANDLE_VALUE) return;
+#ifdef _WIN32
+    CloseHandle((HANDLE)hFile);
+#else
+    close((int)(intptr_t)hFile);
+#endif
+}
+
+/**
+ * _platform_write_sync_tmp
+ * Purpose: Shadow file writing routine dedicated for database reconstruction.
+ * Strategy: Uses O_APPEND / OPEN_ALWAYS to ensure continuous data growth.
+ */
+static EZ_UNUSED s32 _platform_write_sync_tmp(ez_pcstr path, ez_pcvoid buf, u32 len) {
+#ifdef _WIN32
+    HANDLE hTmp = CreateFileA((LPCSTR)path, GENERIC_WRITE, 0, NULL, 
+                               OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hTmp == INVALID_HANDLE_VALUE) return EZ_ERR_IO_ERROR;
+    
+    // Move pointer to end of file to execute Append operation
+    SetFilePointer(hTmp, 0, NULL, FILE_END);
+    DWORD wb = 0;
+    WriteFile(hTmp, buf, len, &wb, NULL);
+    CloseHandle(hTmp);
+    return (wb == len) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
+#else
+    // Linux/Mobile: Use O_APPEND to ensure atomic writes at the end of the file
+    int fd = open((const char*)path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd == -1) return EZ_ERR_IO_ERROR;
+    s32 res = (s32)write(fd, buf, len);
+    close(fd);
+    return (res == (ssize_t)len) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
+#endif
+}
+
+/* --- [7.2 Atomic Replacement: The Final Mile of Transaction] --- */
+EZ_API s32 ez_util_file_replace(ez_pcstr path, ez_pcstr tmp_path) {
+#ifdef _WIN32
+    /**
+     * Use Windows Native Atomic Replacement.
+     * MOVEFILE_REPLACE_EXISTING ensures the destination path is overwritten safely
+     * and atomically, preventing partial file corruption.
+     */
+    if (MoveFileExA((LPCSTR)tmp_path, (LPCSTR)path, MOVEFILE_REPLACE_EXISTING)) {
+        return EZ_SUCCESS;
+    }
+#else
+    /**
+     * Under POSIX standards, renaming over an existing file is an atomic operation.
+     * This guarantees that either the old file or the new file exists at 'path',
+     * but never a corrupted mix of both.
+     */
+    if (rename((const char*)tmp_path, (const char*)path) == 0) {
+        return EZ_SUCCESS;
+    }
+#endif
+    return EZ_ERR_IO_ERROR;
+}
 
 /**
  * _platform_file_exists
@@ -1358,35 +1471,37 @@ EZ_API EZ_STATUS ez_db_get_record_vector(u64 h, ez_pvoid out_struct_array, u32* 
 }
 
 /**
- * _ez_db_field_auditor
- * Hard-core physical audit logic: Validates data against schema types (N, D, T, B, L).
- * Rejects non-compliant data before memory entry to maintain database integrity.
+ * _ez_db_field_auditor (Hardcore Physical Audit - ISO 8601 Standard)
+ * Strategy: Strictly validate separator positions (hyphen/slash). 
+ * Rejects invalid formats immediately to maintain physical data purity.
  */
 static ez_bool _ez_db_field_auditor(ez_char* dest, const ez_char* src, u8 type, u8 len) {
-    /* Null Defense: Populate with default space (0x20) or binary zero (0x00) */
+    // [1] Null Defense: Fill space for empty source
     if (src == NULL) {
         memset(dest, (type == 'B') ? 0x00 : 0x20, len);
         return ez_true;
     }
 
-    /* Boundary Defense: Absolute length interception */
+    // [2] Boundary Defense: Absolute length interception
     u32 src_len = (u32)strlen(src);
     if (src_len > len) {
         err_log("Audit Failed: Field Length Overflow (Type:%c, Max:%d, Got:%d)", type, len, src_len);
         return ez_false; 
     }
 
+    // [3] Binary Type: Direct byte-to-byte copy
     if (type == 'B') {
         memcpy(dest, src, src_len);
         if (len > src_len) memset(dest + src_len, 0x00, len - src_len);
         return ez_true;
     }
 
-    /* Type-specific Audits */
+    // [4] Hardcore Type Audit (Equivalent to physical regex scanning)
     if (type == 'N') {
         ez_bool has_dot = ez_false;
         for (u32 i = 0; i < src_len; i++) {
             ez_char c = src[i];
+            // Validate: Digits, single decimal point, or leading negative sign
             if (!((c >= '0' && c <= '9') || (c == '.' && !has_dot) || (c == '-' && i == 0))) {
                 err_log("Audit Failed: Invalid Numeric Char '%c' in Field Type N", c);
                 return ez_false; 
@@ -1394,25 +1509,28 @@ static ez_bool _ez_db_field_auditor(ez_char* dest, const ez_char* src, u8 type, 
             if (c == '.') has_dot = ez_true;
         }
     } 
+    /* --- Guardian Enhanced: Supports Minguo/AD years, compatible with / and - but forbids mixing --- */
     else if (type == 'D') {
-        /* Date Audit: ISO 8601 & Traditional support (YYYY/MM/DD or YYYY-MM-DD) */
+        // 1. Physical length interception (8-10 characters)
         if (src_len < 8 || src_len > 10) {
             err_log("Audit Failed: Date length error (%d)", src_len);
             return ez_false;
         }
 
-        /* Enforce separator consistency (No mixing of '-' and '/') */
+        // 2. Validate separator consistency (Mixing '-' and '/' is forbidden)
         ez_char separator = 0;
         for (u32 i = 0; i < src_len; i++) {
             if (src[i] == '-' || src[i] == '/') {
-                if (separator == 0) separator = src[i];
-                else if (src[i] != separator) {
+                if (separator == 0) {
+                    separator = src[i]; // Lock the first detected separator
+                } else if (src[i] != separator) {
                     err_log("Audit Failed: Mixed separators '-' and '/' are forbidden");
-                    return ez_false;
+                    return ez_false; // ❌ Mixed detected, reject immediately
                 }
             }
         }
 
+        // 3. Ensure format matches YYYY?MM?DD (Two separator positions)
         int y = 0, m = 0, d = 0;
         ez_char fmt[16];
         snprintf(fmt, sizeof(fmt), "%%d%c%%d%c%%d", separator, separator);
@@ -1422,10 +1540,13 @@ static ez_bool _ez_db_field_auditor(ez_char* dest, const ez_char* src, u8 type, 
             return ez_false;
         }
 
-        /* Traditional Year to Western Year conversion for leap year check */
+        // 4. Minguo/AD Year Conversion Logic (Validation base)
         int western_year = (y < 1000) ? (y + 1911) : y;
+
+        // 5. Month Validity (1-12)
         if (m < 1 || m > 12) return ez_false;
 
+        // 6. Physical days and Leap Year validation (No simplification)
         int days_in_month[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
         if ((western_year % 4 == 0 && western_year % 100 != 0) || (western_year % 400 == 0)) {
             days_in_month[1] = 29;
@@ -1435,18 +1556,99 @@ static ez_bool _ez_db_field_auditor(ez_char* dest, const ez_char* src, u8 type, 
             err_log("Audit Failed: Invalid day %d for year %d", d, y);
             return ez_false;
         }
-    } else if (type == 'T') { 
-        /* Time Audit: Strict YYYY-MM-DD HH:MM:SS (Exactly 19 chars) */
+        
+        // [Final Step]: After audit pass, maintain consistency.
+        // Even if input uses '/', we perform physical padding while keeping the original.
+    } else if (type == 'T') { // 🚀 Time Type: YYYY-MM-DD HH:MM:SS (Must be 19 chars)
         if (src_len != 19 || src[4] != '-' || src[7] != '-' || src[10] != ' ' || src[13] != ':' || src[16] != ':') {
             err_log("Audit Failed: Time format must be YYYY-MM-DD HH:MM:SS (19 chars)");
             return ez_false;
         }
+        for (u32 i = 0; i < 19; i++) {
+            if (i == 4 || i == 7 || i == 10 || i == 13 || i == 16) continue;
+            if (src[i] < '0' || src[i] > '9') return ez_false;
+        }
     }
 
-    /* Final Physical Formatting: Left-aligned with Space (0x20) padding */
+    // [5] Physical Formatting: Left-aligned and padded with 0x20 Space
     memset(dest, 0x20, len);
     memcpy(dest, src, src_len);
     return ez_true;
+}
+
+/**
+ * Kernel: Full physical audit logic 
+ * Dispatches specific audit routines based on field type.
+ */
+static EZ_UNUSED s32 _ez_sys_field_audit(u8* field_ptr, EZ_FIELD_NODE* f) {
+    switch (f->type) {
+        case 'L': // 🚀 Logical char type audit
+            if (!_ez_is_valid_logical_char(*field_ptr)) {
+                return EZ_ERR_TYPE_MISMATCH; // Reject: not a valid boolean character
+            }
+            break;
+        case 'D': // Date type audit
+            if (!_ez_is_valid_date_format(field_ptr, f->len)) {
+                return EZ_ERR_INVALID_DATE; // Reject: incorrect format
+            }
+            break;
+        case 'N': // Numeric type audit
+            if (_ez_contains_alpha(field_ptr, f->len)) {
+                return EZ_ERR_TYPE_MISMATCH; // Reject: alphabet detected in numeric field
+            }
+            break;
+    }
+    return EZ_SUCCESS;
+}
+
+static s32 _ez_is_valid_logical_char(u8 c) {
+    // Strict Filtering: Allow T/F (True/False), Y/N (Yes/No), or Space (uninitialized)
+    return (c == 'T' || c == 't' || c == 'F' || c == 'f' || 
+            c == 'Y' || c == 'y' || c == 'N' || c == 'n' || c == ' ');
+}
+
+static s32 _ez_is_valid_date_format(u8* ptr, u32 len) {
+    if (len < 8) return 0; // Must meet at least 8 chars for YY/MM/DD
+
+    u8 separator = 0;
+    u32 sep_count = 0;
+    //u32 last_sep_pos = 0;
+
+    for (u32 i = 0; i < len; i++) {
+        u8 c = ptr[i];
+
+        // 1. Detect non-numeric characters
+        if (c < '0' || c > '9') {
+            if (c == '/' || c == '-' || c == '.') {
+                // Strict Check: First and second separators must be identical
+                if (separator == 0) {
+                    separator = c; 
+                } else if (c != separator) {
+                    return 0; // 🛑 Mixed error: e.g., 110/03-02
+                }
+                
+                // Optional: Check physical interval between separators (MM and DD are usually 2 chars)
+                //last_sep_pos = i;
+                sep_count++;
+            } else if (c != ' ' && c != '\0') {
+                return 0; // Illegal character found (neither digit nor valid separator)
+            }
+        }
+    }
+
+    // 2. Final Physical Check: Force exactly 2 separators
+    // This filters out raw numbers (20260401) or incomplete formats.
+    return (sep_count == 2) ? 1 : 0;
+}
+
+static s32 _ez_contains_alpha(u8* ptr, u32 len) {
+    for (u32 i = 0; i < len; i++) {
+        // Treat alphabetic characters in numeric fields as type mismatch
+        if ((ptr[i] >= 'a' && ptr[i] <= 'z') || (ptr[i] >= 'A' && ptr[i] <= 'Z')) {
+            return 1; // Alphabet found
+        }
+    }
+    return 0; // Safe
 }
 
 /**
@@ -1464,15 +1666,67 @@ EZ_WORKAREA* _ez_get_workarea(u64 h) {
     return EZ_NULL;
 }
 
+static EZ_UNUSED u32 _ez_find_free_slot() {
+    for (u32 i = 0; i < MAX_WORKAREAS; i++) {
+        // 檢查 magic 是否為空，或檢查 handle_map 是否為 0
+        if (g_handle_map[i].m_fdthandle == EZ_INVALID_HASH) return i;
+    }
+    return 0xFF; // 滿載攔截
+}
+
+// today work here 2026-04005
+/* --- [A] internal buildHeapsort： turen to Key alignment --- */
+static void _idx_node_swap(ez_pchar a, ez_pchar b, u32 node_size) {
+    u8 temp[1024]; // 支援最大 1KB 的 Node 長度
+    memcpy(temp, a, node_size);
+    memcpy(a, b, node_size);
+    memcpy(b, temp, node_size);
+}
+
+static void _idx_heapify(ez_pchar base, u64 n, u64 i, u32 node_size, u32 key_len) {
+    u64 largest = i;
+    u64 left = 2 * i + 1;
+    u64 right = 2 * i + 2;
+
+    // 🌟 物理對位：直接從 base 開始比對 key_len 長度 (不再 +8 跳過 Hash)
+    if (left < n && memcmp(base + (left * node_size), base + (largest * node_size), key_len) > 0)
+        largest = left;
+
+    if (right < n && memcmp(base + (right * node_size), base + (largest * node_size), key_len) > 0)
+        largest = right;
+
+    if (largest != i) {
+        _idx_node_swap(base + (i * node_size), base + (largest * node_size), node_size);
+        _idx_heapify(base, n, largest, node_size, key_len);
+    }
+}
+
+static void ez_internal_heapsort(ez_pchar base, u64 n, u32 node_size, u32 key_len) {
+    if (n < 2) return;
+    for (s64 i = (s64)n / 2 - 1; i >= 0; i--)
+        _idx_heapify(base, n, (u64)i, node_size, key_len);
+    for (u64 i = n - 1; i > 0; i--) {
+        _idx_node_swap(base, base + (i * node_size), node_size);
+        _idx_heapify(base, i, 0, node_size, key_len);
+    }
+}
+
 /**
  * ez_dbcreate_index
  * Generates an EDX index file using a customized Heapsort algorithm.
  * Operates on KeyLen + 8 (RowID) nodes.
  */
+/**
+ * ez_dbcreate_index
+ * Creates a new index tag and builds the physical .edx node structure.
+ * Difference from Legacy: This version integrates with the Jet Mode I/O slot system
+ * while maintaining the hardcore B-Tree node alignment logic from 0424.
+ */
 EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa) return EZ_ERR_INVALID_WA;
 
+    // 1. Tag Slot Allocation: Find an empty slot in the header inline_tags array
     s32 slot_idx = -1;
     for (s32 i = 0; i < EZ_MAX_TAGS; i++) {
         if (wa->header.inline_tags[i].tag_name[0] == 0) { slot_idx = i; break; }
@@ -1484,28 +1738,113 @@ EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str
     strncpy(tag->tag_name, tag_name, 63);
     tag->h_slot = (u32)(slot_idx + 1);
 
-    _ez_internal_parse_fields(wa, tag, fields_str);
+    // Parse field names and types into the tag metadata
+    if (!_ez_internal_parse_fields(wa, tag, fields_str)) return EZ_ERR_INVALID_FIELD;
 
+
+    // 2. Physical Alignment: Node size is defined as KeyLength + 8 bytes (RowID)
     u32 node_size = tag->key_len + 8;
     u64 total_recs = wa->header.total_records;
     
+    // Allocate sorting buffer. For massive datasets, this triggers the OS paging system.
     ez_pchar sort_buf = (ez_pchar)malloc(total_recs * node_size);
     if (!sort_buf) return EZ_ERR_MALLOC;
 
+    // 3. Full Table Scan: Build nodes using the safe I/O path
+    // Each record is audited and transformed into a searchable index node.
     for (u64 i = 1; i <= total_recs; i++) {
         EZ_RECORD temp_rec;
         io_safe_read(wa->io.hFile, EZ_RECORD_OFFSET(wa, i), &temp_rec, wa->header.rec_size);
         _internal_build_node(tag, &temp_rec, sort_buf + ((i - 1) * node_size));
     }
 
+    // 4. Heapsort Execution: Direct memory sorting based on Key content
+    // This is the "Brain" of the indexing process found in the 0424 build.
     ez_internal_heapsort(sort_buf, total_recs, node_size, tag->key_len);
 
+    // 5. Physical Write-out: Dispatching to the underlying platform driver
     ez_pvoid hIdx = (tag->h_slot > 0) ? ((ez_pvoid*)wa->_runtime_res)[tag->h_slot-1] : wa->io.hIndex;
     _platform_write_raw(hIdx, 0, sort_buf, (u32)(total_recs * node_size));
 
     tag->node_count = total_recs;
     tag->root_ptr = 0;
     
+    free(sort_buf);
+    return EZ_SUCCESS;
+}
+
+/**
+ * _idx_reindex_cmp
+ * Core comparison routine: Directly compares raw binary key data.
+ */
+static EZ_ATTR_UNUSED int _idx_reindex_cmp(void* context, const void* a, const void* b) {
+    u32 key_len = *(u32*)context;
+    return memcmp(a, b, key_len);
+}
+
+/**
+ * ez_dbreindex
+ * Rebuilds the current index order with "Shadow Writing" and "Atomic Replacement".
+ * Key Upgrade: Prevents index corruption by building a .tmp file first.
+ */
+EZ_API EZ_STATUS ez_dbreindex(u64 h) {
+    EZ_WORKAREA* wa = _ez_get_workarea(h);
+    if (!wa) return EZ_ERR_INVALID_WA;
+
+    if (wa->current_order == 0 || wa->current_order > 8) return EZ_ERR_ORDER_NOT_SET;
+    EZ_TAG_INFO* tag = &wa->header.inline_tags[wa->current_order - 1];
+    
+    // Construct path names: Uses tag_name to resolve indexing file identity
+    ez_char edx_path[512], tmp_edx[1024];
+    snprintf(edx_path, sizeof(edx_path), "%s.edx", tag->tag_name); 
+    snprintf(tmp_edx, sizeof(tmp_edx), "%s.tmp", edx_path);
+
+    u32 node_size = tag->key_len + 8;
+    u64 total_recs = wa->header.total_records;
+    if (total_recs == 0) return EZ_SUCCESS;
+
+    ez_pchar sort_buf = (ez_pchar)malloc(total_recs * node_size);
+    if (!sort_buf) return EZ_ERR_MALLOC;
+
+    // 1. Physical Filtering: Skip records marked as deleted (MSB of RowID = 1)
+    // This maintains compatibility with the Clipper/xBase deletion flag standard.
+    u64 valid_nodes = 0;
+    for (u64 i = 1; i <= total_recs; i++) {
+        EZ_RECORD temp_rec;
+        _platform_read_sync(wa, EZ_RECORD_OFFSET(wa, i), &temp_rec, wa->header.rec_size);
+        if (!(temp_rec._row_id & 0x8000000000000000ULL)) {
+            _internal_build_node(tag, &temp_rec, sort_buf + (valid_nodes * node_size));
+            valid_nodes++;
+        }
+    }
+
+    // 2. Sort valid (non-deleted) nodes
+    ez_internal_heapsort(sort_buf, valid_nodes, node_size, tag->key_len);
+
+    // 3. Shadow Writing: Open a temporary file using 4K-aligned physical I/O
+    EZ_WORKAREA tmp_wa = {0};
+    if (_platform_open(&tmp_wa, tmp_edx, ez_false) != EZ_SUCCESS) {
+        free(sort_buf); return EZ_ERR_IO_ERROR;
+    }
+    if (_platform_write_raw(tmp_wa.io.hFile, 0, sort_buf, (u32)(valid_nodes * node_size)) != EZ_SUCCESS) {
+        _platform_close(&tmp_wa); free(sort_buf); return EZ_ERR_IO_ERROR;
+    }
+    _platform_close(&tmp_wa); 
+
+    // 4. Atomic Swap: Ensures index integrity. If the system crashes, the old index remains valid.
+    ez_pvoid* h_pool = EZ_GET_H_POOL(wa);
+    if (h_pool[wa->current_order - 1]) {
+        _platform_close_raw(h_pool[wa->current_order - 1]);
+        h_pool[wa->current_order - 1] = NULL;
+    }
+
+    // Move the temporary file to the final destination (Atomic replace)
+    if (ez_util_file_replace(edx_path, tmp_edx) == EZ_SUCCESS) {
+        h_pool[wa->current_order - 1] = _platform_open_raw(edx_path);
+        tag->node_count = valid_nodes;
+        tag->root_ptr = 0;
+    }
+
     free(sort_buf);
     return EZ_SUCCESS;
 }
@@ -1542,25 +1881,66 @@ EZ_API EZ_STATUS ez_dbseek_by_tag(u64 h, ez_pcstr tag_name, ...) {
     return ez_dbseek(h, aligned_key);
 }
 
+/* 內部工具：從指標陣列構建物理 Key */
+static EZ_STATUS _ez_internal_build_key_array(EZ_TAG_INFO* tag, ez_pchar out_buf, ez_pcvoid* values) {
+    u32 offset = 0;
+    for (u8 i = 0; i < tag->field_count; i++) {
+        ez_pcvoid val = values[i]; // 從陣列取出對應欄位的指標
+        if (!val) return EZ_ERR_PARAM;
+        
+        // 依照索引定義的長度進行物理拷貝
+        memcpy(out_buf + offset, val, tag->field_lens[i]);
+        offset += tag->field_lens[i];
+    }
+    return (offset == tag->key_len) ? EZ_SUCCESS : EZ_ERR_KEY_MISMATCH;
+}
+
+/* 陣列版：透過標籤名稱搜尋 */
+/* 為了代碼完整性，這裡也列出名稱版的對應呼叫 */
+EZ_API EZ_STATUS ez_dbseek_by_tag_array(u64 h, ez_pcstr tag_name, ez_pcvoid* values) {
+    EZ_WORKAREA* wa = _ez_get_workarea(h);
+    if (!wa || !tag_name || !values) return EZ_ERR_INVALID_WA;
+
+    // 1. 尋找名稱對應的槽位 ID
+    u32 target_id = 0;
+    for (u32 i = 0; i < EZ_MAX_TAGS; i++) {
+        if (wa->header.inline_tags[i].tag_name[0] != '\0' &&
+            strncmp(wa->header.inline_tags[i].tag_name, tag_name, 64) == 0) {
+            target_id = i + 1;
+            break;
+        }
+    }
+    
+    if (target_id == 0) return EZ_ERR_NOT_FOUND;
+
+    // 2. 轉交給 ID 版本處理 (減少重複代碼，確保邏輯一致)
+    return ez_dbseek_by_tag_id_array(h, target_id, values);
+}
+
 /**
- * ez_dbseek_by_tag_id_array
- * Atomic Seek by ID (FFI optimized): Re-calibrates WorkArea state and uses pointer arrays for key building.
+ * 指定數值 ID 的陣列版搜尋 (FFI 專用)
+ * 強制校準 WorkArea 的索引順序並執行搜尋
  */
 EZ_API EZ_STATUS ez_dbseek_by_tag_id_array(u64 h, u32 tag_id, ez_pcvoid* values) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa) return EZ_ERR_INVALID_WA;
+
+    // 物理邊界檢查 (對應 8 組內嵌 Tag)
     if (tag_id < 1 || tag_id > EZ_MAX_TAGS) return EZ_ERR_PARAM;
 
-    /* Force state re-calibration */
+    // 🛡️ 撥亂反正：強制校準當前工作區的索引順序
     wa->current_order = tag_id;
 
+    // 取得該坑位的 Tag 定義並確認其有效性
     EZ_TAG_INFO* tag = &wa->header.inline_tags[tag_id - 1];
     if (tag->tag_name[0] == '\0') return EZ_ERR_NOT_FOUND;
 
+    // 自動建鍵 (利用剛才定義的陣列建鍵工具)
     ez_char aligned_key[256] = {0};
     EZ_STATUS s = _ez_internal_build_key_array(tag, aligned_key, values);
     if (s != EZ_SUCCESS) return s;
 
+    // 噴射搜尋：內部會依照剛才重設的 current_order 執行
     return ez_dbseek(h, aligned_key);
 }
 
@@ -1586,12 +1966,39 @@ static u64 _platform_get_fsize(EZ_WORKAREA* wa) {
 #endif
 }
 
+static EZ_STATUS _ez_internal_verify(EZ_WORKAREA* wa) {
+
+    if (!wa) return EZ_ERR_INVALID_WA;
+
+    if (wa->header.magic != 0x00464245) return EZ_ERR_MAGIC;
+    
+    // 【關鍵修復】：在這裡正確賦值 data_start_ptr，解決未定義問題 
+    memset(wa->catch_pool, 0, sizeof(wa->catch_pool));
+    wa->data_start_ptr = wa->header.data_start_ptr; 
+    if (wa->data_start_ptr == 0) wa->data_start_ptr = EZ_DATA_START_PTR; // 預設 4K 防禦 
+    
+    u64 expected = wa->data_start_ptr + (wa->header.total_records * wa->rec_size);
+    if (_platform_get_fsize(wa) < expected) return EZ_ERR_ALIGN;
+    
+    wa->total_recs = wa->header.total_records;
+    // 原本：wa->rec_size = 128;
+    // 🌟 改為讀取 Header 烙印
+    wa->rec_size = wa->header.rec_size; 
+    if (wa->rec_size == 0) wa->rec_size = 128; // 舊檔防禦    
+    wa->current_rec = 1;
+    return EZ_SUCCESS;
+}
+
 /* 2. 補齊 core.c:70 的實體：將同步讀取導向具備門禁的統一入口 */
-static s32 _platform_read_sync(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len) {
+static EZ_STATUS _platform_read_sync(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len) {
     return io_safe_read(wa->io.hFile, offset, buf, len);
 }
 
+static EZ_STATUS _platform_write_sync(EZ_WORKAREA* wa, u64 offset, ez_pcvoid buf, u32 len) {
+    return _platform_write_raw(wa->io.hFile, offset, buf, len);
+}
 /* 3. 補齊 core.c:72 的實體：確保 open 時初始化 io 引擎 */
+/*
 static s32 _platform_open(EZ_WORKAREA* wa, ez_pcstr path, ez_bool mount_schema) {
     if (ez_io_init(-1) != EZ_SUCCESS) return EZ_ERR_IO_INIT;
 #ifdef _WIN32
@@ -1606,3 +2013,4 @@ static s32 _platform_open(EZ_WORKAREA* wa, ez_pcstr path, ez_bool mount_schema) 
     return ((intptr_t)wa->io.hFile == -1) ? EZ_ERR_NOT_FOUND : EZ_SUCCESS;
 #endif
 }
+*/

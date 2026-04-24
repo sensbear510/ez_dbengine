@@ -211,6 +211,7 @@ ez_static_assert(sizeof(EZ_TAG_INFO) == 128, "TAG_INFO_MUST_BE_128_BYTES");
 #define EZ_FDT_POOL_SIZE        (EZ_MAX_FDT_NODES * EZ_FDT_NODE_SIZE) 
 #define EZ_HASH_KEY_SIZE        8                                    
 #define EZ_MAX_TAGS             8
+#define EZ_MAX_IO_SLOTS         64
 
 /** Dynamic IO Macros */
 #define EZ_RECORD_SIZE_BY(wa)      ((wa)->rec_size)
@@ -352,14 +353,17 @@ typedef int32_t EZ_STATUS;
 #define EZ_ERR_SCHEMA       -113  /* Schema length or definition error */
 #define EZ_ERR_NOT_FOUND    -104  /* File or seek target not found */
 #define EZ_ERR_PARAM        -106  /* Parameter conversion error */
+#define EZ_ERR_INVALID_FIELD -112 /* Parse field name not exists */
 
 /** Memory and Alignment Errors */
 #define EZ_ERR_ALIGN        -103  /* 128B or 4K boundary alignment error */
 #define EZ_ERR_MALLOC       -107  /* Memory allocation failure */
-#define EZ_ERR_INVALID_WA    -101 /* Invalid WorkArea (Not opened) */
+#define EZ_ERR_INVALID_WA   -101 /* Invalid WorkArea (Not opened) */
 
 /** IO Engine Errors */
 #define EZ_ERR_IO_INIT      -105  /* Async engine initialization failed */
+#define EZ_ERR_IO_FATAL     -108 
+#define EZ_ERR_IO_WRITE     -109
 #define EZ_ERR_IO_SUBMIT    -102  /* Slot submission failed */
 #define EZ_ERR_IO_ERROR     -110  /* Physical disk IO error */
 #define EZ_ERR_IO_PENDING   -111  /* Slot busy/Pending */
