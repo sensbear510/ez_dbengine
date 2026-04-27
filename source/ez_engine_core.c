@@ -13,7 +13,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ez_engine.h"
-#include "ez_debug.h"
 
 #ifdef _WIN32
     static CRITICAL_SECTION g_io_cs;
@@ -1881,27 +1880,26 @@ EZ_API EZ_STATUS ez_dbseek_by_tag(u64 h, ez_pcstr tag_name, ...) {
     return ez_dbseek(h, aligned_key);
 }
 
-/* 內部工具：從指標陣列構建物理 Key */
+/* internal use：construct the physical key in pointer od array */
 static EZ_STATUS _ez_internal_build_key_array(EZ_TAG_INFO* tag, ez_pchar out_buf, ez_pcvoid* values) {
     u32 offset = 0;
     for (u8 i = 0; i < tag->field_count; i++) {
-        ez_pcvoid val = values[i]; // 從陣列取出對應欄位的指標
+        ez_pcvoid val = values[i]; // extract the value from field
         if (!val) return EZ_ERR_PARAM;
         
-        // 依照索引定義的長度進行物理拷貝
+        // copy on index of length 
         memcpy(out_buf + offset, val, tag->field_lens[i]);
         offset += tag->field_lens[i];
     }
     return (offset == tag->key_len) ? EZ_SUCCESS : EZ_ERR_KEY_MISMATCH;
 }
 
-/* 陣列版：透過標籤名稱搜尋 */
-/* 為了代碼完整性，這裡也列出名稱版的對應呼叫 */
+/* array version：via tag name to search */
 EZ_API EZ_STATUS ez_dbseek_by_tag_array(u64 h, ez_pcstr tag_name, ez_pcvoid* values) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa || !tag_name || !values) return EZ_ERR_INVALID_WA;
 
-    // 1. 尋找名稱對應的槽位 ID
+    // 1. seek the name of index id
     u32 target_id = 0;
     for (u32 i = 0; i < EZ_MAX_TAGS; i++) {
         if (wa->header.inline_tags[i].tag_name[0] != '\0' &&
@@ -1913,34 +1911,34 @@ EZ_API EZ_STATUS ez_dbseek_by_tag_array(u64 h, ez_pcstr tag_name, ez_pcvoid* val
     
     if (target_id == 0) return EZ_ERR_NOT_FOUND;
 
-    // 2. 轉交給 ID 版本處理 (減少重複代碼，確保邏輯一致)
+    // 2. forwarrd to id version
     return ez_dbseek_by_tag_id_array(h, target_id, values);
 }
 
 /**
- * 指定數值 ID 的陣列版搜尋 (FFI 專用)
- * 強制校準 WorkArea 的索引順序並執行搜尋
+ * assigned the tag id array to search (specified with FFI )
+ * force to align  WorkArea index of search tag
  */
 EZ_API EZ_STATUS ez_dbseek_by_tag_id_array(u64 h, u32 tag_id, ez_pcvoid* values) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa) return EZ_ERR_INVALID_WA;
 
-    // 物理邊界檢查 (對應 8 組內嵌 Tag)
+    // boundray check (mapped with 8  embedded Tag)
     if (tag_id < 1 || tag_id > EZ_MAX_TAGS) return EZ_ERR_PARAM;
 
-    // 🛡️ 撥亂反正：強制校準當前工作區的索引順序
+    // 🛡️ force to correct current workarea index sequece 
     wa->current_order = tag_id;
 
-    // 取得該坑位的 Tag 定義並確認其有效性
+    // get the slot of tag availablity 
     EZ_TAG_INFO* tag = &wa->header.inline_tags[tag_id - 1];
     if (tag->tag_name[0] == '\0') return EZ_ERR_NOT_FOUND;
 
-    // 自動建鍵 (利用剛才定義的陣列建鍵工具)
+    // automated to build key chain
     ez_char aligned_key[256] = {0};
     EZ_STATUS s = _ez_internal_build_key_array(tag, aligned_key, values);
     if (s != EZ_SUCCESS) return s;
 
-    // 噴射搜尋：內部會依照剛才重設的 current_order 執行
+    // JetMode Search：order to internal resetting current_order
     return ez_dbseek(h, aligned_key);
 }
 
@@ -1952,9 +1950,7 @@ EZ_API void ez_set_state_observer(EZ_STATE_OBSERVER cb) {
     g_ez_observer = cb;
 }
 
-/* --- [物理對位補齊區區塊] --- */
 
-/* 1. 補齊 core.c:69 的實體 */
 static u64 _platform_get_fsize(EZ_WORKAREA* wa) {
     if (!wa || !wa->io.hFile) return 0;
 #ifdef _WIN32
@@ -1970,26 +1966,24 @@ static EZ_STATUS _ez_internal_verify(EZ_WORKAREA* wa) {
 
     if (!wa) return EZ_ERR_INVALID_WA;
 
-    if (wa->header.magic != 0x00464245) return EZ_ERR_MAGIC;
+    if (wa->header.magic != 0x00464245) return EZ_ERR_MAGIC;    
     
-    // 【關鍵修復】：在這裡正確賦值 data_start_ptr，解決未定義問題 
     memset(wa->catch_pool, 0, sizeof(wa->catch_pool));
     wa->data_start_ptr = wa->header.data_start_ptr; 
-    if (wa->data_start_ptr == 0) wa->data_start_ptr = EZ_DATA_START_PTR; // 預設 4K 防禦 
+    if (wa->data_start_ptr == 0) wa->data_start_ptr = EZ_DATA_START_PTR; // must be aligment in 4K
     
     u64 expected = wa->data_start_ptr + (wa->header.total_records * wa->rec_size);
     if (_platform_get_fsize(wa) < expected) return EZ_ERR_ALIGN;
     
     wa->total_recs = wa->header.total_records;
-    // 原本：wa->rec_size = 128;
-    // 🌟 改為讀取 Header 烙印
+    // original：wa->rec_size = 128;
+    // 🌟 read header fingerprint
     wa->rec_size = wa->header.rec_size; 
-    if (wa->rec_size == 0) wa->rec_size = 128; // 舊檔防禦    
+    if (wa->rec_size == 0) wa->rec_size = 128; 
     wa->current_rec = 1;
     return EZ_SUCCESS;
 }
 
-/* 2. 補齊 core.c:70 的實體：將同步讀取導向具備門禁的統一入口 */
 static EZ_STATUS _platform_read_sync(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len) {
     return io_safe_read(wa->io.hFile, offset, buf, len);
 }
@@ -1997,20 +1991,3 @@ static EZ_STATUS _platform_read_sync(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, 
 static EZ_STATUS _platform_write_sync(EZ_WORKAREA* wa, u64 offset, ez_pcvoid buf, u32 len) {
     return _platform_write_raw(wa->io.hFile, offset, buf, len);
 }
-/* 3. 補齊 core.c:72 的實體：確保 open 時初始化 io 引擎 */
-/*
-static s32 _platform_open(EZ_WORKAREA* wa, ez_pcstr path, ez_bool mount_schema) {
-    if (ez_io_init(-1) != EZ_SUCCESS) return EZ_ERR_IO_INIT;
-#ifdef _WIN32
-    wchar_t wpath[MAX_PATH];
-    MultiByteToWideChar(CP_UTF8, 0, (LPCSTR)path, -1, wpath, MAX_PATH); 
-    DWORD cr = mount_schema ? OPEN_EXISTING : CREATE_ALWAYS;
-    wa->io.hFile = (ez_pvoid)CreateFileW(wpath, GENERIC_READ|GENERIC_WRITE, FILE_SHARE_READ, NULL, cr, FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OVERLAPPED, NULL);
-    return (wa->io.hFile == (ez_pvoid)INVALID_HANDLE_VALUE) ? EZ_ERR_NOT_FOUND : EZ_SUCCESS;
-#else
-    int fl = O_RDWR | (mount_schema ? 0 : (O_CREAT|O_TRUNC));
-    wa->io.hFile = (ez_pvoid)(intptr_t)open((const char*)path, fl, 0644);
-    return ((intptr_t)wa->io.hFile == -1) ? EZ_ERR_NOT_FOUND : EZ_SUCCESS;
-#endif
-}
-*/

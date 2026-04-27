@@ -147,3 +147,25 @@ Each index node (Node) has a fixed length of `Key_Length + 8 Bytes`:
 Physical Resource Lifecycle 
 
 Handle Recycling : _platform_close ensures that all 8 index handles in the _runtime_res pool are properly closed, preventing system resource exhaustion during frequent database cycling.  
+
+
+## Notice : 
+
+**【Windows 11 IoRing Performance & Integrity Handlings】**
+
+While Windows 11 introduced the IoRing API (Mode 0 / Jet Mode) to compete with Linux io_uring, our engine implements a strict Physical Integrity Handshake instead of blindly trusting the OS availability.
+
+The Problem: "Fake" Jet Mode
+Certain Windows 11 environments report IoRing as available but lack efficient support for Kernel-side Buffer Registration. This results in "Fake Jet Mode," where I/O performance is actually worse than traditional IOCP due to internal memory copying overhead.
+
+Our Implementation Strategy:
+
+Capability Probing: During ez_io_init, the engine dynamically loads BuildIoRingRegisterBuffers.
+
+Zero-Copy Validation: We attempt a physical buffer registration immediately after creation. If the OS fails to register the buffer, the engine identifies the environment as "unreliable" for high-speed I/O.
+
+Graceful Fallback: Upon validation failure, the engine automatically closes the IoRing handle and reverts to Mode 1 (IOCP/Overlapped).
+
+Instruction Locking: We use MemoryBarrier() to ensure that atomic status updates (EZ_IO_PENDING) are physically synchronized across CPU cores before any system I/O call, preventing seek mismatches during high-concurrency DBU operations.
+
+This ensures the engine always operates at the highest "truthful" speed supported by the hardware.

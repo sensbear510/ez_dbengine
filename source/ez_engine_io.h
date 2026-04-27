@@ -12,6 +12,21 @@
     #include <stdatomic.h>    
 #endif
 
+/* --- Physical Sector Alignment --- */
+/* Universal 4K base for sector-aligned DMA I/O */
+#define EZ_IO_SECTOR_SIZE    4096   
+/* Using your EXACT constant name from the codebase */
+#define EZ_IO_BLOCK_SIZE     65536
+
+#define EZ_PHYSICAL_ALIGN_UNIT    512
+
+typedef enum {
+    EZ_IO_MODE_AUTO   = -1, 
+    EZ_IO_MODE_JET    = 0,  
+    EZ_IO_MODE_LEGACY = 1,  
+    EZ_IO_MODE_ASYNC  = 2    
+} EZ_IO_MODE;
+
 typedef enum {
     EZ_IO_IDLE = 0,
     EZ_IO_PENDING,
@@ -42,12 +57,10 @@ typedef EZ_ALIGN64 struct {
         struct {
             /* 🌟 [8-11] Mode Branding: Identifies the driver used for this slot */
             u32     m_u32_mode;     /* 0: IORing/uring, 1: epoll/IOCP, 4: kqueue */
-            
-            /* [12-35] Padding to match OVERLAPPED size */
-            u32     m_pad_inner[6]; 
-            
             /* [36-39] Raw system error code */
-            s32     m_s32_sys_err;  
+            s32     m_s32_sys_err;            
+            /* [12-35] Padding to match OVERLAPPED size */
+            u32     m_pad_inner[6];            
         } m_st_ctx;
     } m_u_io_ctx;
 
@@ -61,7 +74,7 @@ typedef EZ_ALIGN64 struct {
 ez_static_assert(sizeof(EZ_IO_SLOT) == 64, "Physical Alignment Error: Structure size shifted!");
 
 EZ_API EZ_IO_SLOT* ez_io_get_ring();
-EZ_API s32 ez_io_init();
+EZ_API s32 ez_io_init(s32 forced_mode);
 EZ_API s32 ez_io_submit_write(u32 slot_idx);
 EZ_API s32 ez_io_shutdown();
 EZ_API ez_void ez_io_poll();

@@ -2,6 +2,7 @@ EXPORTS
 	g_current_area 	 DATA
 	g_debug_log_out 	 DATA
 	g_ez_observer 	 DATA
+	g_hKernel 	 DATA
 	g_io_final_mode 	 DATA
 	g_io_ring 	 DATA
 	__local_stdio_printf_options

@@ -1,6 +1,6 @@
-^C:\USERS\USER\WORK\EZDBENGINE\BUILD_WIN\CMAKEFILES\E38B77FA7497BCF0631F6A4361C02EBA\GENERATE.STAMP.RULE
+^C:\USERS\USER\WORK\EZ_DBENGINE\BUILD_WIN\CMAKEFILES\B07414FB83BC368D4C5AAF76687A80EF\GENERATE.STAMP.RULE
 setlocal
-"C:\Program Files\Microsoft Visual Studio\2022\Professional\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -SC:/Users/user/work/ezdbengine -BC:/Users/user/work/ezdbengine/build_win --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file C:/Users/user/work/ezdbengine/build_win/ez_dbengine.sln
+"C:\Program Files\Microsoft Visual Studio\2022\Professional\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -SC:/Users/user/work/ez_dbengine -BC:/Users/user/work/ez_dbengine/build_win --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file C:/Users/user/work/ez_dbengine/build_win/ez_dbengine.sln
 if %errorlevel% neq 0 goto :cmEnd
 :cmEnd
 endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone

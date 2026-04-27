@@ -3,7 +3,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "ez_def.h"   /* Contains physical status codes and EZ_STATUS definitions */
-#include "ez_debug.h" /* Contains logging and assertion macros */
 
 /* --- [1] DLL Export and Cross-Platform Definitions --- */
 #ifdef _WIN32
@@ -38,7 +37,7 @@ typedef struct {
 } EZ_FIELD_MAP;
 
 /* --- [3] Core API Collection --- */
-extern s32 g_io_final_mode;
+EZ_API extern s32 g_io_final_mode;
 
 /**
  * EZ_IO_CHECK_READY

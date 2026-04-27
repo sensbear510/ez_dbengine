@@ -78,7 +78,8 @@ CMakeFiles/ez_dbengine.dir/source/ez_engine_core.c.o: \
  /usr/include/x86_64-linux-gnu/bits/stdint-uintn.h \
  /usr/include/x86_64-linux-gnu/bits/stdint-least.h \
  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdbool.h \
- /home/bear/ez_dbengine/source/ez_def.h /usr/include/fcntl.h \
+ /home/bear/ez_dbengine/source/ez_def.h \
+ /home/bear/ez_dbengine/source/ez_debug.h /usr/include/fcntl.h \
  /usr/include/x86_64-linux-gnu/bits/fcntl.h \
  /usr/include/x86_64-linux-gnu/bits/fcntl-linux.h \
  /usr/include/x86_64-linux-gnu/bits/types/struct_iovec.h \
@@ -106,5 +107,4 @@ CMakeFiles/ez_dbengine.dir/source/ez_engine_core.c.o: \
  /usr/include/x86_64-linux-gnu/bits/unistd.h \
  /usr/include/x86_64-linux-gnu/bits/unistd-decl.h \
  /usr/include/x86_64-linux-gnu/bits/unistd_ext.h \
- /usr/include/linux/close_range.h \
- /home/bear/ez_dbengine/source/ez_debug.h
+ /usr/include/linux/close_range.h

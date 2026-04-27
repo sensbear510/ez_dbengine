@@ -44,7 +44,11 @@ if(WIN32)
 else()
     add_compile_options("-Wall" "-Wextra" "-O2")
     add_definitions(-DEZ_API=) 
-    set(PLATFORM_LIBS pthread m) 
+
+    #set(PLATFORM_LIBS pthread m) 
+
+    find_package(Threads REQUIRED)
+    set(PLATFORM_LIBS m Threads::Threads)
     
     if(ANDROID)
         # Android: Enforce epoll and direct synchronous O_DIRECT paths

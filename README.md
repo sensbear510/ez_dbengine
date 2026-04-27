@@ -143,3 +143,24 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 物理資源生命週期
 
 (_platform_close 確保 _runtime_res 池中的 8 組索引控點完全關閉，防止在頻繁開關資料庫時耗盡系統資源。)
+
+## Notice : 
+
+**【Windows 11 IoRing 效能與完整性處理說明】**
+
+雖然 Windows 11 引入了 IoRing API（模式 0 / 噴射模式）來對標 Linux 的 io_uring，但本引擎實作了嚴格的物理完整性握手機制，而非盲目信任作業系統的可用性標記。
+
+核心問題：「假」噴射模式
+部分 Windows 11 環境雖然回報 IoRing 可用，但缺乏對「核心端緩衝區註冊」（Kernel-side Buffer Registration）的有效支援。這會導致「假噴射模式」，其 I/O 效能因內部的記憶體複製開銷，反而比傳統的 IOCP 還要差。
+
+我們的實作策略：
+
+能力鑑定：在 ez_io_init 階段，引擎會動態載入 BuildIoRingRegisterBuffers 指標。
+
+零拷貝驗證 (Zero-Copy Validation)：在建立 IoRing 後立即嘗試物理緩衝區註冊。若作業系統無法註冊緩衝區，引擎會將該環境鑑定為高速 I/O 的「不可靠環境」。
+
+自動熔斷退路：一旦驗證失敗，引擎會自動關閉 IoRing 句柄，並誠實地退回 模式 1 (IOCP/Overlapped) 運行。
+
+指令排序鎖定：我們加入 MemoryBarrier() 確保原子狀態更新（EZ_IO_PENDING）在任何系統 I/O 呼叫前已完成多核同步，防止 DBU 在高併發掃描時產生 Seek 錯位。
+
+這確保了引擎始終以硬體實質支援的最高「真實」速度運行。

@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <ez_debug.h>
 
 /* --- [1] Platform Headers and Type Definitions --- */
 #if defined(_WIN32)
@@ -17,6 +18,8 @@
     #define EZ_ATOMIC_SUB(ptr, val)  InterlockedExchangeAdd((long volatile*)(ptr), -(long)(val))
     #define EZ_ATOMIC_GET(ptr)       InterlockedCompareExchange((long volatile*)(ptr), 0, 0)
     #define EZ_ATOMIC_SET(ptr, val)  InterlockedExchange((long volatile*)(ptr), (long)(val))
+    /* Compare-And-Swap: Returns the initial value of the Destination */
+    #define EZ_ATOMIC_CAS(ptr, old_val, new_val) InterlockedCompareExchange((volatile LONG*)(ptr), (LONG)(new_val), (LONG)(old_val))
 #else
     /**
      * Linux / POSIX Configuration
@@ -43,6 +46,7 @@
     #define EZ_ATOMIC_SUB(ptr, val)  __sync_fetch_and_sub(ptr, val)
     #define EZ_ATOMIC_GET(ptr)       __sync_val_compare_and_swap(ptr, 0, 0)
     #define EZ_ATOMIC_SET(ptr, val)  __sync_lock_test_and_set(ptr, val)
+    #define EZ_ATOMIC_CAS(ptr, old_val, new_val) __sync_val_compare_and_swap(ptr, old_val, new_val)
     #define strtok_s(buf, delim, context) strtok_r(buf, delim, context)
     #define _strdup(s) strdup(s)    
 #endif
@@ -367,6 +371,8 @@ typedef int32_t EZ_STATUS;
 #define EZ_ERR_IO_SUBMIT    -102  /* Slot submission failed */
 #define EZ_ERR_IO_ERROR     -110  /* Physical disk IO error */
 #define EZ_ERR_IO_PENDING   -111  /* Slot busy/Pending */
+#define EZ_ERR_IO_FULL      -113  /* Slot Full */
+#define EZ_IO_BUSY          -114  /* I*/
 
 /**
  * Migration and Recovery Report

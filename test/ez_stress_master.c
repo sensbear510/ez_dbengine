@@ -42,7 +42,8 @@
     get_tick(&ts); \
     EZ_STATUS res = func(h, ##__VA_ARGS__); \
     get_tick(&te); \
-    printf("<<< %-18s | Res: %d | Time: %10.3f ms\n", #func, (int)res, get_ms(ts, te)); \
+    dbg_print("<<< %-18s | Res: %d | Time: %10.3f ms\n", #func, (int)res, get_ms(ts, te)); \
+    (void)res; \
 } while(0)
 
 /**
@@ -77,10 +78,24 @@ void parse_to_rec(char* line, DAILY_RECORD* rec) {
     }
 }
 
+FILE* g_debug_log_out = NULL;
+
 int main() {
     EZ_MIGRATE_REPORT m_rep;
     EZ_TICK t_start, t_end, s, e;
-    get_tick(&t_start);
+    get_tick(&t_start);    
+
+    /* * [Step 1] Physical Ignition: Initialize the I/O Engine 
+     * Passing '1' forces Windows to use the IOCP (Overlapped) driver.
+     * Use '-1' for automatic detection (IoRing on Win11+, IOCP on others).
+     */
+    s32 io_status = ez_io_init(-1);
+    if (io_status != EZ_SUCCESS) {
+        dbg_print("[FATAL] I/O Engine failed to ignite! Error Code: %d\n", io_status);        
+        return -1;
+    }
+    dbg_print("[INIT] I/O Engine active. Mode: %d (1=IOCP, 0=JetMode)\n", g_io_final_mode);
+    
 
     /* Target Field Definition Table (FDT) for Stress Test */
     EZ_FIELD_MAP fdt[] = {
@@ -91,11 +106,13 @@ int main() {
         { "trade_count", 'N', 6, 0, 118 }, { "check_sum", 'N', 4, 0, 124 }, { {0}, 0, 0, 0, 0 }
     };
 
-    printf("=== EDB 2.0 Physical Stress Test: Calibration & API Alignment ===\n");
-
+    dbg_print("=== EDB 2.0 Physical Stress Test: Calibration & API Alignment ===\n");
+    
     /* 🎯 Verification 1: ez_dbcreate alignment */
-    EZ_STATUS status = ez_dbcreate(TEST_DB, fdt);
-    printf("ez_dbcreate: %d\n", status);
+    EZ_STATUS status = ez_dbcreate(TEST_DB, fdt);    
+    dbg_print("ez_dbcreate: %d\n", status);
+    // disable non used in release mode
+    (void)status;
     
     /* 🎯 Verification 2: ez_dbuse with migration report support */
     uint64_t h = ez_dbuse(TEST_DB, &m_rep);
@@ -113,6 +130,7 @@ int main() {
 
     /* Batch Data Injection */
     int total = 0;
+    (void)total;
     get_tick(&s);
     while (fgets(line, sizeof(line), fp)) {
         DAILY_RECORD rec; memset(&rec, 0, sizeof(DAILY_RECORD));
@@ -122,7 +140,7 @@ int main() {
         total++;
     }
     get_tick(&e);
-    printf(">>> Total Injected (%d records) Time: %8.3f ms\n", total, get_ms(s, e));
+    dbg_print(">>> Total Injected (%d records) Time: %8.3f ms\n", total, get_ms(s, e));
     fclose(fp);
 
     /* Indexing and Re-indexing Performance Validation */
@@ -133,13 +151,14 @@ int main() {
     if (ez_dbseek_by_tag(h, "idx_code.edx", "0050") == EZ_SUCCESS) {
         DAILY_RECORD buf;
         int count = 0;
+        (void)count;
         /* 🎯 Verification 5: ez_get_record physical boundary defense (include_deleted: false) */
         while (ez_get_record(h, &buf, sizeof(DAILY_RECORD), false) == EZ_SUCCESS) {
             if (strncmp(buf.code, "0050", 4) != 0) break;
             count++;
             if (ez_dbskip(h, 1) != EZ_SUCCESS) break;
         }
-        printf(">>> 0050 Rolling Read Count: %d\n", count);
+        dbg_print(">>> 0050 Rolling Read Count: %d\n", count);
     }
 
     /* Schema Evolution Test */
@@ -153,7 +172,7 @@ int main() {
     ez_dbclose_all();
 
     get_tick(&t_end);
-    printf("\nTotal Performance: %10.3f ms\n", get_ms(t_start, t_end));
+    dbg_print("\nTotal Performance: %10.3f ms\n", get_ms(t_start, t_end));
 
     return 0;
 }

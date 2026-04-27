@@ -1,3 +1,4 @@
-C:/Users/user/work/ezdbengine/build_android_arm64/CMakeFiles/ez_dbengine.dir
-C:/Users/user/work/ezdbengine/build_android_arm64/CMakeFiles/edit_cache.dir
-C:/Users/user/work/ezdbengine/build_android_arm64/CMakeFiles/rebuild_cache.dir
+C:/Users/user/work/ez_dbengine/build_android_arm64/CMakeFiles/ez_dbengine.dir
+C:/Users/user/work/ez_dbengine/build_android_arm64/CMakeFiles/ez_stress_master.dir
+C:/Users/user/work/ez_dbengine/build_android_arm64/CMakeFiles/edit_cache.dir
+C:/Users/user/work/ez_dbengine/build_android_arm64/CMakeFiles/rebuild_cache.dir

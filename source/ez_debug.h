@@ -1,5 +1,8 @@
 #pragma once
 
+#ifndef __EZ_DEBUG_H
+#define __EZ_DEBUG_H
+
 #include <stdio.h>
 #include <time.h>
 
@@ -42,8 +45,8 @@ extern FILE* g_debug_log_out;
     /**
      * 3. Public Debugging Macros
      */
-    #define dbg_print(fmt, ...) _log_output("DEBUG", fmt, ##__VA_ARGS__)
-    #define err_log(fmt, ...)   _log_output("ERROR", fmt, ##__VA_ARGS__)
+    #define dbg_print(fmt, ...) _log_output("DEBUG", fmt, ##__VA_ARGS__)    
+    #define err_log(fmt, ...)   _log_output("ERROR", fmt, ##__VA_ARGS__)    
 
     /**
      * Runtime Assertion with Logging
@@ -91,3 +94,5 @@ extern FILE* g_debug_log_out;
  */
 typedef void (*EZ_LOG_CALLBACK)(const char* msg);
 extern EZ_LOG_CALLBACK g_flutter_log_cb;
+
+#endif
