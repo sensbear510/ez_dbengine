@@ -52,13 +52,11 @@ static void _ez_ensure_mgr_init() {
 EZ_STATE_OBSERVER g_ez_observer = NULL;
 
 /* --- [External Module Interactions] --- */
-extern s32 _ez_ioring_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len);
-extern s32 _ez_uring_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len);
-extern s32 _ez_event_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len);
 extern u64 _ez_internal_compute_fdt_hash(EZ_WORKAREA* wa);
 extern u64 _ez_internal_compute_fdt_hash_from_header(const EZ_HEADER* hdr);
-extern void _ez_idx_bulk_insert(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid buffer, u32 count);
-extern EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
+extern void _ez_idx_bulk_insert(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid buffer, u32 count);       
+extern EZ_STATUS _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);       
+extern EZ_STATUS _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
 
 /* --- [Internal Private Prototypes] --- */
 EZ_WORKAREA* _ez_get_workarea(u64 h);
@@ -80,7 +78,6 @@ static s32 _ez_sys_field_audit(u8* field_ptr, EZ_FIELD_NODE* f);
 static s32 _ez_is_valid_logical_char(u8 c);
 static s32 _ez_is_valid_date_format(u8* ptr, u32 len);
 static s32 _ez_contains_alpha(u8* ptr, u32 len);
-EZ_API s32 _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pvoid buf, u32 len);
 
 /* --- [Global Data] --- */
 EZ_WORKAREA g_workareas[MAX_WORKAREAS]; 
@@ -247,32 +244,6 @@ static EZ_FIELD_NODE* _find_field_physically(EZ_WORKAREA* wa, ez_pcstr fieldname
 }
 
 /**
- * _dispatch_io_read
- * Core I/O Dispatcher: Routes read requests to the optimal physical driver.
- * Implementation Details:
- * Mode 0: IORing (Win) / io_uring (Linux) - Ultra Jet Path
- * Mode 1: IOCP (Win) / epoll (Android/Linux) - High-speed Event Path
- * Mode 4: kqueue (Apple) / Event-driven Path
- * Default: Synchronous pread/ReadFile (Fallback)
- */
-static s32 _dispatch_io_read(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len) {
-    switch(wa->io.io_mode) {
-        case 0: 
-            return _ez_ioring_read(wa, offset, buf, len); 
-        case 1: 
-            /* 🚀 Critical Patch: Explicitly route to epoll/IOCP safe path */
-            return io_safe_read(wa->io.hFile, offset, buf, len);
-        case 2: 
-            return _ez_uring_read(wa, offset, buf, len);  
-        case 4: 
-            return _ez_event_read(wa, offset, buf, len);  
-        default: 
-            /* Fallback to physical synchronous reading */
-            return _platform_read_sync(wa, offset, buf, len);
-    }
-}
-
-/**
  * _internal_find_first
  * Binary search implementation to find the first matching index entry in an EDX file.
  */
@@ -283,7 +254,7 @@ s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key, ez_ch
     while (low <= high) {
         s64 mid = low + (high - low) / 2;
         u64 pos = tag->root_ptr + (mid * node_size);
-        if (io_safe_read(wa->io.hIndex, pos, cmp_buf, tag->key_len) != 0) break;
+        if (_platform_read_raw(wa->io.hIndex, pos, cmp_buf, tag->key_len) != 0) break;
         int cmp = memcmp(key, cmp_buf, tag->key_len);
         if (cmp <= 0) {
             if (cmp == 0) result = mid; 
@@ -722,7 +693,7 @@ EZ_API EZ_STATUS ez_get_record(u64 h, ez_pvoid buffer, u32 buffer_size, ez_bool 
         
         u64 offset = wa->data_start_ptr + ((wa->current_rec - 1) * (u64)wa->rec_size);
 
-        if (_dispatch_io_read(wa, offset, rec_buf, wa->rec_size) != EZ_SUCCESS) {
+        if (_platform_read_raw(wa->io.hFile, offset, rec_buf, wa->rec_size) != EZ_SUCCESS) {
             err_log("Disk IO Failure: Offset %llu, Length %u", offset, wa->rec_size);
             return EZ_ERR_IO_ERROR;
         }
@@ -1045,10 +1016,7 @@ EZ_API s32 ez_db_reconstruct(u64 h, ez_pcstr path, EZ_MIGRATE_REPORT* report) {
                 }
             }
         }
-        /* Notification point for UI progress updates */
-        if (g_ez_observer && (i % 100 == 0 || i == wa->total_recs)) {
-            g_ez_observer(g_current_area, EZ_EV_READ_COMPLETE, i);
-        }
+        
         p_new->_hash_key = ez_util_compute_hash(wa, &p_new->_row_id, EZ_FINGERPRINT_SIZE_BY(wa));
         u64 new_offset = (u64)wa->data_start_ptr + (i - 1) * (u64)wa->header.rec_size;
         if (_platform_write_sync(&tmp_wa, new_offset, new_buf, wa->header.rec_size) != EZ_SUCCESS) {
@@ -1214,19 +1182,6 @@ static ez_void _platform_close(EZ_WORKAREA* wa) {
             h_pool[i] = NULL;
         }
     }
-}
-
-/**
- * _platform_read_raw
- * Purpose: Physical Dispatcher ensuring all Core read requests pass through 
- * the Slot-based I/O Management System.
- * * Strategy: Hooks directly into the blocking-safe read routine in ez_engine_io.c.
- * This guarantees that even high-level core operations benefit from the 
- * underlying asynchronous Slot architecture.
- */
-EZ_API s32 _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pvoid buf, u32 len) {
-    // Directly dispatch to the safe-blocking I/O implementation
-    return io_safe_read(hFile, offset, buf, len); 
 }
 
 /**
@@ -1753,7 +1708,7 @@ EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str
     // Each record is audited and transformed into a searchable index node.
     for (u64 i = 1; i <= total_recs; i++) {
         EZ_RECORD temp_rec;
-        io_safe_read(wa->io.hFile, EZ_RECORD_OFFSET(wa, i), &temp_rec, wa->header.rec_size);
+        _platform_read_raw(wa->io.hFile, EZ_RECORD_OFFSET(wa, i), &temp_rec, wa->header.rec_size);
         _internal_build_node(tag, &temp_rec, sort_buf + ((i - 1) * node_size));
     }
 
@@ -1985,7 +1940,7 @@ static EZ_STATUS _ez_internal_verify(EZ_WORKAREA* wa) {
 }
 
 static EZ_STATUS _platform_read_sync(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len) {
-    return io_safe_read(wa->io.hFile, offset, buf, len);
+    return _platform_read_raw(wa->io.hFile, offset, buf, len);
 }
 
 static EZ_STATUS _platform_write_sync(EZ_WORKAREA* wa, u64 offset, ez_pcvoid buf, u32 len) {

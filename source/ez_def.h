@@ -51,6 +51,18 @@
     #define _strdup(s) strdup(s)    
 #endif
 
+/* Physical CPU pipeline relax to prevent 100% usage during spin-wait */
+#if defined(_MSC_VER)
+    #include <intrin.h>
+    #define EZ_CPU_RELAX() YieldProcessor() 
+#elif defined(__i386__) || defined(__x86_64__)
+    #define EZ_CPU_RELAX() __asm__ __volatile__("pause")
+#elif defined(__arm__) || defined(__aarch64__)
+    #define EZ_CPU_RELAX() __asm__ __volatile__("yield")
+#else
+    #define EZ_CPU_RELAX() ((void)0)
+#endif
+
 #ifdef _MSC_VER
 #pragma warning(push)
 #pragma warning(disable: 4200) /* Disable zero-length array warnings for flexible members */
@@ -481,3 +493,10 @@ typedef struct {
     u32 burst_count;     /* Vectorized batch size */
     u64 fdt_hash;        /* Digital DNA fingerprint */
 } EZ_IO_TELEMETRY;
+
+typedef enum {
+    EZ_IO_MODE_AUTO   = -1, 
+    EZ_IO_MODE_JET    = 0,  
+    EZ_IO_MODE_LEGACY = 1,  
+    EZ_IO_MODE_ASYNC  = 2    
+} EZ_IO_MODE;

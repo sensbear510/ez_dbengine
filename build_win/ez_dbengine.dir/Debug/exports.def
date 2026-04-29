@@ -5,15 +5,13 @@ EXPORTS
 	g_hKernel 	 DATA
 	g_io_final_mode 	 DATA
 	g_io_ring 	 DATA
+	DllMain
 	__local_stdio_printf_options
 	__local_stdio_scanf_options
-	_ez_event_read
 	_ez_get_workarea
 	_ez_idx_bulk_insert
 	_ez_internal_compute_fdt_hash
 	_ez_internal_compute_fdt_hash_from_header
-	_ez_ioring_read
-	_ez_uring_read
 	_internal_build_node
 	_internal_find_first
 	_platform_close_raw
@@ -78,7 +76,6 @@ EXPORTS
 	ez_util_pad_blank
 	ez_win_io_callback
 	fprintf
-	io_safe_read
 	snprintf
 	sscanf
 	vsnprintf

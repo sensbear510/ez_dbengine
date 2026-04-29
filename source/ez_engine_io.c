@@ -472,125 +472,135 @@ EZ_API s32 ez_io_init(s32 forced_mode)
  * _io_internal_submit
  * Core submission logic: Dispatches read/write tasks to platform-specific async engines.
  */
-static s32 _io_internal_submit(u32 idx, ez_bool is_write)
-{    
+static s32 _io_internal_submit(u32 idx, ez_bool is_write) {
     EZ_IO_SLOT *slot = &g_io_ring[idx];
-
-    /* Mark status as PENDING */
-    EZ_ATOMIC_SET(&slot->m_vu32_status, EZ_IO_PENDING);
-
-    /* * PHYSICAL BARRIER: 
-     * Essential for both IORing and IOCP. Prevents the CPU from reordering 
-     * the system I/O call before the status update is globally visible.
-     */
-    #if defined(_WIN32)
-        MemoryBarrier(); 
-    #else
-        __sync_synchronize();
-    #endif
-
-    EZ_ATOMIC_ADD(&g_pending_io, 1);
-    /* --- [Protocol 5: Isolated Dispatching] --- */
-    switch (g_io_final_mode)
-    {
-    case EZ_IO_MODE_JET: /* Jet Mode: Windows IoRing / Linux io_uring */
-#if defined(_WIN32)
-        if (g_pBuildRead)
-        {
-            if (is_write)
-                g_pBuildWrite(g_hIoRing, WinHdlRef(slot->m_pfd_h), WinBufRef(slot->m_pbuffer), slot->m_u32_length, slot->m_u64_offset, (UINT_PTR)idx, 0);
-            else
-                g_pBuildRead(g_hIoRing, WinHdlRef(slot->m_pfd_h), WinBufRef(slot->m_pbuffer), slot->m_u32_length, slot->m_u64_offset, (UINT_PTR)idx, 0);
-            if (SUCCEEDED(g_pSubmit(g_hIoRing, 0, 0, NULL)))
-            {
-                InterlockedIncrement((volatile long *)&g_pending_io);
-                return EZ_SUCCESS;
-            }
-        }
-#elif HAS_IO_URING_CAPABILITY
-        struct io_uring_sqe *sqe = io_uring_get_sqe(&g_ring);
-        if (sqe)
-        {
-            if (is_write)
-                io_uring_prep_write(sqe, (int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, slot->m_u64_offset);
-            else
-                io_uring_prep_read(sqe, (int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, slot->m_u64_offset);
-            io_uring_sqe_set_data64(sqe, (u64)idx);
-            if (io_uring_submit(&g_ring) >= 0)
-            {
-                __sync_fetch_and_add(&g_pending_io, 1);
-                return EZ_SUCCESS;
-            }
-        }
-#endif
-        break;
-
-    case EZ_IO_MODE_LEGACY: /* Event Mode: Windows IOCP / Linux epoll */
-#if defined(_WIN32)
-    {
-        OVERLAPPED *ov = &slot->m_u_io_ctx.m_ov;
-        memset(ov, 0, sizeof(OVERLAPPED));
-        ov->Offset = (u32)slot->m_u64_offset;
-        ov->OffsetHigh = (u32)(slot->m_u64_offset >> 32);
-        ov->hEvent = (HANDLE)(uintptr_t)idx;
-        if (is_write ? WriteFileEx((HANDLE)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, ov, ez_win_io_callback)
-                     : ReadFileEx((HANDLE)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, ov, ez_win_io_callback))
-        {
-            InterlockedIncrement((volatile long *)&g_pending_io);
-            return EZ_SUCCESS;
-        }
-    }
-#elif defined(__linux__)
-    {
-        struct epoll_event ev;
-        ev.events = (is_write ? EPOLLOUT : EPOLLIN) | EPOLLET;
-        ev.data.u64 = (u64)idx;
-
-        /* Attempt asynchronous submission via epoll registration */
-        if (epoll_ctl(g_epoll_fd, EPOLL_CTL_MOD, (int)(intptr_t)slot->m_pfd_h, &ev) == 0 ||
-            (errno == ENOENT && epoll_ctl(g_epoll_fd, EPOLL_CTL_ADD, (int)(intptr_t)slot->m_pfd_h, &ev) == 0))
-        {
-
-            __sync_fetch_and_add(&g_pending_io, 1);
-            return EZ_SUCCESS;
-        }
-
-        /* Physical Fallback: Execute synchronous IO if epoll submission fails */
-        /* Prevents status desync and resource hanging */
-        ssize_t r = is_write ? pwrite((int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, (off_t)slot->m_u64_offset) : pread((int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, (off_t)slot->m_u64_offset);
-
-        EZ_ATOMIC_SET(&slot->m_vu32_status, (r == (ssize_t)slot->m_u32_length) ? EZ_IO_SUCCESS : EZ_IO_ERROR);
-        return EZ_SUCCESS;
-    }
-#endif
+    u32 slot_mode = slot->m_u_io_ctx.m_st_ctx.m_u32_mode; /* Use slot-specific mode */
+    
+    /* 🌟 Apple Physical Degradation: If the mode is ASYNC, force the LEGACY (kqueue) path to be used. */
 #if defined(__APPLE__)
-    {
-        struct aiocb *a = &slot->m_u_io_ctx.m_aio;
-        memset(a, 0, sizeof(struct aiocb));
-        a->aio_fildes = (int)(intptr_t)slot->m_pfd_h;
-        a->aio_buf = slot->m_pbuffer;
-        a->aio_nbytes = slot->m_u32_length;
-        a->aio_offset = (off_t)slot->m_u64_offset;
-        a->aio_sigevent.sigev_notify = SIGEV_KEVENT;
-        a->aio_sigevent.sigev_notify_kqueue = g_kq_fd;
-        a->aio_sigevent.sigev_value.sival_ptr = (void *)(uintptr_t)idx;
-        if ((is_write ? aio_write(a) : aio_read(a)) == 0)
-        {
-            OSAtomicIncrement32((volatile int32_t *)&g_pending_io);
-            return EZ_SUCCESS;
+    if (slot_mode == EZ_IO_MODE_ASYNC) slot_mode = EZ_IO_MODE_LEGACY;
+#endif
+    u32 total_len = slot->m_u32_length;
+    u64 base_offset = slot->m_u64_offset;
+    u8* base_ptr = (u8*)slot->m_pbuffer;
+    u32 processed = 0;
+
+    /* Physical Slicing Loop: Handle Big Data in EZ_IO_BLOCK_SIZE (64KB) chunks */
+    while (processed < total_len) {
+        u32 chunk = (total_len - processed > EZ_IO_BLOCK_SIZE) ? EZ_IO_BLOCK_SIZE : (total_len - processed);
+        u64 current_offset = base_offset + processed;
+        u8* current_ptr = base_ptr + processed;
+
+        /* [Pressure Valve] If ring is saturated, harvest to free up slots */
+        while (EZ_ATOMIC_GET(&g_pending_io) >= EZ_MAX_IO_SLOTS - 1) {
+            ez_io_poll(); 
+            EZ_CPU_RELAX(); /* Cross-platform relax (pause/yield) from ez_def.h */
+#if defined(_WIN32)
+            SleepEx(0, TRUE); /* Essential for APC/IOCP recovery on Windows */
+#endif
         }
-    }
+
+        // 🌟 1. Trigger the observer before submission: inform the upper layer of the physical address and event type.
+        if (g_ez_observer) {
+            /* * idx: Slot index
+             * event: 0=Read, 1=Write (customizable enum)
+             * current_offset: Current physical address of the fragment
+            */
+            g_ez_observer(idx, is_write ? 1 : 0, current_offset, total_len, base_ptr);
+        }
+
+        EZ_ATOMIC_SET(&slot->m_vu32_status, EZ_IO_PENDING);
+
+        switch (slot_mode) {
+            case EZ_IO_MODE_JET: /* IoRing / io_uring */
+#if defined(_WIN32)
+                if (is_write)
+                    g_pBuildWrite(g_hIoRing, WinHdlRef(slot->m_pfd_h), WinBufRef(current_ptr), chunk, current_offset, (UINT_PTR)idx, 0);
+                else
+                    g_pBuildRead(g_hIoRing, WinHdlRef(slot->m_pfd_h), WinBufRef(current_ptr), chunk, current_offset, (UINT_PTR)idx, 0);
+#elif HAS_IO_URING_CAPABILITY
+                struct io_uring_sqe *sqe = io_uring_get_sqe(&g_ring);
+                if (sqe) {
+                    if (is_write) io_uring_prep_write(sqe, (int)(intptr_t)slot->m_pfd_h, current_ptr, chunk, current_offset);
+                    else io_uring_prep_read(sqe, (int)(intptr_t)slot->m_pfd_h, current_ptr, chunk, current_offset);
+                    io_uring_sqe_set_data64(sqe, (u64)idx);
+                }
 #endif
-    break;
-    /* --- [Fallback: Synchronous / Mode 2] --- */
-#ifndef _WIN32
-    ssize_t r = is_write ? pwrite((int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, (off_t)slot->m_u64_offset)
-                         : pread((int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, (off_t)slot->m_u64_offset);
-    EZ_ATOMIC_SET(&slot->m_vu32_status, (r == (ssize_t)slot->m_u32_length) ? EZ_IO_SUCCESS : EZ_IO_ERROR);
+                EZ_ATOMIC_ADD(&g_pending_io, 1);
+                break;
+
+            case EZ_IO_MODE_LEGACY: /* IOCP / epoll / kqueue */
+#if defined(_WIN32)
+                {
+                    OVERLAPPED *ov = &slot->m_u_io_ctx.m_ov;
+                    memset(ov, 0, sizeof(OVERLAPPED));
+                    ov->Offset = (u32)current_offset;
+                    ov->OffsetHigh = (u32)(current_offset >> 32);
+                    ov->hEvent = (HANDLE)(uintptr_t)idx;
+                    if (is_write ? WriteFileEx((HANDLE)slot->m_pfd_h, current_ptr, chunk, ov, ez_win_io_callback)
+                                 : ReadFileEx((HANDLE)slot->m_pfd_h, current_ptr, chunk, ov, ez_win_io_callback)) {
+                        EZ_ATOMIC_ADD(&g_pending_io, 1);
+                    } else { EZ_ATOMIC_SET(&slot->m_vu32_status, EZ_IO_ERROR); }
+                }
+#elif defined(__linux__)
+                {
+                    struct epoll_event ev;
+                    ev.events = (is_write ? EPOLLOUT : EPOLLIN) | EPOLLET;
+                    ev.data.u64 = (u64)idx;
+                    if (epoll_ctl(g_epoll_fd, EPOLL_CTL_MOD, (int)(intptr_t)slot->m_pfd_h, &ev) == 0 ||
+                        (errno == ENOENT && epoll_ctl(g_epoll_fd, EPOLL_CTL_ADD, (int)(intptr_t)slot->m_pfd_h, &ev) == 0)) {
+                        EZ_ATOMIC_ADD(&g_pending_io, 1);
+                    } else { goto sync_fallback; }
+                }
+#elif defined(__APPLE__)
+                {
+                    struct aiocb *a = &slot->m_u_io_ctx.m_aio;
+                    memset(a, 0, sizeof(struct aiocb));
+                    a->aio_fildes = (int)(intptr_t)slot->m_pfd_h;
+                    a->aio_buf = current_ptr;
+                    a->aio_nbytes = chunk;
+                    a->aio_offset = (off_t)current_offset;
+                    a->aio_sigevent.sigev_notify = SIGEV_KEVENT;
+                    a->aio_sigevent.sigev_notify_kqueue = g_kq_fd;
+                    a->aio_sigevent.sigev_value.sival_ptr = (void *)(uintptr_t)idx;
+                    if ((is_write ? aio_write(a) : aio_read(a)) == 0) {
+                        EZ_ATOMIC_ADD(&g_pending_io, 1);
+                    } else { EZ_ATOMIC_SET(&slot->m_vu32_status, EZ_IO_ERROR); }
+                }
+#endif
+                break;
+
+            default: 
+#if defined(__linux__)
+            sync_fallback:
+#endif
+#ifdef _WIN32
+                {
+                    DWORD bytes = 0;
+                    BOOL res = is_write ? WriteFile((HANDLE)slot->m_pfd_h, current_ptr, chunk, &bytes, NULL)
+                                        : ReadFile((HANDLE)slot->m_pfd_h, current_ptr, chunk, &bytes, NULL);
+                    EZ_ATOMIC_SET(&slot->m_vu32_status, (res && bytes == chunk) ? EZ_IO_SUCCESS : EZ_IO_ERROR);
+                }
+#else
+                {
+                    ssize_t r = is_write ? pwrite((int)(intptr_t)slot->m_pfd_h, current_ptr, chunk, (off_t)current_offset)
+                                         : pread((int)(intptr_t)slot->m_pfd_h, current_ptr, chunk, (off_t)current_offset);
+                    EZ_ATOMIC_SET(&slot->m_vu32_status, (r == (ssize_t)chunk) ? EZ_IO_SUCCESS : EZ_IO_ERROR);
+                }
+#endif
+                break;
+        }
+        processed += chunk;
+    }
+
+    if (slot_mode == EZ_IO_MODE_JET) {
+#if defined(_WIN32)
+        g_pSubmit(g_hIoRing, 0, 0, NULL);
+#elif HAS_IO_URING_CAPABILITY
+        io_uring_submit(&g_ring);
+#endif
+    }
     return EZ_SUCCESS;
-#endif
-    }
-    return EZ_ERR_IO_SUBMIT;
 }
 
 EZ_API s32 ez_io_submit_read(u32 idx) { return _io_internal_submit(idx, ez_false); }
@@ -712,56 +722,6 @@ EZ_API s32 ez_io_shutdown()
 
 EZ_API EZ_IO_SLOT *ez_io_get_ring() { return g_io_ring; }
 
-/**
- * io_safe_read
- * Block-based Secure Read: Handles high-concurrency queuing and thread-safe slot allocation.
- * Used for synchronous API delivery requirements in dba.c.
- */
-EZ_API EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size)
-{
-    /* [1] Access control circuit breaker: Use your macro logic for unified checking */
-    if (g_io_final_mode < 0)
-        return EZ_ERR_IO_INIT;
-
-    _ez_io_internal_lock();
-    u32 poll_attempts = 0;
-
-    /* [2] Extreme handling: When a slot is full, let the CPU handle polling until an empty slot is cleared */
-    while (EZ_ATOMIC_GET(&g_pending_io) >= 64)
-    {
-        if (poll_attempts++ > 1000)
-        {
-            _ez_io_internal_unlock();
-            return EZ_ERR_IO_PENDING; /* If the limit is exceeded, send a PENDING request to allow the business logic layer to retry. */
-        }
-        _ez_io_internal_unlock();
-        ez_io_poll(); /* Active digestion */
-        _ez_io_internal_lock();
-    }
-
-    u32 idx = EZ_ATOMIC_ADD(&g_next_slot, 1) % 64;
-    EZ_IO_SLOT *s = &g_io_ring[idx];
-    while (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_PENDING)
-        ez_io_poll();
-    _ez_io_internal_unlock();
-
-    s->m_pfd_h = hFile;
-    s->m_u64_offset = offset;
-    s->m_pbuffer = buffer;
-    s->m_u32_length = size;
-    if (_io_internal_submit(idx, ez_false) != EZ_SUCCESS)
-        return EZ_ERR_IO_SUBMIT;
-
-    while (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_PENDING)
-        ez_io_poll();
-    return (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_SUCCESS) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
-}
-
-/* Internal Wrappers for Mode-Specific Reads */
-EZ_API s32 _ez_ioring_read(EZ_WORKAREA *wa, u64 off, ez_pvoid buf, u32 len) { return io_safe_read(wa->io.hFile, off, buf, len); }
-EZ_API s32 _ez_uring_read(EZ_WORKAREA *wa, u64 off, ez_pvoid buf, u32 len) { return io_safe_read(wa->io.hFile, off, buf, len); }
-EZ_API s32 _ez_event_read(EZ_WORKAREA *wa, u64 off, ez_pvoid buf, u32 len) { return io_safe_read(wa->io.hFile, off, buf, len); }
-
 /* Internal physical slot dispenser using lock-free atomic probing */
 static EZ_IO_SLOT* _get_io_slot(u32* out_idx) {
     for (u32 i = 0; i < EZ_MAX_IO_SLOTS; i++) {
@@ -780,187 +740,146 @@ static EZ_IO_SLOT* _get_io_slot(u32* out_idx) {
     return NULL; /* All slots are currently PENDING or BUSY */
 }
 
-#if defined(_WIN32)
-/* 🚀 Windows 11 IORing Jet Dispatch Loop */
-static s32 _io_jet_dispatch_loop_win(EZ_IO_SLOT* s, u32 idx, ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len)
-{
-    u32 remaining = len;
-    u64 current_off = offset;
-    const u8* data_ptr = (const u8*)buf;
+/* * Physical Slot Reclamation: 
+ * Precisely distinguishing between Windows IoRing (JET) and IOCP (LEGACY/ASYNC).
+ */
+static void _io_slot_recycle(u32 idx) {
+    if (idx >= EZ_MAX_IO_SLOTS) return;
+    
+    EZ_IO_SLOT* s = &g_io_ring[idx];
+    u32 mode = s->m_u_io_ctx.m_st_ctx.m_u32_mode;
 
-    while (remaining > 0) {
-        /* Align with EZ_IO_BLOCK_SIZE (64K) */
-        u32 chunk = (remaining > EZ_IO_BLOCK_SIZE) ? EZ_IO_BLOCK_SIZE : remaining;
-        
-        /* Physical Copy: Move payload to aligned slot buffer */
-        memcpy(s->m_pbuffer, data_ptr, chunk);
-        
-        s->m_pfd_h      = hFile;
-        s->m_u64_offset = current_off;
-        s->m_u32_length = chunk;
-
-        /* Submit to Hardware Ring */
-        _io_internal_submit(idx, ez_true);
-
-        /* Wait for Completion (Spin-lock/Poll) */
-        while (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_PENDING) {
-            ez_io_poll();
-        }
-
-        remaining   -= chunk;
-        current_off += chunk;
-        data_ptr    += chunk;
+    /* [1] Physical Memory Liberation (Essential for high-rate sensor data) */
+    if (s->m_pbuffer) {
+        free(s->m_pbuffer);
+        s->m_pbuffer = NULL; 
     }
-    return EZ_SUCCESS; 
-}
+
+    /* [2] Platform & Mode Specific Context Wipe */
+#if defined(_WIN32)
+    /* JET Mode in Win32 = Windows I/O Ring */
+    if (mode == EZ_IO_MODE_JET) {
+        /* Windows I/O Ring doesn't use OVERLAPPED for tracking in the same way.
+           Clean up IORING_CQE related data or handles if registered. */
+        s->m_u_io_ctx.m_st_ctx.m_u32_mode = 0;
+    } 
+    /* LEGACY/ASYNC Mode in Win32 = IOCP / APC */
+    else if (mode == EZ_IO_MODE_LEGACY || mode == EZ_IO_MODE_ASYNC) {
+        memset(&s->m_u_io_ctx.m_ov, 0, sizeof(OVERLAPPED));
+    }
+
+#elif defined(__linux__) || defined(__ANDROID__)
+    #if defined(HAS_IO_IO_URING_CAPABILITY)
+    if (mode == EZ_IO_MODE_JET) {                
+        s->m_u_io_ctx.m_uring_data = NULL; 
+    }
+    #endif
+
+    if (mode == EZ_IO_MODE_LEGACY) {
+        /* Epoll context reset */
+        memset(&s->m_u_io_ctx, 0, sizeof(s->m_u_io_ctx));
+    }
+
+#elif defined(__APPLE__)
+    if (mode == EZ_IO_MODE_ASYNC || mode == EZ_IO_MODE_LEGACY) {
+        /* Kqueue-based POSIX AIO context reset */
+        memset(&s->m_u_io_ctx.m_aio, 0, sizeof(struct aiocb));
+    }
 #endif
+
+    /* [3] Universal Metadata Reset */    
+    //s->m_u32_done = 0;
+    s->m_u32_length = 0;    
+    s->m_u64_offset = 0;
+    s->m_u_io_ctx.m_st_ctx.m_u32_mode = 0; 
+
+    /* [4] Atomic State Finalization with Memory Barrier */
+#if defined(_WIN32)
+    MemoryBarrier();
+#else
+    __sync_synchronize();
+#endif
+
+    /* Release to IDLE: Ensuring _get_io_slot's CAS can find it */
+    EZ_ATOMIC_SET(&s->m_vu32_status, EZ_IO_IDLE);
+}
+
+
+/* Unified Logic for Read and Write Entry */
+static EZ_STATUS _platform_io_raw_executor(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size, ez_bool is_write) {
+    if (g_io_final_mode < 0) return EZ_ERR_IO_INIT;
+
+    /* 1. Minimum size defense */
+    if (size < 64) return EZ_ERR_ALIGN;
+
+    /* 2. Check if values are factors or multiples of 4096. 
+       A safe and fast way is checking alignment to 512 (Sector Size), 
+       as 64 is the common factor of 4096 > 64. */
+    if (((offset | size ) & 63) != 0) return EZ_ERR_ALIGN;
+
+    /* Atomic Slot Dispenser */
+    u32 idx = 0;
+    EZ_IO_SLOT* s = _get_io_slot(&idx); /* Status: IDLE -> BUSY */
+    if (!s) return EZ_ERR_IO_FULL;
+
+    /* Populate Task Metadata */
+    s->m_pfd_h      = hFile;
+    s->m_u64_offset = offset;
+    s->m_pbuffer    = buffer;
+    s->m_u32_length = size;
+
+    /* Internal Submission with automatic Slicing */
+    if (_io_internal_submit(idx, is_write) != EZ_SUCCESS) {
+        _io_slot_recycle(idx); /* Status: BUSY -> IDLE */
+        return EZ_ERR_IO_SUBMIT;
+    }
+
+    /* Synchronous wait for multi-chunk completion */
+    while (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_PENDING) {
+        ez_io_poll();
+        EZ_CPU_RELAX();
+    }
+
+    /* Harvest Result and Release Slot */
+    EZ_STATUS final_res = (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_SUCCESS) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
+    _io_slot_recycle(idx); /* Reclaims slot for next task */
+    return final_res;
+}
 
 /**
- * _platform_write_raw
- * Primary physical write dispatcher. Triggers FFI observers on completion.
+ * _platform_read_raw
+ * Block-based Secure Read: Handles high-concurrency queuing and thread-safe slot allocation.
+ * Used for synchronous API delivery requirements in dba.c.
  */
-EZ_API s32 _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len)
-{
-    /* [1] PHYSICAL DEFENSE: Initialization Guard */
-    if (g_io_final_mode < 0)
-        return EZ_ERR_IO_INIT;
-    /**
-     * [Physical Sanity Check]
-     * JET Mode (IORing/io_uring) requires strict alignment for DMA efficiency.
-     * - Length must be a multiple of 512 (Sector Size).
-     * - Buffer pointer should ideally be 4K (Page) aligned.
-     */
-    bool is_aligned = (len % 512 == 0) && (((uintptr_t)buf & 4095) == 0);
-
-    /* Automatic Fallback: Switch to LEGACY if alignment is loose */
-    if (slot_mode == EZ_IO_MODE_JET && !is_aligned) {
-        EZ_DEBUG_PRINT("WARN", "Unaligned write (len:%u), falling back to LEGACY\n", len);
-        slot_mode = EZ_IO_MODE_LEGACY;
-    }
-
-    u32 idx = 0;
-    /* 🚀 Physical Re-alignment: Using the centralized dispenser */
-    EZ_IO_SLOT* s = _get_io_slot(&idx);
-    if (!s) return EZ_ERR_IO_FULL;  
-
-    u32 slot_mode = s->m_u_io_ctx.m_st_ctx.m_u32_mode;
-/* 🌟 NEW JET DISPATCH: Handle Win11 IORing Jet Mode separately */
-#if defined(_WIN32)
-    if (slot_mode == 0) 
-    { 
-        /* Dispatch to the loop function we just created */
-        s32 res = _io_jet_dispatch_loop_win(s, idx, hFile, offset, buf, len);
-        
-        /* IMPORTANT: Release slot and return IMMEDIATELY to avoid double-writing */
-        EZ_ATOMIC_SET(&s->m_vu32_status, EZ_IO_IDLE);
-        return res; 
-    }
-#endif
-
-    EZ_ATOMIC_SET(&s->m_vu32_status, EZ_IO_PENDING);
-
-    /* 🌟 Physical barrier: Locks down instruction sequencing. Ensures the CPU must complete a state update before physical I/O can begin. */
-    #if defined(_WIN32)
-        MemoryBarrier(); /* Windows SDK officially macro ensure physical state updates */
-    #else
-        __sync_synchronize(); /* Linux/GCC 對位指令 */
-    #endif
-
-    EZ_ATOMIC_ADD(&g_pending_io, 1);
-    /* Only then do actual system I/O calls occur, such as WriteFile or io_uring_submit. */
-    
-    /* [2] CIRCUIT BREAKER: Extreme Flow Control
-       Replaces the '1000 attempts' logic. Forces the thread to drain the ring
-       when EZ_MAX_IO_SLOTS is reached, ensuring zero task loss. */
-    while (EZ_ATOMIC_GET(&g_pending_io) >= EZ_MAX_IO_SLOTS)
-    {
-        ez_io_poll();
-    }
-
-
-    /* [4] SLOT REUSE GUARD: Wait until hardware releases this specific slot */
-    while (EZ_ATOMIC_GET(&s->m_vu32_status) != EZ_IO_IDLE)
-    {
-        ez_io_poll();
-    }
-
-    #if defined(__ANDROID__)
-    /* 🌟 Explicitly silence the "unused variable" warning on Android */
-    (void)slot_mode; 
-    #endif
-
-    /* --- Mode 0: Jet Mode (Linux io_uring) --- */
-#ifndef _WIN32
-    #if HAS_IO_URING_CAPABILITY
-    if (slot_mode == EZ_IO_MODE_JET)
-    {
-        struct io_uring_sqe *sqe = io_uring_get_sqe(&g_ring);
-        if (!sqe)
-        {
-            ez_io_poll(); // Force a poll to reclaim SQE space
-            sqe = io_uring_get_sqe(&g_ring);
-        }
-
-        if (sqe)
-        {
-            // Update Slot Meta
-            s->m_pfd_h = hFile;
-            s->m_u64_offset = offset;
-            s->m_pbuffer = (ez_pvoid)buf;
-            s->m_u32_length = len;
-            EZ_ATOMIC_SET(&s->m_vu32_status, EZ_IO_PENDING);
-
-            // Physical SQE Binding
-            io_uring_prep_write(sqe, (int)(long)hFile, buf, len, offset);
-            io_uring_sqe_set_data(sqe, s); // Bind Slot pointer to SQE user_data
-
-            EZ_ATOMIC_ADD(&g_pending_io, 1);
-            io_uring_submit(&g_ring);
-            return EZ_SUCCESS;
-        }
-        return EZ_ERR_IO_JET_FAIL;
-    }
-    #endif
-#endif
-
-    /* --- Mode 1: Event Mode (Windows IOCP / Overlapped) --- */
-#ifdef _WIN32
-    if (slot_mode == EZ_IO_MODE_LEGACY)
-    {
-        // Setup Overlapped Structure with physical offsets
-        memset(&s->m_u_io_ctx.m_ov, 0, sizeof(OVERLAPPED));
-        s->m_u_io_ctx.m_ov.Offset = (DWORD)(offset & 0xFFFFFFFF);
-        s->m_u_io_ctx.m_ov.OffsetHigh = (DWORD)(offset >> 32);
-
-        s->m_pfd_h = hFile;
-        s->m_u64_offset = offset;
-        s->m_u32_length = len;
-        EZ_ATOMIC_SET(&s->m_vu32_status, EZ_IO_PENDING);
-
-        EZ_ATOMIC_ADD(&g_pending_io, 1);
-
-        if (!WriteFile((HANDLE)hFile, buf, len, NULL, &s->m_u_io_ctx.m_ov))
-        {
-            if (GetLastError() != ERROR_IO_PENDING)
-            {
-                EZ_ATOMIC_SUB(&g_pending_io, 1);
-                EZ_ATOMIC_SET(&s->m_vu32_status, EZ_IO_ERROR);
-                return EZ_ERR_IO_WRITE;
-            }
-        }
-        return EZ_SUCCESS;
-    }
-#endif
-
-    /* --- Default: Synchronous Fallback (POSIX pwrite / Win32 WriteFile) --- */
-#ifdef _WIN32
-    DWORD written;
-    if (!WriteFile((HANDLE)hFile, buf, len, &written, NULL))
-        return EZ_ERR_IO_WRITE;
-#else
-    if (pwrite((int)(long)hFile, buf, len, offset) < 0)
-        return EZ_ERR_IO_WRITE;
-#endif
-
-    return EZ_SUCCESS;
+EZ_API EZ_STATUS _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len) {
+    return _platform_io_raw_executor(hFile, offset, (ez_pvoid)buf, len, ez_false);
 }
+
+EZ_API EZ_STATUS _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len) {
+    return _platform_io_raw_executor(hFile, offset, (ez_pvoid)buf, len, ez_true);
+}
+
+/* The internal initialization is hidden and not exposed to the outside world to prevent unauthorized calls. */
+static void _ez_internal_auto_boot(void) {
+    /* Here, call your ez_io_init and pass in the AUTO mode. */
+    ez_io_init(EZ_IO_MODE_AUTO);
+}
+
+#if defined(_WIN32)
+    /* Windows dedicated entry*/
+    BOOL APIENTRY DllMain(HMODULE h, DWORD reason, LPVOID lp) {
+        if (reason == DLL_PROCESS_ATTACH) {
+            DisableThreadLibraryCalls(h);
+            _ez_internal_auto_boot();
+        }
+        (void*)lp;
+        return TRUE;
+    }
+#elif defined(__GNUC__) || defined(__clang__) || defined(__APPLE__)
+   /* * Covers Android (Linux Kernel), macOS, iOS (Darwin),
+    * and all embedded Linux environments using GCC/Clang
+    */
+    void __attribute__((constructor)) _ez_platform_boot(void) {
+        _ez_internal_auto_boot();
+    }
+#endif

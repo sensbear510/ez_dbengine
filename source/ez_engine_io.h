@@ -20,12 +20,6 @@
 
 #define EZ_PHYSICAL_ALIGN_UNIT    512
 
-typedef enum {
-    EZ_IO_MODE_AUTO   = -1, 
-    EZ_IO_MODE_JET    = 0,  
-    EZ_IO_MODE_LEGACY = 1,  
-    EZ_IO_MODE_ASYNC  = 2    
-} EZ_IO_MODE;
 
 typedef enum {
     EZ_IO_IDLE = 0,
@@ -53,6 +47,8 @@ typedef EZ_ALIGN64 struct {
     union {
 #if defined(_WIN32)
         OVERLAPPED m_ov;            /* Windows overlapped I/O structure */
+#elif defined(__APPLE__)
+        struct aiocb m_aio;        
 #endif
         struct {
             /* 🌟 [8-11] Mode Branding: Identifies the driver used for this slot */
@@ -78,4 +74,4 @@ EZ_API s32 ez_io_init(s32 forced_mode);
 EZ_API s32 ez_io_submit_write(u32 slot_idx);
 EZ_API s32 ez_io_shutdown();
 EZ_API ez_void ez_io_poll();
-EZ_API EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
+EZ_API EZ_STATUS _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);

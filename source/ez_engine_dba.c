@@ -5,7 +5,7 @@
 #include <stdarg.h>
 
 /* --- [1] External Utility and I/O Declarations --- */
-extern s32 io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
+extern s32 _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buffer, u32 len);
 extern s32 _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
 extern EZ_WORKAREA* _ez_get_workarea(u64 h);
 extern u64 ez_util_compute_hash(EZ_WORKAREA* wa, ez_pcvoid data, u32 len);
@@ -60,7 +60,7 @@ static s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key
         u64 offset = tag->root_ptr + (mid * node_size);
         
         /* Fetch Key from disk for comparison */
-        if (io_safe_read(hIdx, offset, cmp_buf, tag->key_len) != EZ_SUCCESS) return -1;
+        if (_platform_read_raw(hIdx, offset, cmp_buf, tag->key_len) != EZ_SUCCESS) return -1;
         
         int cmp = memcmp(key, cmp_buf, tag->key_len);
         if (cmp == 0) { 
@@ -105,7 +105,7 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(u64 h, EZ_RESULT_SET* out_set, ez_pcvoid k
 
     for (u64 i = (u64)first_idx; i < tag->node_count; i += batch_nodes) {
         u32 nodes_to_read = (tag->node_count - i) > batch_nodes ? batch_nodes : (u32)(tag->node_count - i);
-        if (io_safe_read(hIdx, tag->root_ptr + (i * node_size), batch_idx_buf, node_size * nodes_to_read) != EZ_SUCCESS) {
+        if (_platform_read_raw(hIdx, tag->root_ptr + (i * node_size), batch_idx_buf, node_size * nodes_to_read) != EZ_SUCCESS) {
             stop_scan = true; break;
         }
         for (u32 k = 0; k < nodes_to_read; k++) {
@@ -131,7 +131,7 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(u64 h, EZ_RESULT_SET* out_set, ez_pcvoid k
         /* Batch extract RecNos from the index file */
         for (u32 m = 0; m < current_batch; m++) {
             u64 rec_pos = tag->root_ptr + ((u64)(first_idx + processed + m) * node_size) + tag->key_len;
-            io_safe_read(hIdx, rec_pos, &rec_cache[m], 8);
+            _platform_read_raw(hIdx, rec_pos, &rec_cache[m], 8);
         }
         
         /* Batch pull pure data payload from the main file */
@@ -142,12 +142,12 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(u64 h, EZ_RESULT_SET* out_set, ez_pcvoid k
             ez_pchar target_ptr = result_mem + ((u64)(processed + n) * EZ_DATA_SIZE_BY(wa));
             
             /* Extract data payload (Bypassing 24-byte Meta hidden header) */
-            io_safe_read(wa->io.hFile, data_pos + EZ_META_SIZE, target_ptr, EZ_DATA_SIZE_BY(wa));
+            _platform_read_raw(wa->io.hFile, data_pos + EZ_META_SIZE, target_ptr, EZ_DATA_SIZE_BY(wa));
 
             /* Physical Integrity Check: Perform digital fingerprinting every 100 records */
             if ((processed + n) % 100 == 0) { 
                 EZ_RECORD temp_rec;
-                io_safe_read(wa->io.hFile, data_pos, &temp_rec, EZ_RECORD_SIZE_BY(wa));
+                _platform_read_raw(wa->io.hFile, data_pos, &temp_rec, EZ_RECORD_SIZE_BY(wa));
                 if (ez_util_compute_hash(wa, &temp_rec._row_id, EZ_FINGERPRINT_SIZE_BY(wa)) != temp_rec._hash_key) {
                     err_log("CRITICAL: Data Corruption at RecNo %llu", rec_cache[n]);
                     free(result_mem); free(batch_idx_buf); return EZ_ERR_VERIFY;
@@ -198,7 +198,7 @@ void _ez_idx_bulk_insert(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid buffer, u3
  * File Validation: Verifies file magic signature and schema hash consistency.
  */
 EZ_API EZ_STATUS ez_db_verify_schema(EZ_WORKAREA* wa, u32 expected_hash) {
-    if (io_safe_read(wa->io.hFile, 0, &wa->header, EZ_HEADER_SIZE) != EZ_SUCCESS) return EZ_ERR_IO_ERROR;
+    if (_platform_read_raw(wa->io.hFile, 0, &wa->header, EZ_HEADER_SIZE) != EZ_SUCCESS) return EZ_ERR_IO_ERROR;
     if (wa->header.magic != 0x00464245) return EZ_ERR_MAGIC;
     if (wa->header.schema_hash != expected_hash) return EZ_ERR_SCHEMA;
     return EZ_SUCCESS;

@@ -25,6 +25,12 @@
 #endif
 
 /**
+ * Group A: Initialization, WorkArea, and File Management
+ */
+
+EZ_API s32 ez_io_init(s32 forced_mode);
+
+/**
  * [2] FDT (Field Definition Table) Mapping Structure
  * Used for DBU interface and the core offset calculation engine.
  */
@@ -49,11 +55,6 @@ EZ_API extern s32 g_io_final_mode;
     } \
 }
 
-/**
- * Group A: Initialization, WorkArea, and File Management
- */
-
-EZ_API s32 ez_io_init(s32 forced_mode);
 
 /* Unified Creation: Synchronously builds EBF (4K Header) and default EDX (row_id index) */
 EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_MAP* map);
@@ -139,7 +140,7 @@ EZ_API EZ_STATUS ez_db_verify_schema(EZ_WORKAREA* wa, u32 expected_hash);
  */
 
 /* Platform Unity: Safe block-based reading */
-EZ_API EZ_STATUS io_safe_read(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size);
+EZ_API EZ_STATUS _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buffer, u32 len);
 
 /* Hash Utilities and FDT Mapping */
 EZ_API u64 ez_util_compute_hash(EZ_WORKAREA* wa, ez_pcvoid data, u32 len);
@@ -177,8 +178,11 @@ typedef enum {
  * @param slot: 0-15 (WorkArea ID)
  * @param event: Type of I/O event
  * @param offset: Absolute physical address of the operation
- */
-typedef void (*EZ_STATE_OBSERVER)(uint32_t slot, uint32_t event, uint64_t offset);
+ * @param len: Absolute physical length of the operation
+ * @param buffer: Ensure that the callback cannot modify the buffer at the language level.
+ */ 
+typedef void (*EZ_STATE_OBSERVER)(u32 slot, u32 event, u64 offset, u32 len, ez_pcvoid buffer);
+//typedef void (*EZ_STATE_OBSERVER)(u32 idx_work_area, u32 event, u32 _slotidx);
 
 /* Attach the global state observer */
 EZ_API void ez_set_state_observer(EZ_STATE_OBSERVER cb);

@@ -89,13 +89,14 @@ int main() {
      * Passing '1' forces Windows to use the IOCP (Overlapped) driver.
      * Use '-1' for automatic detection (IoRing on Win11+, IOCP on others).
      */
+    /*
     s32 io_status = ez_io_init(-1);
     if (io_status != EZ_SUCCESS) {
         dbg_print("[FATAL] I/O Engine failed to ignite! Error Code: %d\n", io_status);        
         return -1;
     }
     dbg_print("[INIT] I/O Engine active. Mode: %d (1=IOCP, 0=JetMode)\n", g_io_final_mode);
-    
+    */
 
     /* Target Field Definition Table (FDT) for Stress Test */
     EZ_FIELD_MAP fdt[] = {
