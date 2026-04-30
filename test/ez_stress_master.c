@@ -3,6 +3,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+    #include <io.h>
+    #define F_OK 0
+    #define access _access
+#else
+    #include <unistd.h>
+#endif
 
 #include "ez_engine.h"
 #include "ez_table_daily.h"
@@ -78,6 +85,10 @@ void parse_to_rec(char* line, DAILY_RECORD* rec) {
     }
 }
 
+int file_exists(const char *filename) {    
+    return access(filename, F_OK) == 0;
+}
+
 FILE* g_debug_log_out = NULL;
 
 int main() {
@@ -110,10 +121,12 @@ int main() {
     dbg_print("=== EDB 2.0 Physical Stress Test: Calibration & API Alignment ===\n");
     
     /* 🎯 Verification 1: ez_dbcreate alignment */
-    EZ_STATUS status = ez_dbcreate(TEST_DB, fdt);    
-    dbg_print("ez_dbcreate: %d\n", status);
-    // disable non used in release mode
-    (void)status;
+    if !file_exists(TEST_DB) {
+        EZ_STATUS status = ez_dbcreate(TEST_DB, fdt);    
+        dbg_print("ez_dbcreate: %d\n", status);
+        // disable non used in release mode
+        (void)status;
+    }
     
     /* 🎯 Verification 2: ez_dbuse with migration report support */
     uint64_t h = ez_dbuse(TEST_DB, &m_rep);

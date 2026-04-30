@@ -50,6 +50,14 @@ Through a **64-Slot Ring Buffer** and a **Lock-free atomic polling mechanism**, 
 * **🔄 Multitasking & Concurrent Evolution**
     The system evolves original single-threaded Clipper operations into a robust multi-threaded environment. While legacy synchronous modes are preserved, the new concurrent API is recommended for modern high-performance applications.
 
+## 🏎️ Hardware-Level Performance Optimization (L1 Cache & CPU Alignment)
+To extract the maximum throughput from modern processors, `ez_dbengine` implements strict hardware-level data alignment:
+
+* **64-Byte Cache Line Alignment**: Every critical data structure is aligned to a 64-byte boundary, ensuring each record fits perfectly within a single CPU L1 cache line, eliminating False Sharing.
+* **Deterministic WorkArea Partitioning**: By utilizing **8KB Page Alignment** and **4K Physical Block** locking, the engine avoids memory fragmentation.
+* **Cache-Friendly Data Packing**: Using `0x20` (Space) padding for fixed-length records ensures predictable memory offsets, maximizing prefetcher efficiency.
+
+
 ### 📂 Project Layout 
 
 ```text
@@ -128,13 +136,10 @@ This engine addresses the pain point of traditional Xbase indexes being prone to
 
 **【.edx entity node specifications】**
 Each index node (Node) has a fixed length of `Key_Length + 8 Bytes`:
+
 * `Key`: The field value extracted from the entity (e.g., a 10-byte string).
 * `RowID` (8 bytes): Corresponds to `_row_id` in `.ebf`, ensuring 100% accurate positioning.
 
-**【.edx entity node specifications】**
-Each index node (Node) has a fixed length of `Key_Length + 8 Bytes`:
-* `Key`: The field value extracted from the entity (e.g., a 10-byte string).
-* `RowID` (8 bytes): Corresponds to `_row_id` in `.ebf`, ensuring 100% accurate positioning.
 
 | Function (API)        | Functional Correspondence (Xbase) | Description                                                                   |
 | :---                  | :---                              | :---                                                                          |
@@ -148,24 +153,36 @@ Physical Resource Lifecycle
 
 Handle Recycling : _platform_close ensures that all 8 index handles in the _runtime_res pool are properly closed, preventing system resource exhaustion during frequent database cycling.  
 
+### 🚀 Modern Best Practices
+
+| Operational Scenario | Traditional Xbase (Legacy) | **EBF 2.0 Recommended (High Performance)** | Performance & Security Advantages |
+| :--- | :--- | :--- | :--- |
+| **Adding Data** | APPEND BLANK + REPLACE | **ez_dbappend(data_ptr)** | Atomic Writes: Completes data writing, index synchronization, and physical fingerprint validation in a single pass. |
+| **Index Searching** | SET ORDER TO + SEEK | **ez_dbseek_by_tag_id(id, key)** | Stateless Addressing: Eliminates state-switching overhead; ideal for multi-threaded development. |
+| **Updating Data** | Field-by-field REPLACE | **ez_dbrowreplace(data_ptr)** | Fingerprint Recasting: Triggers a full-record FNV-1a re-validation, enabling high-speed updates. |
+| **Fast Querying** | SELECT + SEEK | **ez_dbseek_by_tag(name, key)** | Decoupled Operation: Locates records directly via Tag Name without manual WorkArea switching. |
+
+
+## 💡 Why Design It This Way? :
+
+**【 The evolution of this API aligns with modern Operating System kernel technologies】**
+
+Reduction of System Calls (Syscalls): ez_dbappend dispatches the complete data packet to _io_internal_submit in one go, avoiding the kernel context-switching overhead caused by multiple small writes.  
+Physical Fingerprint Protection: Full-record processing ensures that SHA-256 handshakes and FNV-1a hashes cover the entire data lifecycle.  
+Physical Consistency Lock: ez_dbappend strictly validates index handles; if an index is missing, the write is forcibly rejected to ensure absolute synchronization between data and indices.  
+Zero-Copy Friendly: These recommended APIs perfectly interface with IORing (Windows) and io_uring (Linux) buffer registration mechanisms, achieving a "near-instant" data transfer from memory to disk.
+
 
 ## Notice : 
 
 **【Windows 11 IoRing Performance & Integrity Handlings】**
 
 While Windows 11 introduced the IoRing API (Mode 0 / Jet Mode) to compete with Linux io_uring, our engine implements a strict Physical Integrity Handshake instead of blindly trusting the OS availability.
-
 The Problem: "Fake" Jet Mode
 Certain Windows 11 environments report IoRing as available but lack efficient support for Kernel-side Buffer Registration. This results in "Fake Jet Mode," where I/O performance is actually worse than traditional IOCP due to internal memory copying overhead.
-
 Our Implementation Strategy:
-
 Capability Probing: During ez_io_init, the engine dynamically loads BuildIoRingRegisterBuffers.
-
 Zero-Copy Validation: We attempt a physical buffer registration immediately after creation. If the OS fails to register the buffer, the engine identifies the environment as "unreliable" for high-speed I/O.
-
 Graceful Fallback: Upon validation failure, the engine automatically closes the IoRing handle and reverts to Mode 1 (IOCP/Overlapped).
-
 Instruction Locking: We use MemoryBarrier() to ensure that atomic status updates (EZ_IO_PENDING) are physically synchronized across CPU cores before any system I/O call, preventing seek mismatches during high-concurrency DBU operations.
-
 This ensures the engine always operates at the highest "truthful" speed supported by the hardware.

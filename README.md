@@ -56,6 +56,14 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 
 * **🔄 動態結構演進**
 
+##  核心級別效能優化 (L1 快取與 CPU 對齊)
+
+* 64 位元快取行對齊 (Cache Line Alignment)：所有核心數據結構均強制對齊至 64 位元邊界，確保紀錄完美鎖定在單一 L1 快取行中，極大化預取效率。
+
+* 物理區塊分頁定位：採用 8KB 分頁對齊 與 4K 物理塊 鎖定，避免數據搬運過程中的記憶體碎片化，減少 CPU 等待週期。
+
+* 硬體友善數據填充：使用 0x20 (Space) 進行實體填充，確保搜尋與讀取操作始終落在可預測的記憶體偏移量上。
+
 ### 📂 目錄結構
 
 ```text
@@ -63,7 +71,7 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 ├── source/           # 核心引擎 (.c, .h)
 ├── test/             # 壓力測試與測試數據 (.ebf, .edx)
 ├── include/          # 公開標頭檔 (選用)
-├── build_win/        # Widows 建構輸出
+├── build_win/        # Windows 建構輸出
 ├── build_linux/      # Linux 建構輸出
 ├── build_android/    # Android 建構輸出
 ├── build_macos/      # Macos/iOS 建構輸出
@@ -130,6 +138,7 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 
 **【.edx 實體節點規格】**
 每個索引節點 (Node) 長度固定為 `Key_Length + 8 Bytes`：
+
 * `Key`：實體萃取出的欄位值 (例如 10B 的字串)。
 * `RowID` (8B)：對應 `.ebf` 中的 `_row_id`，確保 100% 精確定位。
 
@@ -144,23 +153,35 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 
 (_platform_close 確保 _runtime_res 池中的 8 組索引控點完全關閉，防止在頻繁開關資料庫時耗盡系統資源。)
 
+### 🚀 現代化操作建議 (Modern Best Practices)
+
+為了發揮 `ez_dbengine` 的 Jet Mode 物理噴射效能，建議開發者轉向「原子化、整筆處理」的現代 API 設計：
+
+| 操作場景 | 傳統 Xbase (Legacy) | EBF 2.0 推薦 (High Performance) | 效能與安全優勢 |
+| :--- | :--- | :--- | :--- |
+| **新增資料** | APPEND BLANK + REPLACE | **ez_dbappend(data_ptr)** | 原子性寫入，避免中間態髒數據。 |
+| **索引搜尋** | SET ORDER TO + SEEK | **ez_dbseek_by_tag_id(id, key)** | 無狀態尋址，適合多執行緒。 |
+| **更新資料** | 逐一欄位 REPLACE | **ez_dbrowreplace(data_ptr)** | 指紋重鑄，實現 4K 區塊高速更新。 |
+| **快速查詢** | SELECT + SEEK | **ez_dbseek_by_tag(name, key)** | 解耦操作，降低程式碼耦合度。 |
+
+## 💡 為什麼要這樣設計？
+這套 API 的演進是為了對應現代作業系統的核心技術：
+減少系統調用 (Syscall)：ez_dbappend 直接將完整數據包送入 _io_internal_submit，避免了多次小筆寫入導致的內核上下文切換。  
+物理指紋保護：整筆處理確保了 SHA-256 握手與 FNV-1a 雜湊能涵蓋完整的數據生命週期。 
+數據一致性物理鎖：ez_dbappend 最終校驗索引控點，若索引缺失將強制拒絕寫入，從根源確保數據與索引絕對同步。  
+零拷貝友善：現代推薦 API 完美對接 IORing 與 io_uring 的 Buffer 註冊機制，實現數據從記憶體到硬碟的「瞬殺」體驗。
+
+
 ## Notice : 
 
 **【Windows 11 IoRing 效能與完整性處理說明】**
 
 雖然 Windows 11 引入了 IoRing API（模式 0 / 噴射模式）來對標 Linux 的 io_uring，但本引擎實作了嚴格的物理完整性握手機制，而非盲目信任作業系統的可用性標記。
-
 核心問題：「假」噴射模式
 部分 Windows 11 環境雖然回報 IoRing 可用，但缺乏對「核心端緩衝區註冊」（Kernel-side Buffer Registration）的有效支援。這會導致「假噴射模式」，其 I/O 效能因內部的記憶體複製開銷，反而比傳統的 IOCP 還要差。
-
 我們的實作策略：
-
 能力鑑定：在 ez_io_init 階段，引擎會動態載入 BuildIoRingRegisterBuffers 指標。
-
 零拷貝驗證 (Zero-Copy Validation)：在建立 IoRing 後立即嘗試物理緩衝區註冊。若作業系統無法註冊緩衝區，引擎會將該環境鑑定為高速 I/O 的「不可靠環境」。
-
 自動熔斷退路：一旦驗證失敗，引擎會自動關閉 IoRing 句柄，並誠實地退回 模式 1 (IOCP/Overlapped) 運行。
-
 指令排序鎖定：我們加入 MemoryBarrier() 確保原子狀態更新（EZ_IO_PENDING）在任何系統 I/O 呼叫前已完成多核同步，防止 DBU 在高併發掃描時產生 Seek 錯位。
-
 這確保了引擎始終以硬體實質支援的最高「真實」速度運行。

@@ -1,6 +1,8 @@
 # --- [1] C 核心編譯雜物 (Windows/Linux/CMake) ---
 build_win/
 build_linux/
+build_android_arm64/
+.vscode/
 
 *.obj
 *.o
