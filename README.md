@@ -43,7 +43,7 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 
 ![ez_engine 0.9 系統架構圖](./docs/ebf_architecture05.png)
 
-> **Figure 1**: ez_engine 物理儲存與非同步 I/O 引擎架構。展示了從前端 FFI (Flutter/Python) 到核心 16 個 WorkArea Slots，再透過 64-Slot Ring Buffer 噴射至各平台原生 I/O (io_uring/kqueue/IORing/IOCP/epoll/POSIX ) 的完整流程。
+> **Figure 1**: ez_engine 物理儲存與非同步 I/O 引擎架構。展示了從前端 FFI (Flutter/Python/Rust) 到核心 16 個 WorkArea Slots，再透過 64-Slot Ring Buffer 噴射至各平台原生 I/O (io_uring/kqueue/IORing/IOCP/epoll/POSIX ) 的完整流程。
 
 ## ✨ 底層技術特性
 
@@ -74,7 +74,7 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 ├── build_linux/      # Linux 建構輸出
 ├── build_android/    # Android 建構輸出
 ├── build_macos/      # Macos/iOS 建構輸出
-├── ffi/              # Python & Flutter & rust 操作介面 
+├── ffi/              # Python & Flutter & Rust 操作介面 
 ├── docs/             # 文件/圖檔
 └── CMakeLists.txt    # 全域跨平台編譯設定
 
