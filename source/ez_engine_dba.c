@@ -188,8 +188,9 @@ void _ez_idx_bulk_insert(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid buffer, u3
         _internal_build_node(tag, p_rec, p_node);
     }
 
-    _platform_write_raw(hIdx, tag->root_ptr + (tag->node_count * node_size), idx_batch, count * node_size);
-    tag->node_count += count;
+    if (_platform_write_raw(hIdx, tag->root_ptr + (tag->node_count * node_size), idx_batch, count * node_size) == EZ_SUCCESS)
+        tag->node_count += count;
+        
     free(idx_batch);
 }
 

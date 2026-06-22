@@ -106,6 +106,7 @@ CMakeFiles/ez_dbengine.dir/source/ez_engine_io.c.o: \
   C:/Users/user/AppData/Local/Android/Sdk/ndk/29.0.13113456/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/bits/fortify/string.h \
   C:/Users/user/work/ez_dbengine/source/ez_engine.h \
   C:/Users/user/AppData/Local/Android/Sdk/ndk/29.0.13113456/toolchains/llvm/prebuilt/windows-x86_64/lib/clang/20/include/stdbool.h \
+  C:/Users/user/AppData/Local/Android/Sdk/ndk/29.0.13113456/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/ctype.h \
   C:/Users/user/work/ez_dbengine/source/ez_def.h \
   C:/Users/user/work/ez_dbengine/source/ez_debug.h \
   C:/Users/user/AppData/Local/Android/Sdk/ndk/29.0.13113456/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/sys/stat.h \

@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <ctype.h>
 #include "ez_def.h"   /* Contains physical status codes and EZ_STATUS definitions */
 
 /* --- [1] DLL Export and Cross-Platform Definitions --- */
@@ -17,8 +18,9 @@
      * Exposes the global WorkArea array to external modules when not in the core C file.
      */
     #ifndef EZ_ENGINE_CORE_C
-        extern EZ_WORKAREA g_workareas[16];
-        extern u32 g_current_area;
+        //extern EZ_WORKAREA g_workareas[16];
+        extern EZ_WORKAREA *g_workareas;
+        //extern u32 g_current_area;
     #endif
 #else
     #define EZ_API 
@@ -29,18 +31,6 @@
  */
 
 EZ_API s32 ez_io_init(s32 forced_mode);
-
-/**
- * [2] FDT (Field Definition Table) Mapping Structure
- * Used for DBU interface and the core offset calculation engine.
- */
-typedef struct {
-    char     name[16];   /* Field Name (UTF-8) */
-    char     type;       /* Data Type: 'C', 'N', 'D', 'L' */
-    uint8_t  len;        /* Physical length */
-    uint8_t  dec;        /* Decimal places */
-    uint16_t offset;     /* Auto-calculated offset (populated by ez_dbcreate) */
-} EZ_FIELD_MAP;
 
 /* --- [3] Core API Collection --- */
 EZ_API extern s32 g_io_final_mode;
@@ -55,12 +45,14 @@ EZ_API extern s32 g_io_final_mode;
     } \
 }
 
+/* instant mode to create whole storage */
+EZ_API EZ_STATUS ez_createstorage(EZ_FIELD_NODE* map);
 
 /* Unified Creation: Synchronously builds EBF (4K Header) and default EDX (row_id index) */
-EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_MAP* map);
+EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_NODE* map);
 
 /* Schema Evolution: Alters table structure and migrates data to a new map definition */
-EZ_API EZ_STATUS ez_dbalter(u64 h, ez_pcstr path, EZ_FIELD_MAP* new_map, EZ_MIGRATE_REPORT* report);
+EZ_API EZ_STATUS ez_dbalter(u64 h, ez_pcstr path, EZ_FIELD_NODE* new_map, EZ_MIGRATE_REPORT* report);
 
 /* Recovery: Reconstructs database headers and indexes from existing data files */
 EZ_API EZ_STATUS ez_db_reconstruct(u64 h, ez_pcstr path, EZ_MIGRATE_REPORT* report);
@@ -71,8 +63,8 @@ EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report);
 /* Cleanup and Context Management */
 EZ_API EZ_STATUS ez_dbclose(u64 h);
 EZ_API EZ_STATUS ez_dbclose_all(ez_void);
-EZ_API EZ_STATUS ez_dbselect(u64 h);     
-EZ_API EZ_STATUS ez_dbsetorder(u64 h, u32 order);
+// EZ_API EZ_STATUS ez_dbselect(u64 h);             // deprecated  
+EZ_API EZ_STATUS ez_dbsetorder(u64 h, s32 order); // deprecated
 
 /**
  * Group B: Navigation and State (Clipper Semantics)
@@ -93,7 +85,7 @@ EZ_API EZ_STATUS ez_db_recsiz(u64 h);
  */
 
 /* 64-bit Hash Search: Aligns with RowID or Hash Key in hidden headers */
-EZ_API EZ_STATUS ez_dbseek(u64 h, ez_pcstr key);
+//EZ_API EZ_STATUS ez_dbseek(u64 h, ez_pcstr key);
 
 /** * Robust Seek API: 
  * Supports atomic searches, automatically handles SetOrder and index key building.
@@ -105,6 +97,9 @@ EZ_API EZ_STATUS ez_dbseek_by_tag_id(u64 h, u32 tag_id, ...);
 /* Array-based Seek versions specifically for FFI/Flutter integration */
 EZ_API EZ_STATUS ez_dbseek_by_tag_array(u64 h, ez_pcstr tag_name, ez_pcvoid* values);
 EZ_API EZ_STATUS ez_dbseek_by_tag_id_array(u64 h, u32 tag_id, ez_pcvoid* values);
+
+/* locate field value not applied index */
+EZ_API EZ_STATUS ez_dblocate(u64 h, ez_pcstr fieldname, ez_pcvoid target_value, ez_bool partial_match);
 
 /** * Modern Record Handling:
  * Replaces the old Clipper style (Append -> Update) with direct, atomic data insertion.
@@ -144,7 +139,6 @@ EZ_API EZ_STATUS _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buffer
 
 /* Hash Utilities and FDT Mapping */
 EZ_API u64 ez_util_compute_hash(EZ_WORKAREA* wa, ez_pcvoid data, u32 len);
-EZ_API EZ_STATUS ez_util_map_fields(EZ_WORKAREA* wa, EZ_FIELD_MAP* map);
 EZ_API ez_void ez_util_pad_blank(u8* str, u32 len);
 EZ_API EZ_STATUS ez_util_file_replace(ez_pcstr path, ez_pcstr tmp_path);
 
@@ -152,7 +146,7 @@ EZ_API EZ_STATUS ez_util_file_replace(ez_pcstr path, ez_pcstr tmp_path);
 EZ_API EZ_STATUS _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
 
 /* Indexing and Vectorized Access */
-EZ_API EZ_STATUS ez_db_mount_index(ez_pcstr edx_path, u32 slot_id);
+EZ_API EZ_STATUS ez_db_mount_index(u64 h, ez_pcstr edx_path, u32 slot_id);
 EZ_API EZ_STATUS ez_db_get_record_vector(u64 h, ez_pvoid out_struct_array, u32* p_count, u32 struct_size, ez_bool strip_str);
 
 /* Security Handshake (Metadata validation) */
@@ -161,7 +155,6 @@ EZ_API EZ_STATUS ez_handshake_generate(ez_pcstr data_file);
 
 /* Index Management */
 EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str);
-EZ_API EZ_STATUS ez_dbreindex(u64 h);
 EZ_API void _internal_build_node(EZ_TAG_INFO* tag, EZ_RECORD* p_rec, ez_pchar p_node);
 
 /**
@@ -186,3 +179,8 @@ typedef void (*EZ_STATE_OBSERVER)(u32 slot, u32 event, u64 offset, u32 len, ez_p
 
 /* Attach the global state observer */
 EZ_API void ez_set_state_observer(EZ_STATE_OBSERVER cb);
+EZ_API void ez_db_debug_dump_workarea(u64 h);
+
+EZ_API EZ_STATUS ez_dbpurge_duplicates(u64 h, u32 tag_id, u64 keep_row_id);
+EZ_API EZ_STATUS ez_dbextract_duplicates(u64 h, u32 tag_id);
+EZ_API void ez_db_dump_record(u64 h, ez_pcvoid record_payload);

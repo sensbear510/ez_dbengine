@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdlib.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -9,6 +10,18 @@
 #if defined(_WIN32)
     #define WIN32_LEAN_AND_MEAN
     #include <windows.h>
+    #ifndef IORING_VERSION_1
+    #define IORING_VERSION_1 1
+    #endif
+
+    #ifndef IORING_VERSION_2
+    #define IORING_VERSION_2 2
+    #endif
+
+    #ifndef IORING_VERSION_3
+    #define IORING_VERSION_3 3
+    #endif
+    
     /**
      * Windows Atomic Operations Mapping
      * Uses Interlocked intrinsics for thread-safe memory access.
@@ -19,7 +32,9 @@
     #define EZ_ATOMIC_GET(ptr)       InterlockedCompareExchange((long volatile*)(ptr), 0, 0)
     #define EZ_ATOMIC_SET(ptr, val)  InterlockedExchange((long volatile*)(ptr), (long)(val))
     /* Compare-And-Swap: Returns the initial value of the Destination */
-    #define EZ_ATOMIC_CAS(ptr, old_val, new_val) InterlockedCompareExchange((volatile LONG*)(ptr), (LONG)(new_val), (LONG)(old_val))
+    #define EZ_ATOMIC_CAS(ptr, old_val, new_val) \
+        (InterlockedCompareExchange((volatile LONG*)(ptr), (LONG)(new_val), (LONG)(old_val)) == (LONG)(old_val))
+    
 #else
     /**
      * Linux / POSIX Configuration
@@ -45,7 +60,7 @@
     #define EZ_ATOMIC_ADD(ptr, val)  __sync_fetch_and_add(ptr, val)
     #define EZ_ATOMIC_SUB(ptr, val)  __sync_fetch_and_sub(ptr, val)
     #define EZ_ATOMIC_GET(ptr)       __sync_val_compare_and_swap(ptr, 0, 0)
-    #define EZ_ATOMIC_SET(ptr, val)  __sync_lock_test_and_set(ptr, val)
+    #define EZ_ATOMIC_SET(ptr, val)  __sync_lock_test_and_set(ptr, val)    
     #define EZ_ATOMIC_CAS(ptr, old_val, new_val) __sync_val_compare_and_swap(ptr, old_val, new_val)
     #define strtok_s(buf, delim, context) strtok_r(buf, delim, context)
     #define _strdup(s) strdup(s)    
@@ -96,7 +111,17 @@ typedef void           ez_void;
 typedef char* ez_pchar;
 typedef const char* ez_pcstr; 
 
-typedef u8* ez_pstr;    
+typedef u8* ez_pstr;
+
+#if defined(_WIN32)
+    #define FMT_U64 "llu"  
+    #define FMT_S64 "lld"
+    #define FMT_X64 "llx"  
+#else
+    #define FMT_U64 "lu"   
+    #define FMT_S64 "ld"
+    #define FMT_X64 "lx"
+#endif
 
 #define ez_true  1
 #define ez_false 0
@@ -131,6 +156,25 @@ typedef u8* ez_pstr;
     #define EZ_ATTR_UNUSED
 #endif
 
+// #define EZ_HLS_BOOST  1
+
+/* --- Cross-platform 4K physical memory alignment allocator with stack alignment --- */
+#if defined(_WIN32)
+    #include <malloc.h>
+    #define ez_aligned_alloc(size, align) _aligned_malloc((size), (align))
+    #define ez_aligned_free(ptr)          _aligned_free((ptr))
+    #define EZ_PAGE_ALIGNED               __declspec(align(4096))
+#else
+    #include <stdlib.h>
+    static inline void* ez_aligned_alloc(size_t size, size_t alignment) {
+        void* ptr = NULL;
+        if (posix_memalign(&ptr, alignment, size) != 0) return NULL;
+        return ptr;
+    }
+    #define ez_aligned_free(ptr)          free((ptr))
+    #define EZ_PAGE_ALIGNED               __attribute__((aligned(4096)))
+#endif
+
 /**
  * [2] Memory Alignment (Packing)
  * Ensures strict binary compatibility across different compilers/architectures.
@@ -140,10 +184,21 @@ typedef u8* ez_pstr;
     #define EZ_PACKED_END   __pragma(pack(pop))
     #define EZ_ATTR_PACKED  
 #else
-    #define EZ_PACKED_START
-    #define EZ_PACKED_END   
+    #define EZ_PACKED_START _Pragma("pack(push, 1)")
+    #define EZ_PACKED_END   _Pragma("pack(pop)")
     #define EZ_ATTR_PACKED  __attribute__((packed))    
 #endif
+
+/* 24-Byte BLOB Physical Dual-Rail Pointer (for Type 'B' AI Mega Payloads) */
+EZ_PACKED_START
+typedef struct {
+    u64 blob_offset;       /* Entity Offset within an entity LBA or .ezb file */
+    u32 logical_length;    /* Actual data length (for AI model reconstruction) */
+    u32 physical_length;   /* Physical alignment length (length fed to io_uring) */
+    u32 file_sequence;     /* File number (1 represents _001.ezb, 0 represents Boost Mode LBA passthrough) */
+    u32 flags;             /* Control flags (reserved) */
+} EZ_ATTR_PACKED EZ_BLOB_PTR;
+EZ_PACKED_END   
 
 typedef uintptr_t ez_addr;  /* Numeric representation of memory addresses */
 
@@ -168,30 +223,31 @@ typedef uintptr_t ez_addr;  /* Numeric representation of memory addresses */
 
 typedef void (*EZ_CAST_FUNC)(char* dest, const void* val, unsigned int len, unsigned int dec);
 
+#define EZ_FILED_NAME_SIZE  52
 /**
  * EZ_FIELD_NODE (32 Bytes)
  * Defines the physical metadata for a single database field.
  */
 EZ_PACKED_START
 typedef struct EZ_ATTR_PACKED {
-    ez_u8   name[16];   /* Field name (UTF-8) */
+    ez_char name[EZ_FILED_NAME_SIZE];   /* Field name (UTF-8) */
     u8      type;       /* Data type: 'C','N','D','L','I','M','B' */
-    u8      len;        /* Physical length */
+    u32     len;        /* Physical length */
     u8      dec;        /* Decimal places */
     u8      storage;    /* 0: Inline, 1: Remote storage */
     u32     offset;     /* Start offset within the 104B data segment */
-    u8      padding[8]; /* Physical padding to ensure 32B size */
-} EZ_FIELD_NODE;
+    u8      zbf_sequence; /* Physical padding to ensure 32B size */
+} EZ_ATTR_PACKED EZ_FIELD_NODE;
 EZ_PACKED_END
 
-#define EZ_FIELD_NODE_SIZE 32
-ez_static_assert(sizeof(EZ_FIELD_NODE) == EZ_FIELD_NODE_SIZE, "NODE_SIZE_MUST_BE_32");
+#define EZ_FIELD_NODE_SIZE 64
+ez_static_assert(sizeof(EZ_FIELD_NODE) == EZ_FIELD_NODE_SIZE, "NODE_SIZE_MUST_BE_64");
 
 /**
  * [3] EZ_TAG_INFO (128 Bytes)
  * Metadata for Index Tags. Vital for maintaining Page 1 header integrity.
  */
-#pragma pack(push, 1)
+EZ_PACKED_START
 typedef struct {
     ez_char tag_name[64];      /* Expanded tag name space */
     
@@ -203,14 +259,16 @@ typedef struct {
     u32     is_descending;     /* Sorting direction flag */
     u32     h_slot;            /* Target dispatch slot for IO control */
 
-    u16     field_offsets[8];  /* Offsets for up to 8 composite fields */
-    u8      field_lens[8];     /* Lengths for up to 8 composite fields */
+    u32     field_offsets[8];  /* Offsets for up to 8 composite fields */
+    u32     field_lens[8];     /* Lengths for up to 8 composite fields */
     u8      field_count;       /* Actual count of fields in index */
-    u8      _final_pad[7];     /* Padding for 128B alignment */
-} EZ_TAG_INFO;
-#pragma pack(pop)
+    u8      _final_pad[95];     /* Padding for 128B alignment */
+} EZ_ATTR_PACKED EZ_TAG_INFO;
+EZ_PACKED_END   
 
-ez_static_assert(sizeof(EZ_TAG_INFO) == 128, "TAG_INFO_MUST_BE_128_BYTES");
+#define EZ_TAG_INFO_SIZE 256
+
+ez_static_assert(sizeof(EZ_TAG_INFO) == EZ_TAG_INFO_SIZE, "TAG_INFO_MUST_BE_256_BYTES");
 
 /**
  * Header Physical Space Audit
@@ -218,29 +276,47 @@ ez_static_assert(sizeof(EZ_TAG_INFO) == 128, "TAG_INFO_MUST_BE_128_BYTES");
 #define EZ_PAGE_SIZE            4096
 #define EZ_MAX_RECORD_SIZE      EZ_PAGE_SIZE
 #define EZ_META_SIZE            24      /* Fixed Hidden Header: _hash(8) + _row(8) + _link(8) */
-#define EZ_MIN_RECORD_SIZE      128     
+#if defined(_WIN32) || defined(__linux__)
+    #define EZ_MIN_RECORD_SIZE      256    
+#else
+    #define EZ_MIN_RECORD_SIZE      64    
+#endif
+
+
 
 #define EZ_HEADER_BASE_SIZE     40   /* magic(4)+rec(4)+total(8)+ptr(8)+hash(4)+count(4)+flags(4)+pad(4) */
-#define EZ_TAG_POOL_SIZE        1024 /* 8 Tags * 128B */
+#define EZ_TAG_POOL_SIZE        2048 /* 8 Tags * 256B */
 #define EZ_MAX_FDT_NODES        94   /* Field definition limit for 8192B alignment */
-#define EZ_FDT_NODE_SIZE        32 
-#define EZ_FDT_POOL_SIZE        (EZ_MAX_FDT_NODES * EZ_FDT_NODE_SIZE) 
+#define EZ_FDT_NODE_SIZE        64 
+#define EZ_FDT_POOL_SIZE        (EZ_MAX_FDT_NODES * EZ_FDT_NODE_SIZE) // 94X64 =  6016
 #define EZ_HASH_KEY_SIZE        8                                    
 #define EZ_MAX_TAGS             8
 #define EZ_MAX_IO_SLOTS         64
+#define EZ_NO_TAGS_MOUNT        -1
+#define EZ_H_POOL_SIZE          64
 
 /** Dynamic IO Macros */
 #define EZ_RECORD_SIZE_BY(wa)      ((wa)->rec_size)
 #define EZ_FINGERPRINT_SIZE_BY(wa) ((wa)->rec_size - 8)
 #define EZ_RECORD_OFFSET(wa, n)    ((u64)(wa)->data_start_ptr + (((u64)(n) - 1) * (u64)(wa)->rec_size))
 #define EZ_DATA_SIZE_BY(wa)        (EZ_RECORD_SIZE_BY(wa) - EZ_META_SIZE)
+#define EZ_IO_BLOCK_SIZE        65536
+#define EZ_IO_BLOCK_MASK        (EZ_IO_BLOCK_SIZE - 1)
 
-#define EZ_HEADER_FINAL_PAD   (EZ_PAGE_SIZE - EZ_HEADER_BASE_SIZE - EZ_TAG_POOL_SIZE - EZ_FDT_POOL_SIZE)
+#define EZ_HEADER_FINAL_PAD   (EZ_IO_BLOCK_SIZE - EZ_HEADER_BASE_SIZE - EZ_TAG_POOL_SIZE - EZ_FDT_POOL_SIZE)
+
+
+/* --- Physical Sector Alignment --- */
+/* Universal 4K base for sector-aligned DMA I/O */
+#define EZ_IO_SECTOR_SIZE    4096
+#define EZ_SECTOR_MASK (EZ_IO_SECTOR_SIZE - 1)
+
 
 /**
  * [4] EZ_HEADER (4096B Metadata Cache)
  * Physical calibration for Page 0 alignment.
  */
+EZ_PACKED_START
 typedef struct {
     u32 magic;             /* 0x00464245 */
     u32 rec_size;          /* Typically locked at 128 */
@@ -252,34 +328,42 @@ typedef struct {
     u32 _reserved_align;   
     
     EZ_TAG_INFO inline_tags[EZ_MAX_TAGS]; /* 8 Index tags (1024B) */
-    EZ_FIELD_NODE fdt_pool[EZ_MAX_FDT_NODES]; /* 94 Field nodes (3008B) */
+    EZ_FIELD_NODE fdt_pool[EZ_MAX_FDT_NODES]; /* 94 Field nodes (6016B) */
+    /* 65536 - 4(magic) - 4(rec_size) - 8(total) - 8(data_start) 
+       - 4(hash) - 4(count) - 4(flags) - 4(align) 
+       - 1024(inline_tags) - 6016(fdt_pool) = 58456 字節 */    
     u8  _header_final_pad[EZ_HEADER_FINAL_PAD]; /* Final 24B Padding */
-} EZ_HEADER;
-
-ez_static_assert(sizeof(EZ_HEADER) == 4096, "HEADER_ALIGNMENT_FAILURE_MUST_BE_4096");
+} EZ_ATTR_PACKED EZ_HEADER;
+EZ_PACKED_END
+ez_static_assert(sizeof(EZ_HEADER) == EZ_IO_BLOCK_SIZE, "HEADER_ALIGNMENT_FAILURE_MUST_BE_65536");
 
 /**
  * [6] Result Set (64-bit Boundary)
  */
+EZ_PACKED_START
 typedef struct {
     ez_pvoid data_ptr;     /* Memory start (malloced) */
     u32      actual_count; /* Total matched records */
     u32      total_bytes;  /* Total byte size */
     u32      reserved;     /* Alignment padding */
-} EZ_RESULT_SET;
+} EZ_ATTR_PACKED EZ_RESULT_SET;
+EZ_PACKED_END
 
 /**
  * [7] Cross-platform I/O Context
  */
 #if defined(_WIN32)
+    EZ_PACKED_START
     typedef struct {
         HANDLE      hFile;      
         HANDLE      hIOCP;      /* Win10 Legacy / Fallback */
         ez_pvoid    hRing;      /* Win11 IORing Engine */
         u32         io_mode;    /* 0:IOCP, 1:IORing, 3:mmap */
         CRITICAL_SECTION cs;    
-    } EZ_IO_CTX;
+    } EZ_ATTR_PACKED EZ_IO_CTX;
+    EZ_PACKED_END
 #else
+    EZ_PACKED_START
     typedef struct {
         s32         fd;         
         ez_pvoid    ring_ptr;   /* Linux io_uring */
@@ -287,7 +371,8 @@ typedef struct {
         u64         mmap_sz;    
         u32         io_mode;    /* 2:io_uring, 3:mmap */
         pthread_mutex_t lock;   
-    } EZ_IO_CTX;
+    } EZ_ATTR_PACKED EZ_IO_CTX;
+    EZ_PACKED_END
 #endif
 
 /**
@@ -297,22 +382,25 @@ EZ_PACKED_START
 typedef struct {
     u64 offset;      
     u32 hit_count;   
-} EZ_GHOST_SLOT;
-
+} EZ_ATTR_PACKED EZ_GHOST_SLOT;
+EZ_PACKED_END
 /**
  * [2] Catch Slot (144B)
  */
+EZ_PACKED_START
 typedef struct {
     u64 offset;      
     u32 hit_count;   
     u32 reserved;    
     u8  data[128];   
-} EZ_CATCH_SLOT;
+} EZ_ATTR_PACKED EZ_CATCH_SLOT;
+EZ_PACKED_END
 
 /**
  * [8] EZ_WORKAREA (Exact 8192B)
  * PAGE_ALIGNED WorkArea for high-concurrency database operations.
  */
+#define EZ_WORKAREA_SIZE_128K     131072  /* 128KB = 2 * 64K Hardware Blocks */
 EZ_PACKED_START
 typedef union EZ_ATTR_PACKED {
     struct EZ_ATTR_PACKED {
@@ -327,22 +415,22 @@ typedef union EZ_ATTR_PACKED {
         u64       total_recs;     
         u64       current_rec;    
         u32       rec_size;       
-        u32       current_order;  
+        s32       current_order;  
         ez_bool   eof;            
         ez_bool   bof;            
         ez_bool   found;          
         u8        _runtime_res[64]; 
         EZ_GHOST_SLOT ghost_buffer[16]; 
-        u32           ghost_ptr;
-        u32           _res_align; 
+        u32       ghost_ptr;
+        u32       _res_align; 
         EZ_CATCH_SLOT catch_pool[20];
     }; 
-    u8 _raw_padding[8192]; /* Physical shell forcing 8KB size */
+    u8 _raw_padding[EZ_WORKAREA_SIZE_128K]; /* Steel outer shell forcing exact 128KB layout */    
 } EZ_WORKAREA; 
 EZ_PACKED_END
 
-ez_static_assert(sizeof(EZ_WORKAREA) == 8192, "WA_MUST_BE_EXACTLY_8192_BYTES");
-ez_static_assert((sizeof(EZ_WORKAREA) % 4096) == 0, "WA_MUST_BE_PAGE_ALIGNED");
+ez_static_assert(sizeof(EZ_WORKAREA) == EZ_WORKAREA_SIZE_128K, "WA_MISMAPPED_MUST_BE_EXACTLY_128KB");
+ez_static_assert((sizeof(EZ_WORKAREA) % EZ_IO_BLOCK_SIZE) == 0, "WA_MUST_BE_64K_BLOCK_Granularity_ALIGNED");
 
 /**
  * EZ_WORKTABLE Slot (32 Bytes)
@@ -355,7 +443,7 @@ typedef struct EZ_ATTR_PACKED {
     u32          m_ref_count;   /* Reference counter for FFI safety */
     u32          reserved;      
     u8           padding[8];    /* Cache line pollution prevention */
-} EZ_WORKTABLE;
+} EZ_ATTR_PACKED EZ_WORKTABLE;
 EZ_PACKED_END
 
 ez_static_assert(sizeof(EZ_WORKTABLE) == 32, "WORKTABLE_MUST_BE_32_BYTES");
@@ -385,17 +473,24 @@ typedef int32_t EZ_STATUS;
 #define EZ_ERR_IO_PENDING   -111  /* Slot busy/Pending */
 #define EZ_ERR_IO_FULL      -113  /* Slot Full */
 #define EZ_IO_BUSY          -114  /* I*/
+#define EZ_ERR_IO_LOCKED    -115  /* Writing IO block error */
+#define EZ_ERR_INIT_FAILED  -116  /* IORing buffer registered failed*/
+#define EZ_ERR_INVALID_GEOMETRY -118 /* Critical geometry rollback detected! Write blocked.*/
+#define EZ_ERR_INVALID_ORDER -120 /* Invalid index order */
+#define EZ_ERR_INVALID_HANDLE -130 /* Invalided handle */
 
 /**
  * Migration and Recovery Report
  */
+EZ_PACKED_START
 typedef struct {
     u32 status;           /* 0: Normal, 1: Rolled back, 2: Continued */
     u32 error_code;       
     u64 total_recs;       
     u64 recovered_recs;   
     ez_char message[128]; /* UI message for Flutter integration */
-} EZ_MIGRATE_REPORT;
+} EZ_ATTR_PACKED EZ_MIGRATE_REPORT;
+EZ_PACKED_END
 
 #define EZ_ERR_MIGRATE_FAIL    -114  
 #define EZ_ERR_ROLLBACK        -115  
@@ -409,19 +504,19 @@ typedef struct {
 /**
  * [5] EZ_RECORD (24B Physical Metadata)
  */
-#pragma pack(push, 1)
+EZ_PACKED_START
 typedef struct {
     u64 _hash_key;          /* Physical fingerprint */
     u64 _row_id;            /* Logical ID */
     u64 _timestamp;         /* Deprecated: Row_id is sufficient for uniqueness */
     u8 data[];              /* Flexible payload array */
-} EZ_RECORD;
-#pragma pack(pop)
+} EZ_ATTR_PACKED EZ_RECORD;
+EZ_PACKED_END
 
 ez_static_assert(sizeof(EZ_RECORD) == EZ_META_SIZE, "META_HEADER_MUST_BE_24_BYTES");
 ez_static_assert(offsetof(EZ_RECORD, data) == EZ_META_SIZE, "DATA_PAYLOAD_MUST_START_AT_OFFSET_24");
 
-#define EZ_HEADER_SIZE      EZ_PAGE_SIZE  
+#define EZ_HEADER_SIZE      EZ_IO_BLOCK_SIZE  
 #define EZ_DATA_START_PTR   EZ_HEADER_SIZE 
 #define EZ_BATCH_CACHE      8192    /* Vectorized buffer size (2 Pages) */
 #define EZ_WORKAREA_SIZE    (EZ_PAGE_SIZE * 2)
@@ -453,17 +548,21 @@ typedef enum {
     /** System & Resource Exceptions */
     EZ_ERR_IO_JET_FAIL    = -70, 
     EZ_ERR_WORKAREA_FULL  = -71, 
-    EZ_ERR_ROW_OVERFLOW   = -80  
+    EZ_ERR_ROW_OVERFLOW   = -80,  
+    /* */
+    EZ_ERR_KEY_MUTATION_DENIED = -91,  /* It is explicitly stated that changing the KEY field when it is already indexed will prevent the `replace` command from working. */
+    EZ_ERR_FDT_TRACK_ALTERED   = -92   /* Explicitly block FDT storage configuration shifts (Inline vs ZBF) */
 } EZ_RUNTIME_STATUS;
 
 #define MAX_WORKAREAS    16
 
-extern EZ_WORKAREA g_workareas[MAX_WORKAREAS]; 
-extern u32 g_current_area;
+// extern EZ_WORKAREA g_workareas[MAX_WORKAREAS]; 
+extern EZ_WORKAREA *g_workareas; 
+//extern u32 g_current_area;
 extern u64 _ez_internal_compute_fdt_hash(EZ_WORKAREA* wa);
 
 /** System-wide WorkArea Macro */
-#define CUR_WA  (&g_workareas[g_current_area])
+// #define CUR_WA  (&g_workareas[g_current_area])
 
 /**
  * EZ_TAKE_GATE_LOCK
@@ -486,17 +585,47 @@ extern u64 _ez_internal_compute_fdt_hash(EZ_WORKAREA* wa);
 /**
  * Observational Telemetry Structure
  */
+EZ_PACKED_START
 typedef struct {
     u64 rec_no;          /* Current record number */
     u64 physical_offset; /* Absolute file address */
     u32 io_mode;         /* Burst mode (kqueue/IORing/epoll) */
     u32 burst_count;     /* Vectorized batch size */
     u64 fdt_hash;        /* Digital DNA fingerprint */
-} EZ_IO_TELEMETRY;
+} EZ_ATTR_PACKED EZ_IO_TELEMETRY;
+EZ_PACKED_END
 
+/**
+ * EZ_IO_MODE
+ * * 0-28 Bits: Base Transport Mode 
+ * 28-31 Bits: Execution Mechanism 
+ */
 typedef enum {
-    EZ_IO_MODE_AUTO   = -1, 
-    EZ_IO_MODE_JET    = 0,  
-    EZ_IO_MODE_LEGACY = 1,  
-    EZ_IO_MODE_ASYNC  = 2    
+    /* Base Modes */
+    EZ_IO_MODE_AUTO    = -1,   /* Automatic detection: Never carries a FIRE tag. */
+    EZ_IO_MODE_JET     = 0,    /* Physical jetting: Windows IoRing / Linux io_uring */
+    EZ_IO_MODE_LEGACY  = 1,    /* Traditional mode: IOCP / epoll / pread / pwrite*/
+    EZ_IO_MODE_ASYNC   = 2,    /* Asynchronous mode: POSIX AIO / Thread Pool */
+
+    /* Mechanism Flags - High Nibble */
+    /* This is the manual setting switch you mentioned; when the High Bit is 1, it represents the Instant Flag. */
+    EZ_IO_MODE_JET_FIRE = 0x10000000 
 } EZ_IO_MODE;
+
+/* ===================================================================== */
+/* 🚀 UNIFIED STRIDE SCALE MACRO (100% PURE ARITHMETIC & ZERO-INCLUDE)  */
+/* ===================================================================== */
+/*
+#define EZ_ALIGN_STRIDE(raw_len) ( \
+    ((raw_len) + 24) <= 64 ? 64 : \
+    ((raw_len) + 24) > 2048 ? (((raw_len) + 24) + 4095) & ~4095 : \
+    ( \
+        ((((raw_len) + 24) - 1) | ((((raw_len) + 24) - 1) >> 1)  \
+                                | ((((raw_len) + 24) - 1) >> 2)  \
+                                | ((((raw_len) + 24) - 1) >> 4)  \
+                                | ((((raw_len) + 24) - 1) >> 8)  \
+                                | ((((raw_len) + 24) - 1) >> 16)) + 1 \
+    ) \
+)
+    
+*/

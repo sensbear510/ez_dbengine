@@ -6,5 +6,5 @@ C_DEFINES = -DEZ_API="" -DHAVE_EPOLL -DHAVE_IO_URING -Dez_dbengine_EXPORTS
 
 C_INCLUDES = -I/home/bear/ez_dbengine/source
 
-C_FLAGS = -O3 -DNDEBUG -std=c11 -fPIC -Wall -Wextra -O2
+C_FLAGS =  -D_GNU_SOURCE -D_POSIX_C_SOURCE=200809L -O3 -DNDEBUG -std=c11 -fPIC -Wall -Wextra -O2
 

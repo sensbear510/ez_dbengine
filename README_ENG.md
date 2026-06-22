@@ -2,12 +2,11 @@
 
 ![Language](https://img.shields.io/badge/Language-C%2F%2B%2B-blue.svg)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android%20%7C%20macOS-lightgrey.svg)
-![Paradigm](https://img.shields.io/badge/Paradigm-Xbase%20%2F%20Clipper-orange.svg)
 ![Architecture](https://img.shields.io/badge/Arch-64--bit-critical.svg)
 
-**ez_dbengine** is an ultra-lightweight, high-performance local database engine written in C/C++. It is specifically engineered for extreme I/O performance and seamless cross-platform FFI integration (e.g., Flutter/Dart, Python), making it an ideal choice for **Edge AI data processing** and high-frequency local storage.
+**ez_dbengine** is a Lock-Free High-Throughput Embedded Storage Kernel written in pure C/C++. Engineered for extreme I/O performance and seamless cross-platform FFI integration (e.g., Flutter/Dart, Python), it is an ideal choice for both Edge AI data processing and high-concurrency Host-server deployments.
 
-Our core mission is to integrate the intuitive database philosophy of **Clipper / FoxPro** into the modern AI landscape. By retaining developer-friendly Xbase cursor semantics and replacing the backend with advanced custom indexing and high-concurrency, multi-threaded I/O models, we have completely eliminated the legacy limitations of traditional desktop databases.
+Moving beyond the limitations of traditional synchronous desktop databases, this engine deeply integrates modern OS asynchronous **"Jet I/O"** technologies with a lock-free atomic polling mechanism. This architecture completely eliminates legacy threading bottlenecks, pushing local data throughput to the absolute hardware limit.
 
 ---
 
@@ -19,11 +18,11 @@ You are free to use, modify, and commercialize this software, provided that the 
 
 ## 💡 Core Philosophy
 
-### 1. Resurrecting Clipper / FoxPro Semantics
-Eliminate tedious SQL query assembly and complex ORM mapping. `ez_dbengine` provides native, intuitive cursor operation commands (e.g., `SKIP`, `GOTO`, `SEEK`, `EOF`, `BOF`). This makes data processing logic highly compact, especially suitable for business scenarios requiring record-by-record scanning and real-time calculations on massive local datasets.
+### 1. Intuitive Data Operation Semantics
+Eliminate tedious SQL query assembly and complex ORM mapping. ez_dbengine provides native, intuitive cursor navigation and direct memory stride operations. This makes data processing logic highly compact, especially suitable for business scenarios requiring record-by-record scanning and real-time calculations on massive datasets.
 
 ### 2. Ending the "Broken Index" Nightmare
-A major pain point for legacy Xbase developers was frequent index corruption. This engine utilizes a **custom robust index data structure** coupled with a **physical fingerprint verification mechanism**, ensuring an absolute binding between data records and index tags.
+A major pain point in traditional file-based databases is frequent index corruption. This engine utilizes a **custom robust index data structure** coupled with a physical fingerprint verification mechanism, ensuring an absolute binding between data records and index tags.
 * **Automated Shadow Mounting:** When calling `ez_dbuse`, the engine automatically scans and mounts up to 8 corresponding `.edx` files based on the header's `inline_tags`.
 * **Integrity Write Lock:** `ez_dbappend` strictly verifies index handles. If a defined index file is missing, the write operation is rejected to ensure absolute synchronization between data and indices.
 
@@ -34,6 +33,17 @@ A major pain point for legacy Xbase developers was frequent index corruption. Th
 * **macOS / iOS:** Supports `kqueue` and `POSIX aio`.
 
 Through a **64-Slot Ring Buffer** and a **Lock-free atomic polling mechanism**, it achieves non-blocking data throughput, pushing local data processing speeds to hardware limits.
+
+### 📂 Suitable Use Cases
+
+## This engine is best suited for:
+
+* Edge AI Data Ingestion: Rapidly buffering high-frequency sensor data before further analysis.
+* Embedded/Local Storage: Scenarios where a heavy database system is impractical, but robust, indexed, and reliable local storage is essential.
+* Performance-Critical Components: Systems where every millisecond of latency and every byte of memory footprint matters.
+
+### 🚀 Compatibility Notice
+ez_dbengine implements an adaptive I/O strategy. For advanced features like Windows IoRing or Linux io_uring, the engine performs runtime probes. If the OS environment does not support efficient zero-copy buffer registration, it gracefully falls back to highly-optimized IOCP or epoll modes, ensuring reliable performance regardless of the target machine's configuration.
 
 ---
 ## 🏗️ System Architecture 
@@ -48,7 +58,7 @@ Through a **64-Slot Ring Buffer** and a **Lock-free atomic polling mechanism**, 
 * **🛡️ Physical Fingerprint Defense (FNV-1a)**
     Every record carries a 64-bit Hash verification covering `_row_id`, `_timestamp`, and `user data[]`. Any hardware-level silent data corruption is strictly prevented and detected during read/write operations.
 * **🔄 Multitasking & Concurrent Evolution**
-    The system evolves original single-threaded Clipper operations into a robust multi-threaded environment. While legacy synchronous modes are preserved, the new concurrent API is recommended for modern high-performance applications.
+    The system is built from the ground up for a robust multi-threaded environment. Concurrent API calls operate lock-free in the user space, delegating offset overlapping and batch ingestion to the OS kernel.
 
 ## 🏎️ Hardware-Level Performance Optimization (L1 Cache & CPU Alignment)
 To extract the maximum throughput from modern processors, `ez_dbengine` implements strict hardware-level data alignment:
@@ -75,13 +85,13 @@ To extract the maximum throughput from modern processors, `ez_dbengine` implemen
 ```
 
 ## 📚 Core API Reference
-This engine's API design pays close attention to Xbase semantics and has undergone physical-level optimizations for C language features. The following is a list of the core supported commands:  
+This engine's API design is highly optimized for physical C-level operations. The following is a list of the core supported commands:
 
 ### 🧭 2. Cursor Navigation
-Designed for seamless compatibility with Xbase row-scanning logic, utilizing 16 physical WorkArea slots for near-zero latency navigation.
+Designed for ultra-low latency row-scanning, utilizing 16 physical WorkArea slots.
 
 ### 📂 1. Database & Workspace Management
-| Function (API)    | Functional Correspondence (Xbase) | Description                                                                                   |
+| Function (API)    | Functional Correspondence         | Description                                                                                   |
 | :---              | :---                              | :---                                                                                          |
 | `ez_dbcreate`     | `CREATE`                          | Initializes a new EBF database with a specialized 4K physical header.                         |
 | `ez_dbuse`        | `USE`                             | Opens a database and automatically mounts up to 8 shadow indices with power-failure recovery. |
@@ -91,10 +101,10 @@ Designed for seamless compatibility with Xbase row-scanning logic, utilizing 16 
 | `ez_dbsetorder`   | `SET ORDER TO`                    | Selects the active index tag from up to 8 embedded tags within the current header.            |
 
 ### 🧭 2. Cursor Navigation
-Designed for seamless compatibility with Xbase row-scanning logic, utilizing 16 physical WorkArea slots for near-zero latency navigation.
+Designed for ultra-low latency row-scanning, utilizing 16 physical WorkArea slots.
 
 
-| Function (API)    | Functional Correspondence (Xbase) | Description                                                                   |
+| Function (API)    | Functional Correspondence         | Description                                                                   |
 | :---              | :---                              | :---                                                                          |
 | `ez_dbgotop`      | `GO TOP`                          | Moves the cursor to the first record in the table.                            |
 | `ez_dbgobottom`   | `GO BOTTOM`                       | Moves the cursor to the last record in the table.                             |
@@ -109,11 +119,11 @@ Designed for seamless compatibility with Xbase row-scanning logic, utilizing 16 
 ### 📝 3. Data Manipulation & Query
 All read and write operations are protected by **Physical Fingerprints**, ensuring absolute data integrity and purity.
 
-| Function (API)        | Functional Correspondence (Xbase) | Description                                                                                               |
+| Function (API)        | Functional Correspondence         | Description                                                                                               |
 | :---                  | :---                              | :---                                                                                                      | 
 | `ez_dbseek`           | `SEEK`                            | High-speed O(log N) binary search utilizing the currently active index tree.                              |
-| `ez_dbseek_by_tag`    | `SEEK`                            | High-speed O(log N) search by specifying an NDX TagName directly, bypassing the need for manual `SELECT`. |
-| `ez_dbseek_by_tag_id` | `SEEK`                            | High-speed O(log N) search by specifying an NDX TagID directly, bypassing the need for manual `SELECT`.   |
+| `ez_dbseek_by_tag`    | `SEEK`                            | High-speed O(log N) search by specifying an EDX TagName directly, bypassing the need for manual `SELECT`. |
+| `ez_dbseek_by_tag_id` | `SEEK`                            | High-speed O(log N) search by specifying an EDX TagID directly, bypassing the need for manual `SELECT`.   |
 | `ez_dbappend`         | `APPEND BLANK`                    | Appends a new record with write-protection against missing indices and automated Hash packaging.          |
 | `ez_dbreplace`        | `REPLACE`                         | Updates the content of a specific field and triggers a **Fingerprint Recast**.                            |
 | `ez_dbrowreplace`     | `REPLACE`                         | Updates an entire record and triggers a **Fingerprint Recast**.                                           |
@@ -123,7 +133,7 @@ All read and write operations are protected by **Physical Fingerprints**, ensuri
 
 ### 🏗️ 4. Schema Evolution & Maintenance
 
-| Function (API)        | Functional Correspondence (Xbase) | Description                                                                                                       |
+| Function (API)        | Functional Correspondence         | Description                                                                                                       |
 | :---                  | :---                              | :---                                                                                                              |
 | `ez_dbalter`          | `MODIFY STRUCTURE`                | Dynamically modifies field structures. Automatically determines lightweight rename or heavyweight reorganization. |
 | `ez_dbpack`           | `PACK`                            | Physically removes logically deleted records and compacts the database file.                                      |
@@ -132,7 +142,7 @@ All read and write operations are protected by **Physical Fingerprints**, ensuri
 
 
 ### 🗂️ 5. Indexing & `.edx` Physical Alignment
-This engine addresses the pain point of traditional Xbase indexes being prone to corruption. It employs a `.edx` structure that is deeply bound to a 120-byte physical fingerprint, ensuring absolute consistency between the database (`.ebf`) and the index file (`.edx`).  
+This engine guarantees consistency by employing an .edx structure deeply bound to the database's physical fingerprint.
 
 **【.edx entity node specifications】**
 Each index node (Node) has a fixed length of `Key_Length + 8 Bytes`:
@@ -141,7 +151,7 @@ Each index node (Node) has a fixed length of `Key_Length + 8 Bytes`:
 * `RowID` (8 bytes): Corresponds to `_row_id` in `.ebf`, ensuring 100% accurate positioning.
 
 
-| Function (API)        | Functional Correspondence (Xbase) | Description                                                                   |
+| Function (API)        | Functional Correspondence         | Description                                                                   |
 | :---                  | :---                              | :---                                                                          |
 | `ez_dbcreate_index`   | `INDEX ON`                        | **Tree Creation**: Scans .ebf, sorts keys in memory, and writes to .edx.      |
 | `ez_dbsetorder`       | `SET ORDER TO`                    | **Mounting**: Loads .edx handles and root pointers into the WorkArea memory.  |
@@ -155,7 +165,7 @@ Handle Recycling : _platform_close ensures that all 8 index handles in the _runt
 
 ### 🚀 Modern Best Practices
 
-| Operational Scenario | Traditional Xbase (Legacy) | **EBF 2.0 Recommended (High Performance)** | Performance & Security Advantages |
+| Operational Scenario | Traditional       (Legacy) | **EBF 2.0 Recommended (High Performance)** | Performance & Security Advantages |
 | :--- | :--- | :--- | :--- |
 | **Adding Data** | APPEND BLANK + REPLACE | **ez_dbappend(data_ptr)** | Atomic Writes: Completes data writing, index synchronization, and physical fingerprint validation in a single pass. |
 | **Index Searching** | SET ORDER TO + SEEK | **ez_dbseek_by_tag_id(id, key)** | Stateless Addressing: Eliminates state-switching overhead; ideal for multi-threaded development. |
@@ -173,16 +183,45 @@ Physical Consistency Lock: ez_dbappend strictly validates index handles; if an i
 Zero-Copy Friendly: These recommended APIs perfectly interface with IORing (Windows) and io_uring (Linux) buffer registration mechanisms, achieving a "near-instant" data transfer from memory to disk.
 
 
-## Notice : 
+### Notice : 
 
-**【Windows 11 IoRing Performance & Integrity Handlings】**
+## Windows 11 IoRing Performance & Integrity Handlings
 
-While Windows 11 introduced the IoRing API (Mode 0 / Jet Mode) to compete with Linux io_uring, our engine implements a strict Physical Integrity Handshake instead of blindly trusting the OS availability.
-The Problem: "Fake" Jet Mode
-Certain Windows 11 environments report IoRing as available but lack efficient support for Kernel-side Buffer Registration. This results in "Fake Jet Mode," where I/O performance is actually worse than traditional IOCP due to internal memory copying overhead.
-Our Implementation Strategy:
-Capability Probing: During ez_io_init, the engine dynamically loads BuildIoRingRegisterBuffers.
-Zero-Copy Validation: We attempt a physical buffer registration immediately after creation. If the OS fails to register the buffer, the engine identifies the environment as "unreliable" for high-speed I/O.
-Graceful Fallback: Upon validation failure, the engine automatically closes the IoRing handle and reverts to Mode 1 (IOCP/Overlapped).
-Instruction Locking: We use MemoryBarrier() to ensure that atomic status updates (EZ_IO_PENDING) are physically synchronized across CPU cores before any system I/O call, preventing seek mismatches during high-concurrency DBU operations.
-This ensures the engine always operates at the highest "truthful" speed supported by the hardware.
+* While Windows 11 introduced the IoRing API (Mode 0 / Jet Mode) to compete with Linux io_uring, our engine implements a strict Physical Integrity Handshake instead of blindly trusting the OS availability.
+* The Problem: "Fake" Jet Mode Certain Windows 11 environments report IoRing as available but lack efficient support for Kernel-side Buffer Registration. This results in "Fake Jet Mode," where I/O performance is actually worse than traditional IOCP due to internal memory copying overhead.
+
+**【 Our Implementation Strategy】**
+* Capability Probing: During ez_io_init, the engine dynamically loads BuildIoRingRegisterBuffers.
+* Zero-Copy Validation: We attempt a physical buffer registration immediately after creation. 
+* If the OS fails to register the buffer, the engine identifies the environment as "unreliable" for high-speed I/O.
+* Graceful Fallback: Upon validation failure, the engine automatically closes the IoRing handle and reverts to Mode 1 (IOCP/Overlapped).
+* Instruction Locking: We use MemoryBarrier() to ensure that atomic status updates (EZ_IO_PENDING) are physically synchronized across CPU cores before any system I/O call, preventing seek mismatches during high-concurrency DBU operations.
+* This ensures the engine always operates at the highest "truthful" speed supported by the hardware.
+
+### 🛠️ Build Instructions 
+## To build ez_dbengine for different platforms, please follow the instructions below from the project root:
+
+| Platform          | Build Command |
+| --- | --- |
+| Windowscmake      | --build build_win --config Release (or Debug) |
+| Linux             | cd build_linux && cmake .. && make -j$(nproc) |
+| macOS             | cd build_apple && cmake ..    |
+
+Android BuildFor Android, ensure your ANDROID_NDK environment variable is correctly configured, then run:Bashcd build_android_arm64
+
+cmake .. \
+  -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake \
+  -DANDROID_ABI=arm64-v8a \
+  -DANDROID_PLATFORM=android-26
+
+## ⚡ Automated Build Scripts (Recommended)
+To streamline the compilation pipeline, we provide out-of-the-box automated build scripts. You can directly execute these to bypass manual CMake configurations and trigger the build processes automatically:
+Windows & Android: Run build_windows_android.bat
+Linux: Run build_linux.sh
+
+** 💡 Expert Build TipsWindows Configuration: 
+If you are performing a clean build for the first time, you can also use cmake -S . -B build_win to initialize the build folder before running the build command.
+macOS: This build process uses the native Apple Clang compiler. If you prefer to generate an Xcode project for debugging, you can use cmake -G Xcode .. 
+instead.Prerequisites: Ensure you have CMake (3.10+) and the appropriate platform-specific build tools 
+(Visual Studio for Windows, GCC/Clang for Linux/macOS, NDK for Android) installed in your system path.
+

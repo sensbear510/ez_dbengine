@@ -150,10 +150,15 @@ CMakeFiles/ez_dbengine.dir/source/ez_engine_io.c.o: \
  /usr/include/x86_64-linux-gnu/bits/uio_lim.h \
  /usr/include/x86_64-linux-gnu/bits/uio-ext.h /usr/include/inttypes.h \
  /usr/include/linux/swab.h /usr/include/x86_64-linux-gnu/asm/swab.h \
+ /usr/include/linux/filter.h /usr/include/linux/bpf_common.h \
+ /usr/include/x86_64-linux-gnu/sys/wait.h \
+ /usr/include/x86_64-linux-gnu/bits/types/idtype_t.h \
  /usr/include/liburing/compat.h /usr/include/linux/time_types.h \
- /usr/include/linux/openat2.h /usr/include/liburing/io_uring.h \
+ /usr/include/linux/openat2.h /usr/include/linux/ioctl.h \
+ /usr/include/x86_64-linux-gnu/asm/ioctl.h \
+ /usr/include/asm-generic/ioctl.h /usr/include/liburing/io_uring.h \
  /usr/include/linux/fs.h /usr/include/linux/limits.h \
- /usr/include/linux/ioctl.h /usr/include/x86_64-linux-gnu/asm/ioctl.h \
- /usr/include/asm-generic/ioctl.h /usr/include/linux/fscrypt.h \
- /usr/include/linux/mount.h /usr/include/liburing/io_uring_version.h \
- /usr/include/liburing/barrier.h
+ /usr/include/linux/fscrypt.h /usr/include/linux/mount.h \
+ /usr/include/liburing/io_uring/query.h \
+ /usr/include/liburing/io_uring/bpf_filter.h \
+ /usr/include/liburing/io_uring_version.h /usr/include/liburing/barrier.h

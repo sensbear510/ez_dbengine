@@ -13,7 +13,7 @@ except Exception as e:
     raise RuntimeError(f"Physical library not found: {_lib_path}. Error: {e}")
 
 # --- [2. Structure Definitions (Aligned with ez_def.h)] ---
-class EZ_FIELD_MAP(ctypes.Structure):
+class EZ_FIELD_NODE(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("name", ctypes.c_char * 16),
@@ -42,7 +42,7 @@ class EzDBEngine:
     @staticmethod
     def create(path: str, fields: list):
         """ Creates a new database with specified field definitions. """
-        f_array = (EZ_FIELD_MAP * len(fields))()
+        f_array = (EZ_FIELD_NODE * len(fields))()
         for i, f in enumerate(fields):
             f_array[i].name = f['name'].encode('utf-8')
             f_array[i].type = f['type'].encode('ascii')

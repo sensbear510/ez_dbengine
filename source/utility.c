@@ -69,28 +69,6 @@ EZ_API u64 ez_util_compute_hash(EZ_WORKAREA* wa, ez_pcvoid data, u32 len) {
 }
 
 /**
- * ez_util_map_fields
- * FDT Auto-Offset Mapper: Ensures the DBU interface aligns with internal schema offsets.
- * Validates combined field lengths against available WorkArea data size.
- */
-EZ_API EZ_STATUS ez_util_map_fields(EZ_WORKAREA* wa, EZ_FIELD_MAP* map) {
-    if (!map) return EZ_ERR_SCHEMA;
-
-    u16 current_offset = 0;
-    for (int i = 0; i < EZ_MAX_FDT_NODES && map[i].name[0] != '\0'; i++) {
-        map[i].offset = current_offset;
-        current_offset += map[i].len;
-        
-        if (current_offset > EZ_DATA_SIZE_BY(wa)) {        
-            err_log("FDT Map Error: Field '%s' exceeds EZ_DATA_SIZE (%d)", map[i].name, EZ_DATA_SIZE_BY(wa));
-            return EZ_ERR_SCHEMA;
-        }
-        dbg_print("FDT AutoMap: [%s] Offset:%d", map[i].name, map[i].offset);
-    }
-    return EZ_SUCCESS;
-}
-
-/**
  * ez_util_pad_blank
  * Clipper/FoxPro Compatible Physical Padding: 0x20 (Space) strategy.
  * Record Padding Decisions:
@@ -197,4 +175,50 @@ EZ_API EZ_STATUS ez_handshake_generate(ez_pcstr data_file) {
     fclose(hf);
 
     return EZ_SUCCESS;
+}
+
+/**
+ * ez_util_sum_u32
+ * 🚀 High-Performance SIMD-Friendly Array Accumulator.
+ * Accumulates an array of u32 values using raw pointer stepping.
+ * Fully optimized for all toolchains (MSVC / GCC / Clang) across 4 platforms.
+ */
+u32 ez_util_sum_u32(const u32* array, u32 count) {
+    if (!array || count == 0) return 0;
+
+    u32 total_sum = 0;
+    const u32* ptr = array;
+    const u32* end = array + count; /* 🧱 Rigid hardware boundary fence */
+
+    /* Fast-path pointer arithmetic loop */
+    while (ptr < end) {
+        total_sum += *ptr++;
+    }
+
+    return total_sum;
+}
+
+/**
+ * ez_util_strupper
+ * 🛡️ 100% Pure Cross-Platform String Upper-case Transformer.
+ * Fully compatible with Win32, Linux, Android NDK, and macOS Clang.
+ */
+EZ_UNUSED static inline ez_pchar ez_util_strupper(ez_pchar str) {
+    
+    if (!str) return str;     
+    ez_pchar p = str;    
+    while (*p) {        
+        *p = (char)toupper((int)*p);  p++;
+    }    
+    return str;
+}
+
+/**
+ * ez_align64K_stride
+ * ⚙️ Hardcore ZBF Align: Snaps the total ZBF record width (24B HEAD + Payload) 
+ * upward to the nearest 64KB multiple to ensure seamless IoRing DMA execution.
+ */
+EZ_UNUSED static inline u32 ez_align64K_stride(u32 requested_size) {
+    if (requested_size == 0) return EZ_IO_BLOCK_SIZE;
+    return (requested_size + (EZ_IO_BLOCK_SIZE - 1)) & ~(EZ_IO_BLOCK_SIZE - 1);
 }

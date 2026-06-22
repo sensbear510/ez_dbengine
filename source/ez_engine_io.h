@@ -12,14 +12,15 @@
     #include <stdatomic.h>    
 #endif
 
-/* --- Physical Sector Alignment --- */
-/* Universal 4K base for sector-aligned DMA I/O */
-#define EZ_IO_SECTOR_SIZE    4096   
 /* Using your EXACT constant name from the codebase */
-#define EZ_IO_BLOCK_SIZE     65536
 
+#define EZ_IO_QUEUE_DEPTH    256
 #define EZ_PHYSICAL_ALIGN_UNIT    512
+#define EZ_PHYSICAL_UINT_MASK (EZ_PHYSICAL_ALIGN_UNIT - 1)
 
+#ifndef IORING_WRITE_FLAGS_NONE
+    #define IORING_WRITE_FLAGS_NONE 0
+#endif
 
 typedef enum {
     EZ_IO_IDLE = 0,
@@ -38,6 +39,7 @@ typedef enum {
  * EZ_IO_SLOT (64-byte Cache Line Aligned)
  * m_u32_mode: 0=Jet(IoRing/uring), 1=Event(IOCP/epoll), 4=kqueue
  */
+EZ_PACKED_START
 typedef EZ_ALIGN64 struct {
     /* --- [0-7] Core Status and Length --- */
     vu32        m_vu32_status;      /* Atomic status indicator */
@@ -64,8 +66,8 @@ typedef EZ_ALIGN64 struct {
     ez_pvoid    m_pfd_h;            /* File handle or Descriptor */
     u64         m_u64_offset;       /* Target file offset */
     ez_pvoid    m_pbuffer;          /* Data buffer pointer */
-
 } EZ_IO_SLOT; 
+EZ_PACKED_END
 
 ez_static_assert(sizeof(EZ_IO_SLOT) == 64, "Physical Alignment Error: Structure size shifted!");
 

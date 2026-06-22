@@ -20,6 +20,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON) 
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
 set(CMAKE_C_EXTENSIONS OFF) # Force strict C11 compliance
+set(CMAKE_SYSTEM_VERSION "10.0.22621.0")
 
 # Include source directory for internal header visibility
 include_directories(source)
@@ -33,16 +34,18 @@ set(SOURCES
     source/utility.c    
 )
 
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -D_GNU_SOURCE -D_POSIX_C_SOURCE=200809L")
+
 # --- [3. Multi-Driver Build Strategy] ---
 # 🟢 Logic: Enable all supported drivers simultaneously for runtime adaptation.
-if(WIN32)
+if(WIN32)    
     add_compile_options("/utf-8" "/W4") 
     set(PLATFORM_LIBS Kernel32 User32) 
     # Always include IoRing and IOCP logic paths
     add_definitions(-D_WIN32_WINNT=0x0A00) 
     message(STATUS "Build Mode: Windows (IoRing + IOCP Ready)")
 else()
-    add_compile_options("-Wall" "-Wextra" "-O2")
+    add_compile_options("-Wall" "-Wextra" "-O2" "-Wno-missing-field-initializers")
     add_definitions(-DEZ_API=) 
 
     #set(PLATFORM_LIBS pthread m) 

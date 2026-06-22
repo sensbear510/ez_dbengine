@@ -15,12 +15,12 @@ typedef struct {
 
     /* --- [B] Numeric Segment (Total: 64 Bytes) --- */
     u32   trade_volume;       /* [60] Total shares traded */ 
-    u64   trade_amount;       /* [68] Total trade monetary amount (U64) */    
-    u32   open;               /* [72] Opening price (Scaled x100) */ 
-    u32   high;               /* [76] Highest price (Scaled x100) */ 
-    u32   low;                /* [80] Lowest price (Scaled x100) */ 
-    u32   close;              /* [84] Closing price (Scaled x100) */ 
-    s32   diff;               /* [88] Price difference/change */ 
+    f64   trade_amount;       /* [68] Total trade monetary amount (U64) */    
+    f32   open;               /* [72] Opening price (Scaled x100) */ 
+    f32   high;               /* [76] Highest price (Scaled x100) */ 
+    f32   low;                /* [80] Lowest price (Scaled x100) */ 
+    f32   close;              /* [84] Closing price (Scaled x100) */ 
+    f32   diff;               /* [88] Price difference/change */ 
     u32   trade_count;        /* [92] Total number of transactions */ 
     
     /**
