@@ -1,206 +1,227 @@
-
-# ez_engine 0.9 🚀
+# ez_dbengine (EBF 2.0) 🚀
 
 ![Language](https://img.shields.io/badge/Language-C%2F%2B%2B-blue.svg)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android%20%7C%20macOS-lightgrey.svg)
 ![Architecture](https://img.shields.io/badge/Arch-64--bit-critical.svg)
 
+**ez_dbengine** is a Lock-Free High-Throughput Embedded Storage Kernel written in pure C/C++. Engineered for extreme I/O performance and seamless cross-platform FFI integration (e.g., Flutter/Dart, Python), it is an ideal choice for both Edge AI data processing and high-concurrency Host-server deployments.
 
-**ez_engine** 是一個輕量、高效能的資料庫操作套件 (Local Database Engine)，使用 C/C++ 語言打造，專為極致 I/O 效能與跨平台 FFI,Python  (如 Flutter/Dart,Python...) 整合 對於 Edge 端的 AI 資料處理 而設計。
-
-本專案的核心目標，是採用直覺、方便的資料庫操作哲學帶入現代 AI 應用中。我們保留了資料處理常用的邏輯語義，同時在底層替換了現代化的自定義索引結構與高併發 I/O 與多工多執行緒模型，徹底解決了傳統桌面資料庫的歷史痛點。
-
----
-
-📄 License / 授權聲明
-Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.  
-本專案採用 MIT 授權條款。您可以自由地使用、修改及商業化，唯須保留原作者之版權聲明。
+Moving beyond the limitations of traditional synchronous desktop databases, this engine deeply integrates modern OS asynchronous **"Jet I/O"** technologies with a lock-free atomic polling mechanism. This architecture completely eliminates legacy threading bottlenecks, pushing local data throughput to the absolute hardware limit.
 
 ---
 
-## 💡 核心設計理念
-
-### 1. 直覺快速的資料操作語義
-不再需要繁瑣的 SQL 語句組裝與 ORM 映射。ez_engine 提供原生、直覺的游標操作指令。這讓資料處理邏輯更加緊湊，特別適合需要對本地端大量數據進行逐筆掃描、即時計算的商務邏輯場景。
-
-### 2. 終結「索引斷鍊」的歷史痛點
-資料的處理最痛苦的是肥大的處理模型 很簡單的一個應用 都必需要背上很重且用不到的過度封裝功能 。本引擎採用了**自定義的強健索引資料結構**與**物理指紋驗證機制**，確保資料紀錄與索引標籤之間的絕對綁定。即使在異常斷電或頻繁寫入的情況下，也能維持索引的穩定性，大幅降低維護成本。呼叫 ez_dbuse 時，引擎會根據標頭定義自動掃描並掛載最多 8 組 .edx 檔案，徹底實現索引管理自動化。 
-
-數據一致性物理鎖: ez_dbappend 嚴格校驗索引控點，若定義的索引檔缺失，將強制拒絕寫入，從根源確保數據與索引的絕對同步。
-
-### 3.自適應非同步 I/O 實裝 作業系統級高併發 I/O 模型
-傳統的區域資料庫受限於單執行緒的同步 I/O。`ez_engine` 在底層深度整合了現代作業系統的非同步噴射 I/O 技術，並針對不同核心提供自適應的降級機制：
-* **Windows**: 支援 `IoRing` (Win 11) / `IOCP` / `ReadFileEx`
-* **Linux / Android**: 支援 cutting-edge `io_uring`, 並向下相容 高併發的 `epoll` 與 標準的 `AIO` 事件驅動機制.
-* **macOS / iOS**: 支援  `kqueue` / `POSIX aio`
-
-透過底層 64 Slots 的環形緩衝 (Ring Buffer) 與 Lock-free 原子輪詢叫號機制，實現無阻塞的資料吞吐，讓本地資料處理速度（特別是在行動裝置的快閃記憶體上）達到硬體極限。
-
-本系統將支援多工多緒的 操作 並新增了一些符合這些新增特性的函數功能 
+📄 **License**
+Copyright (C) 2026 CHI HSIUNG YANG (楊啟雄). Licensed under the MIT License.
+You are free to use, modify, and commercialize this software, provided that the original copyright notice is retained.
 
 ---
-## 🏗️ 系統架構圖
 
-![ez_engine 0.9 系統架構圖](./docs/ebf_architecture05.png)
+## 💡 Core Philosophy
 
-> **Figure 1**: ez_engine 物理儲存與非同步 I/O 引擎架構。展示了從前端 FFI (Flutter/Python/Rust) 到核心 16 個 WorkArea Slots，再透過 64-Slot Ring Buffer 噴射至各平台原生 I/O (io_uring/kqueue/IORing/IOCP/epoll/POSIX ) 的完整流程。
+### 1. Intuitive Data Operation Semantics
+Eliminate tedious SQL query assembly and complex ORM mapping. ez_dbengine provides native, intuitive cursor navigation and direct memory stride operations. This makes data processing logic highly compact, especially suitable for business scenarios requiring record-by-record scanning and real-time calculations on massive datasets.
 
-## ✨ 底層技術特性
+### 2. Ending the "Broken Index" Nightmare
+A major pain point in traditional file-based databases is frequent index corruption. This engine utilizes a **custom robust index data structure** coupled with a physical fingerprint verification mechanism, ensuring an absolute binding between data records and index tags.
+* **Automated Shadow Mounting:** When calling `ez_dbuse`, the engine automatically scans and mounts up to 8 corresponding `.edx` files based on the header's `inline_tags`.
+* **Integrity Write Lock:** `ez_dbappend` strictly verifies index handles. If a defined index file is missing, the write operation is rejected to ensure absolute synchronization between data and indices.
 
-* **🧱 絕對物理對齊 (空間換取效率)**
-  採用動態對齊長度推進IO效能，全表採用 `0x20` (Space) 實體填充，避免檔案系統空洞，所有紀錄根據結構大小，精確鎖定於 4K 因數邊界 (128B ~ 4096B)或4K倍數，實現極致的快閃記憶體分頁對齊。
+### 3. OS-Level High-Concurrency I/O Models
+`ez_dbengine` deeply integrates modern OS asynchronous "Jet I/O" technologies with adaptive fallback mechanisms:
+* **Windows:** Supports `IoRing` (Win 11) / `IOCP` / `ReadFileEx`.
+* **Linux / Android:** Supports cutting-edge `io_uring`, with backward compatibility for `epoll` and `AIO`.
+* **macOS / iOS:** Supports `kqueue` and `POSIX aio`.
 
-* **🛡️ 物理指紋防禦 (FNV-1a)**
-  每筆紀錄自帶 64-bit Hash 驗證。防禦範圍涵蓋 `_row_id`、`_timestamp` 與 `用戶數據區`，任何硬碟層級的靜默損壞皆無所遁形。
+Through a **64-Slot Ring Buffer** and a **Lock-free atomic polling mechanism**, it achieves non-blocking data throughput, pushing local data processing speeds to hardware limits.
 
-* **🔄 動態結構演進**
+### 📂 Suitable Use Cases
 
-##  核心級別效能優化 (L1 快取與 CPU 對齊)
+## This engine is best suited for:
 
-* 64 位元快取行對齊 (Cache Line Alignment)：所有核心數據結構均強制對齊至 64 位元邊界，確保紀錄完美鎖定在單一 L1 快取行中，極大化預取效率。
+* Edge AI Data Ingestion: Rapidly buffering high-frequency sensor data before further analysis.
+* Embedded/Local Storage: Scenarios where a heavy database system is impractical, but robust, indexed, and reliable local storage is essential.
+* Performance-Critical Components: Systems where every millisecond of latency and every byte of memory footprint matters.
 
-* 物理區塊分頁定位：採用 8KB 分頁對齊 與 4K 物理塊 鎖定，避免數據搬運過程中的記憶體碎片化，減少 CPU 等待週期。
+### 🚀 Compatibility Notice
+ez_dbengine implements an adaptive I/O strategy. For advanced features like Windows IoRing or Linux io_uring, the engine performs runtime probes. If the OS environment does not support efficient zero-copy buffer registration, it gracefully falls back to highly-optimized IOCP or epoll modes, ensuring reliable performance regardless of the target machine's configuration.
 
-* 硬體友善數據填充：使用 0x20 (Space) 進行實體填充，確保搜尋與讀取操作始終落在可預測的記憶體偏移量上。
+---
+## 🏗️ System Architecture 
 
-### 📂 目錄結構
+![EBF 2.0 Architecture](./docs/ebf_architecture03.png)
+
+
+## ✨ Technical Features
+
+* **🧱 Absolute Physical Alignment**
+    Leverages dynamic length alignment to maximize I/O. The entire table uses `0x20` (Space) physical padding to eliminate file system sparse holes. Records are precisely locked to a **4K-factor boundary** (128B to 4096B) to achieve extreme flash memory page alignment and reduce write amplification.
+* **🛡️ Physical Fingerprint Defense (FNV-1a)**
+    Every record carries a 64-bit Hash verification covering `_row_id`, `_timestamp`, and `user data[]`. Any hardware-level silent data corruption is strictly prevented and detected during read/write operations.
+* **🔄 Multitasking & Concurrent Evolution**
+    The system is built from the ground up for a robust multi-threaded environment. Concurrent API calls operate lock-free in the user space, delegating offset overlapping and batch ingestion to the OS kernel.
+
+## 🏎️ Hardware-Level Performance Optimization (L1 Cache & CPU Alignment)
+To extract the maximum throughput from modern processors, `ez_dbengine` implements strict hardware-level data alignment:
+
+* **64-Byte Cache Line Alignment**: Every critical data structure is aligned to a 64-byte boundary, ensuring each record fits perfectly within a single CPU L1 cache line, eliminating False Sharing.
+* **Deterministic WorkArea Partitioning**: By utilizing **8KB Page Alignment** and **4K Physical Block** locking, the engine avoids memory fragmentation.
+* **Cache-Friendly Data Packing**: Using `0x20` (Space) padding for fixed-length records ensures predictable memory offsets, maximizing prefetcher efficiency.
+
+
+### 📂 Project Layout 
 
 ```text
 .
-├── source/           # 核心引擎 (.c, .h)
-├── test/             # 壓力測試與測試數據 (.ebf, .edx)
-├── include/          # 公開標頭檔 (選用)
-├── build_win/        # Windows 建構輸出
-├── build_linux/      # Linux 建構輸出
-├── build_android/    # Android 建構輸出
-├── build_macos/      # Macos/iOS 建構輸出
-├── ffi/              # Python & Flutter & Rust 操作介面 
-├── docs/             # 文件/圖檔
-└── CMakeLists.txt    # 全域跨平台編譯設定
+├── source/           # Core Engine Source Code (.c, .h)
+├── test/             # Unit Tests & Sample Data (.ebf, .edx)
+├── include/          # Public API Headers (Optional)
+├── build_win/        # Build Artifacts & Binaries in Windows
+├── build_linux/      # Build Artifacts & Binaries in Linux
+├── build_android/    # Build Artifacts & Binaries in Android
+├── ffi/              # interface with Python & Flutter & rust
+├── docs/             # Documentation & README images
+└── CMakeLists.txt    # Global Build Configuration
 
 ```
 
+## 📚 Core API Reference
+This engine's API design is highly optimized for physical C-level operations. The following is a list of the core supported commands:
 
-## 📚 核心指令集 
+### 🧭 2. Cursor Navigation
+Designed for ultra-low latency row-scanning, utilizing 16 physical WorkArea slots.
 
-本引擎的 API 設計高度資料操作 語義，並針對 C 語言特性進行了物理層級的優化。以下為核心支援的指令一覽：
+### 📂 1. Database & Workspace Management
+| Function (API)    | Functional Correspondence         | Description                                                                                   |
+| :---              | :---                              | :---                                                                                          |
+| `ez_dbcreate`     | `CREATE`                          | Initializes a new EBF database with a specialized 4K physical header.                         |
+| `ez_dbuse`        | `USE`                             | Opens a database and automatically mounts up to 8 shadow indices with power-failure recovery. |
+| `ez_dbclose`      | `CLOSE`                           | Safely closes active workspaces and releases index handles to prevent resource leaks.         |
+| `ez_dbclose_all`  | `CLOSE ALL`                       | Safely closes all active workspaces and releases index handles to prevent resource leaks.     |
+| `ez_dbselect`     | `SELECT`                          | Switches between 16 independent WorkAreas (indexed 0–15).                                     |
+| `ez_dbsetorder`   | `SET ORDER TO`                    | Selects the active index tag from up to 8 embedded tags within the current header.            |
 
-### 📂 1. 資料庫與工作區管理 
-| 函式 (API)        | 功能對應         | 說明 
-| :---              | :---            | :---                               
-| `ez_dbcreate`     | `CREATE`        | 建立全新 ebs 資料庫與 4K 物理標頭。
-| `ez_dbuse`        | `USE`           | 開啟資料庫，自動掛載 8 組影子索引，具備斷電自動修復機制。
-| `ez_dbclose_all`  | `CLOSE ALL`     | 安全關閉所有工作區，同步釋放所有索引 Handle 防止洩漏。
-| `ez_dbselect`     | `SELECT`        | 切換當前的工作區 (支援 0~15 共 16 個獨立 WorkArea)。 
-| `ez_dbsetorder`   | `SET ORDER TO`  | 切換當前使用的索引標籤 (支援 8 組內嵌 Tag)。 
-
-### 🧭 2. 游標導航 
-完全無縫接軌逐筆掃描哲學，結合 16 Physical WorkArea Slots 快取，導航幾乎是零延遲。
-
-| 函式 (API)        | 功能對應          | 說明 
-| :---              | :---             | :--- 
-| `ez_dbgotop`      | `GO TOP`         | 游標移至首筆
-| `ez_dbgobottom`   | `GO BOTTOM`      | 游標移至末筆
-| `ez_dbskip`       | `SKIP n`         | 游標相對移動 n 筆 (支援正負數)。 
-| `ez_dbgoto`       | `GOTO n`         | 游標絕對定位至指定實體紀錄編號 (RecNo)。 
-| `ez_db_eof`       | `EOF()`          | 判斷是否已達檔案尾端
-| `ez_db_bof`       | `BOF()`          | 判斷是否已達檔案開頭。 
-| `ez_db_recno`     | `RECNO()`        | 取得當前紀錄編號
-| `ez_db_lastrec`   | `LASTREC()`      | 取得當前總筆數。 
-
-### 📝 3. 資料操作與查詢 
-所有的寫入與讀取皆受 **物理指紋** 保護，確保資料的絕對純淨。
-
-| 函式 (API)            | 功能對應          | 說明 
-| :---                  | :---             | :--- 
-| `ez_dbseek`           | `SEEK`           | O(log N) 極速二分搜尋，自動利用當前設定的索引樹。 
-| `ez_dbseek_by_tag`    | `SEEK`           | O(log N) 極速二分搜尋，直接指定 NDX TagName 不需要 SELECT 。 
-| `ez_dbseek_by_tag_id` | `SEEK`           | O(log N) 極速二分搜尋，直接指定 NDX TagId 不需要 SELECT。 
-| `ez_dbappend`         | `APPEND BLANK`   | 尾部新增紀錄，含索引缺失禁寫保護與自動 Hash 封裝。 [
-| `ez_dbreplace`        | `REPLACE`        | 更新指定欄位內容，並觸發 指紋重鑄。 
-| `ez_dbrowreplace`     | `REPLACE`        | 更新整筆內容，並觸發 指紋重鑄。
-| `ez_get_record`       | `Scatter Memvar` | 讀取當前紀錄的純淨 用戶數據，自帶 Hash 攔截防禦。 
-| `ez_dbdelete`         | `DELETE`         | 邏輯刪除 (標記 `_row_id` 最高位元)。 
-| `ez_dbget_batch_alloc`| (現代擴充)        | 向量化批量交割，一次性提取大量匹配資料 (支援 1% 物理抽樣校驗)。 
-
-### 🏗️ 4. 結構演進與維護 
-| 函式 (API)            | 功能對應           | 說明
-| :---                  | :---              | :--- 
-| `ez_dbalter`          | `MODIFY STRUCTURE`| 動態修改欄位結構。自動判定輕量改名或啟動重量級重組。 
-| `ez_dbpack`           | `PACK`            | 物理清除被邏輯刪除的紀錄，並重新壓實檔案。 
-| `ez_db_reconstruct`   | (引擎底層)         | 處理資料搬家、Offset 重新映射與 索引同步重生 的核心重組器。
-| `ez_dbcommit`         | `COMMIT`          | 將 WorkArea 中髒掉的 4K Header 強制噴射同步至硬碟 (fsync)。 
-
-### 🗂️ 5. 索引建立與管理 
-解決傳統索引易損壞的痛點。本引擎採用與 物理指紋深度綁定的 `.edx` 結構，確保資料庫 (`.ebf`) 與索引檔 (`.edx`) 之間的絕對一致性。
+### 🧭 2. Cursor Navigation
+Designed for ultra-low latency row-scanning, utilizing 16 physical WorkArea slots.
 
 
-**【.edx 實體節點規格】**
-每個索引節點 (Node) 長度固定為 `Key_Length + 8 Bytes`：
+| Function (API)    | Functional Correspondence         | Description                                                                   |
+| :---              | :---                              | :---                                                                          |
+| `ez_dbgotop`      | `GO TOP`                          | Moves the cursor to the first record in the table.                            |
+| `ez_dbgobottom`   | `GO BOTTOM`                       | Moves the cursor to the last record in the table.                             |
+| `ez_dbskip`       | `SKIP n`                          | Moves the cursor forward or backward by `n` records.                          |
+| `ez_dbgoto`       | `GOTO n`                          | Performs absolute positioning to a specific Physical Record Number (RecNo).   |
+| `ez_db_eof`       | `EOF()`                           | Returns true if the cursor has reached the End of File.                       |
+| `ez_db_bof`       | `BOF()`                           | Returns true if the cursor has reached the Beginning of File.                 |
+| `ez_db_recno`     | `RECNO()`                         | Retrieves the current Physical Record Number (RecNo).                         |
+| `ez_db_lastrec`   | `LASTREC()`                       | Retrieves the total number of records in the current table.                   |
 
-* `Key`：實體萃取出的欄位值 (例如 10B 的字串)。
-* `RowID` (8B)：對應 `.ebf` 中的 `_row_id`，確保 100% 精確定位。
 
-| 函式 (API)            | 功能對應           | 說明 
-| :---                  | :---              | :--- 
-| `ez_dbcreate_index`   | `INDEX ON`        | **【造樹】** 掃描 `.ebs` 實體資料，萃取 `[Key + RowID]` 於記憶體中排序後，連續寫入 `.pma` 檔。完成後，將該 `.pma` 的實體起點 (`root_ptr`) 與筆數 (`node_count`) 寫回 `.ebs` 的 4K 標頭 (`inline_tags`) 陣列
-| `ez_dbsetorder`       | `SET ORDER TO`    | **【掛載】** 讀取 `.ebs` 標頭的 `inline_tags[n]`，將對應的 `.pma` 控制項 (Handle)、`root_ptr` 與 `key_len` 載入當前 `WorkArea` 記憶體中，準備進行檢索。 
-| `ez_dbreindex`        | `REINDEX`         | **【自癒】** 讀取 `.ebs` 標頭中記錄的所有索引定義，無視現有的 `.pma` 檔案，強制重新掃描 `.ebs` 128B 磚塊，並由上而下覆寫重建所有 `.pma` 檔案，達成物理級的斷鍊修復。
-| `ez_dbseek`           | `SEEK`            | **【尋址】** 依賴當前 WorkArea 中掛載的 `.pma` 資訊，使用 `io_safe_read` 直接在 `.pma` 檔案上進行 O(log N) 的實體二分搜尋 (Binary Search)，命中後返回對應的 `RowID`。 
+### 📝 3. Data Manipulation & Query
+All read and write operations are protected by **Physical Fingerprints**, ensuring absolute data integrity and purity.
 
-物理資源生命週期
+| Function (API)        | Functional Correspondence         | Description                                                                                               |
+| :---                  | :---                              | :---                                                                                                      | 
+| `ez_dbseek`           | `SEEK`                            | High-speed O(log N) binary search utilizing the currently active index tree.                              |
+| `ez_dbseek_by_tag`    | `SEEK`                            | High-speed O(log N) search by specifying an EDX TagName directly, bypassing the need for manual `SELECT`. |
+| `ez_dbseek_by_tag_id` | `SEEK`                            | High-speed O(log N) search by specifying an EDX TagID directly, bypassing the need for manual `SELECT`.   |
+| `ez_dbappend`         | `APPEND BLANK`                    | Appends a new record with write-protection against missing indices and automated Hash packaging.          |
+| `ez_dbreplace`        | `REPLACE`                         | Updates the content of a specific field and triggers a **Fingerprint Recast**.                            |
+| `ez_dbrowreplace`     | `REPLACE`                         | Updates an entire record and triggers a **Fingerprint Recast**.                                           |
+| `ez_get_record`       | `Scatter Memvar`                  | Retrieves raw user data with built-in Hash interception defense.                                          |
+| `ez_dbdelete`         | `DELETE`                          | Performs logical deletion by marking the MSB of the `_row_id`.                                            |
+| `ez_dbget_batch_alloc`| `N/A`                             | Vectorized batch delivery; extracts large volumes of matching data with 1% sampling validation.           |
 
-(_platform_close 確保 _runtime_res 池中的 8 組索引控點完全關閉，防止在頻繁開關資料庫時耗盡系統資源。)
+### 🏗️ 4. Schema Evolution & Maintenance
 
-### 🚀 現代化操作建議 (Modern Best Practices)
+| Function (API)        | Functional Correspondence         | Description                                                                                                       |
+| :---                  | :---                              | :---                                                                                                              |
+| `ez_dbalter`          | `MODIFY STRUCTURE`                | Dynamically modifies field structures. Automatically determines lightweight rename or heavyweight reorganization. |
+| `ez_dbpack`           | `PACK`                            | Physically removes logically deleted records and compacts the database file.                                      |
+| `ez_db_reconstruct`   | `N/A`                             | Core engine reconstructor; manages data migration, offset re-mapping, and synchronized index regeneration.        |
+| `ez_dbcommit`         | `COMMIT`                          | Forces a synchronized "jet" write (fsync) of modified 4K headers to physical storage.                             |
 
-為了發揮 `ez_dbengine` 的 Jet Mode 物理噴射效能，建議開發者轉向「原子化、整筆處理」的現代 API 設計：
 
-| 操作場景 | 傳統 (Legacy) | EZENGINE 0.9 推薦 (High Performance) | 效能與安全優勢 |
+### 🗂️ 5. Indexing & `.edx` Physical Alignment
+This engine guarantees consistency by employing an .edx structure deeply bound to the database's physical fingerprint.
+
+**【.edx entity node specifications】**
+Each index node (Node) has a fixed length of `Key_Length + 8 Bytes`:
+
+* `Key`: The field value extracted from the entity (e.g., a 10-byte string).
+* `RowID` (8 bytes): Corresponds to `_row_id` in `.ebf`, ensuring 100% accurate positioning.
+
+
+| Function (API)        | Functional Correspondence         | Description                                                                   |
+| :---                  | :---                              | :---                                                                          |
+| `ez_dbcreate_index`   | `INDEX ON`                        | **Tree Creation**: Scans .ebf, sorts keys in memory, and writes to .edx.      |
+| `ez_dbsetorder`       | `SET ORDER TO`                    | **Mounting**: Loads .edx handles and root pointers into the WorkArea memory.  |
+| `ez_dbreindex`        | `REINDEX`                         | **Self-Healing**: Rescans .ebf to rebuild all .edx files from scratch.        |
+| `ez_dbseek`           | `SEEK`                            | **Addressing**: Performs O(log N) binary search directly on the .edx file.    |
+
+
+Physical Resource Lifecycle 
+
+Handle Recycling : _platform_close ensures that all 8 index handles in the _runtime_res pool are properly closed, preventing system resource exhaustion during frequent database cycling.  
+
+### 🚀 Modern Best Practices
+
+| Operational Scenario | Traditional       (Legacy) | **EBF 2.0 Recommended (High Performance)** | Performance & Security Advantages |
 | :--- | :--- | :--- | :--- |
-| **新增資料** | APPEND BLANK + REPLACE | **ez_dbappend(data_ptr)** | 原子性寫入，避免中間態髒數據。 |
-| **索引搜尋** | SET ORDER TO + SEEK | **ez_dbseek_by_tag_id(id, key)** | 無狀態尋址，適合多執行緒。 |
-| **更新資料** | 逐一欄位 REPLACE | **ez_dbrowreplace(data_ptr)** | 指紋重鑄，實現 4K 區塊高速更新。 |
-| **快速查詢** | SELECT + SEEK | **ez_dbseek_by_tag(name, key)** | 解耦操作，降低程式碼耦合度。 |
-
-## 💡 為什麼要這樣設計？
-這套 API 的演進是為了對應現代作業系統的核心技術：
-減少系統調用 (Syscall)：ez_dbappend 直接將完整數據包送入 _io_internal_submit，避免了多次小筆寫入導致的內核上下文切換。  
-物理指紋保護：整筆處理確保了 SHA-256 握手與 FNV-1a 雜湊能涵蓋完整的數據生命週期。 
-數據一致性物理鎖：ez_dbappend 最終校驗索引控點，若索引缺失將強制拒絕寫入，從根源確保數據與索引絕對同步。  
-零拷貝友善：現代推薦 API 完美對接 IORing 與 io_uring 的 Buffer 註冊機制，實現數據從記憶體到硬碟的「瞬殺」體驗。
+| **Adding Data** | APPEND BLANK + REPLACE | **ez_dbappend(data_ptr)** | Atomic Writes: Completes data writing, index synchronization, and physical fingerprint validation in a single pass. |
+| **Index Searching** | SET ORDER TO + SEEK | **ez_dbseek_by_tag_id(id, key)** | Stateless Addressing: Eliminates state-switching overhead; ideal for multi-threaded development. |
+| **Updating Data** | Field-by-field REPLACE | **ez_dbrowreplace(data_ptr)** | Fingerprint Recasting: Triggers a full-record FNV-1a re-validation, enabling high-speed updates. |
+| **Fast Querying** | SELECT + SEEK | **ez_dbseek_by_tag(name, key)** | Decoupled Operation: Locates records directly via Tag Name without manual WorkArea switching. |
 
 
-## 須知公告 : 
+## 💡 Why Design It This Way? :
 
-**【Windows 11 IoRing 效能與完整性處理說明】**
+**【 The evolution of this API aligns with modern Operating System kernel technologies】**
 
-* 雖然 Windows 11 引入了 IoRing API（模式 0 / 噴射模式）來對標 Linux 的 io_uring，但本引擎實作了嚴格的物理完整性握手機制，而非盲目信任作業系統的可用性標記。
-* 核心問題：
-*   「假」噴射模式部分 Windows 11 環境雖然回報 IoRing 可用，但缺乏對「核心端緩衝區註冊」（Kernel-side Buffer Registration）的有效支援。
-*   這會導致「假噴射模式」，其 I/O 效能因內部的記憶體複製開銷，反而比傳統的 IOCP 還要差。
-* 我們的實作策略：
-*   能力鑑定：在 ez_io_init 階段，引擎會動態載入 BuildIoRingRegisterBuffers 指標。
-* 零拷貝驗證 (Zero-Copy Validation)：
-*   在建立 IoRing 後立即嘗試物理緩衝區註冊。若作業系統無法註冊緩衝區，引擎會將該環境鑑定為高速 I/O 的「不可靠環境」。
-* 自動熔斷退路：
-*   一旦驗證失敗，引擎會自動關閉 IoRing 句柄，並誠實地退回 模式 1 (IOCP/Overlapped) 運行。
-* 指令排序鎖定：
-*   我們加入 MemoryBarrier() 確保原子狀態更新（EZ_IO_PENDING）在任何系統 I/O 呼叫前已完成多核同步，防止 DBU 在高併發掃描時產生 Seek 錯位。
-*   這確保了引擎始終以硬體實質支援的最高「真實」速度運行。
-* 所謂的 IORing 其實就是以前常用的 DMA 不透過 CPU 搬運的模式 所以叫做Zero Copy 是MS 對標 linux 的 io_uring 做出來的, 但是有安全性的 issue 這點是必需要說明的。
+Reduction of System Calls (Syscalls): ez_dbappend dispatches the complete data packet to _io_internal_submit in one go, avoiding the kernel context-switching overhead caused by multiple small writes.  
+Physical Fingerprint Protection: Full-record processing ensures that SHA-256 handshakes and FNV-1a hashes cover the entire data lifecycle.  
+Physical Consistency Lock: ez_dbappend strictly validates index handles; if an index is missing, the write is forcibly rejected to ensure absolute synchronization between data and indices.  
+Zero-Copy Friendly: These recommended APIs perfectly interface with IORing (Windows) and io_uring (Linux) buffer registration mechanisms, achieving a "near-instant" data transfer from memory to disk.
 
-### 各平台的 Build 方法
 
-| 平台    | 建構方法  |
-| ---     | --- |
-| Windows | 直接在 Project Root 下 cmake --build build_win --config Debug (Debug/Release) |
-| Linux   | 進入 Linux 環境後 再 Project Root 下 cd build_linux -> cmake .. -> make -j$(nproc) |
-| Android | 直接在 Project Root 下 cd build_android_arm64 -> cmake .. (請參照下面 因為我的 NDK 已經設定好了) |
-|         | cmake .. \ |
-|         | -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake \ |
-|         |  -DANDROID_ABI=arm64-v8a \ |
-|         |  -DANDROID_PLATFORM=android-26|
-| MacOS   | 直接在 Project Root cd build_apple -> cmake .. |
+### Notice : 
 
-* 自動 Build 的bat檔 build_windows_android.bat 和 build_linux.sh 幫助自動建立的作業
+## Windows 11 IoRing Performance & Integrity Handlings
+
+* While Windows 11 introduced the IoRing API (Mode 0 / Jet Mode) to compete with Linux io_uring, our engine implements a strict Physical Integrity Handshake instead of blindly trusting the OS availability.
+* The Problem: "Fake" Jet Mode Certain Windows 11 environments report IoRing as available but lack efficient support for Kernel-side Buffer Registration. This results in "Fake Jet Mode," where I/O performance is actually worse than traditional IOCP due to internal memory copying overhead.
+
+**【 Our Implementation Strategy】**
+* Capability Probing: During ez_io_init, the engine dynamically loads BuildIoRingRegisterBuffers.
+* Zero-Copy Validation: We attempt a physical buffer registration immediately after creation. 
+* If the OS fails to register the buffer, the engine identifies the environment as "unreliable" for high-speed I/O.
+* Graceful Fallback: Upon validation failure, the engine automatically closes the IoRing handle and reverts to Mode 1 (IOCP/Overlapped).
+* Instruction Locking: We use MemoryBarrier() to ensure that atomic status updates (EZ_IO_PENDING) are physically synchronized across CPU cores before any system I/O call, preventing seek mismatches during high-concurrency DBU operations.
+* This ensures the engine always operates at the highest "truthful" speed supported by the hardware.
+
+### 🛠️ Build Instructions 
+## To build ez_dbengine for different platforms, please follow the instructions below from the project root:
+
+| Platform          | Build Command |
+| --- | --- |
+| Windowscmake      | --build build_win --config Release (or Debug) |
+| Linux             | cd build_linux && cmake .. && make -j$(nproc) |
+| macOS             | cd build_apple && cmake ..    |
+
+Android BuildFor Android, ensure your ANDROID_NDK environment variable is correctly configured, then run:Bashcd build_android_arm64
+
+cmake .. \
+  -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake \
+  -DANDROID_ABI=arm64-v8a \
+  -DANDROID_PLATFORM=android-26
+
+## ⚡ Automated Build Scripts (Recommended)
+To streamline the compilation pipeline, we provide out-of-the-box automated build scripts. You can directly execute these to bypass manual CMake configurations and trigger the build processes automatically:
+Windows & Android: Run build_windows_android.bat
+Linux: Run build_linux.sh
+
+** 💡 Expert Build TipsWindows Configuration: 
+If you are performing a clean build for the first time, you can also use cmake -S . -B build_win to initialize the build folder before running the build command.
+macOS: This build process uses the native Apple Clang compiler. If you prefer to generate an Xcode project for debugging, you can use cmake -G Xcode .. 
+instead.Prerequisites: Ensure you have CMake (3.10+) and the appropriate platform-specific build tools 
+(Visual Studio for Windows, GCC/Clang for Linux/macOS, NDK for Android) installed in your system path.
+
