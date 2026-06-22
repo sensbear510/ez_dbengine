@@ -6,7 +6,7 @@
 ![Architecture](https://img.shields.io/badge/Arch-64--bit-critical.svg)
 
 
-**ez_engine** 是一個輕量、高效能的區域型資料庫操作套件 (Local Database Engine)，使用 C/C++ 語言打造，專為極致 I/O 效能與跨平台 FFI,Python  (如 Flutter/Dart,Python...) 整合 對於 Edge 端的 AI 資料處理 而設計。
+**ez_engine** 是一個輕量、高效能的資料庫操作套件 (Local Database Engine)，使用 C/C++ 語言打造，專為極致 I/O 效能與跨平台 FFI,Python  (如 Flutter/Dart,Python...) 整合 對於 Edge 端的 AI 資料處理 而設計。
 
 本專案的核心目標，是採用直覺、方便的資料庫操作哲學帶入現代 AI 應用中。我們保留了資料處理常用的邏輯語義，同時在底層替換了現代化的自定義索引結構與高併發 I/O 與多工多執行緒模型，徹底解決了傳統桌面資料庫的歷史痛點。
 
