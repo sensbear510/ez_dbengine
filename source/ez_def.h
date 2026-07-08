@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <ez_debug.h>
+#include <ez_utf8.h>
 
 /* --- [1] Platform Headers and Type Definitions --- */
 #if defined(_WIN32)
@@ -295,6 +296,15 @@ ez_static_assert(sizeof(EZ_TAG_INFO) == EZ_TAG_INFO_SIZE, "TAG_INFO_MUST_BE_256_
 #define EZ_NO_TAGS_MOUNT        -1
 #define EZ_H_POOL_SIZE          64
 
+/* ===================================================================== */
+/* 🚀 HYBRID SPIN-LOCK CONSTANTS (KERNEL-LEVEL TUNING CONFIGURATION)     */
+/* ===================================================================== */
+/**
+ * Maximum micro-spinning iterations before yielding the CPU time quantum.
+ * Aligned with PCIe Gen4/Gen5 NVMe completion queue latencies to digest 
+ * overlapping Page 0 writes entirely in user-space without thread context switches.
+ */
+#define EZ_IO_SPIN_THRESHOLD    100
 /** Dynamic IO Macros */
 #define EZ_RECORD_SIZE_BY(wa)      ((wa)->rec_size)
 #define EZ_FINGERPRINT_SIZE_BY(wa) ((wa)->rec_size - 8)
@@ -558,26 +568,19 @@ typedef enum {
 
 // extern EZ_WORKAREA g_workareas[MAX_WORKAREAS]; 
 extern EZ_WORKAREA *g_workareas; 
-//extern u32 g_current_area;
 extern u64 _ez_internal_compute_fdt_hash(EZ_WORKAREA* wa);
 
-/** System-wide WorkArea Macro */
-// #define CUR_WA  (&g_workareas[g_current_area])
-
 /**
- * EZ_TAKE_GATE_LOCK
- * Unified security gatekeeper. Validates digital fingerprints before any disk operation.
+ * Thread-safe local semantic gatekeeper.
+ * Validates entity structural blueprint entirely via thread-local stack variables
+ * to eradicate global cross-thread contamination during parallel insertions.
  */
-#define EZ_TAKE_GATE_LOCK(check_h) \
+#define EZ_TAKE_GATE_LOCK_SAFE(wa, check_h) \
     do { \
-        if (g_current_area >= MAX_WORKAREAS) return EZ_ERR_INVALID_WA; \
-        \
-        EZ_WORKAREA* _wa = &g_workareas[g_current_area]; \
-        \
-        if (_wa->header.magic != 0x00464245) return EZ_ERR_INVALID_WA; \
-        \
-        if ((u64)(check_h) != _ez_internal_compute_fdt_hash(_wa)) { \
-            err_log("Interception: Schema Mismatch! Operation on Slot %u denied", g_current_area); \
+        if (!(wa)) return EZ_ERR_INVALID_WA; \
+        if ((wa)->header.magic != 0x00464245) return EZ_ERR_INVALID_WA; \
+        if ((u64)(check_h) != _ez_internal_compute_fdt_hash(wa)) { \
+            err_log("%s", "Interception: Local Schema Mismatch! Operation denied."); \
             return EZ_ERR_VERIFY; \
         } \
     } while (0)

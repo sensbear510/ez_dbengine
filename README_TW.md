@@ -91,8 +91,6 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 | `ez_dbcreate`     | `CREATE`        | 建立全新 ebs 資料庫與 4K 物理標頭。
 | `ez_dbuse`        | `USE`           | 開啟資料庫，自動掛載 8 組影子索引，具備斷電自動修復機制。
 | `ez_dbclose_all`  | `CLOSE ALL`     | 安全關閉所有工作區，同步釋放所有索引 Handle 防止洩漏。
-| `ez_dbselect`     | `SELECT`        | 切換當前的工作區 (支援 0~15 共 16 個獨立 WorkArea)。 
-| `ez_dbsetorder`   | `SET ORDER TO`  | 切換當前使用的索引標籤 (支援 8 組內嵌 Tag)。 
 
 ### 🧭 2. 游標導航 
 完全無縫接軌逐筆掃描哲學，結合 16 Physical WorkArea Slots 快取，導航幾乎是零延遲。
@@ -113,7 +111,6 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 
 | 函式 (API)            | 功能對應          | 說明 
 | :---                  | :---             | :--- 
-| `ez_dbseek`           | `SEEK`           | O(log N) 極速二分搜尋，自動利用當前設定的索引樹。 
 | `ez_dbseek_by_tag`    | `SEEK`           | O(log N) 極速二分搜尋，直接指定 NDX TagName 不需要 SELECT 。 
 | `ez_dbseek_by_tag_id` | `SEEK`           | O(log N) 極速二分搜尋，直接指定 NDX TagId 不需要 SELECT。 
 | `ez_dbappend`         | `APPEND BLANK`   | 尾部新增紀錄，含索引缺失禁寫保護與自動 Hash 封裝。 [
@@ -144,9 +141,7 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 | 函式 (API)            | 功能對應           | 說明 
 | :---                  | :---              | :--- 
 | `ez_dbcreate_index`   | `INDEX ON`        | **【造樹】** 掃描 `.ebs` 實體資料，萃取 `[Key + RowID]` 於記憶體中排序後，連續寫入 `.pma` 檔。完成後，將該 `.pma` 的實體起點 (`root_ptr`) 與筆數 (`node_count`) 寫回 `.ebs` 的 4K 標頭 (`inline_tags`) 陣列
-| `ez_dbsetorder`       | `SET ORDER TO`    | **【掛載】** 讀取 `.ebs` 標頭的 `inline_tags[n]`，將對應的 `.pma` 控制項 (Handle)、`root_ptr` 與 `key_len` 載入當前 `WorkArea` 記憶體中，準備進行檢索。 
 | `ez_dbreindex`        | `REINDEX`         | **【自癒】** 讀取 `.ebs` 標頭中記錄的所有索引定義，無視現有的 `.pma` 檔案，強制重新掃描 `.ebs` 128B 磚塊，並由上而下覆寫重建所有 `.pma` 檔案，達成物理級的斷鍊修復。
-| `ez_dbseek`           | `SEEK`            | **【尋址】** 依賴當前 WorkArea 中掛載的 `.pma` 資訊，使用 `io_safe_read` 直接在 `.pma` 檔案上進行 O(log N) 的實體二分搜尋 (Binary Search)，命中後返回對應的 `RowID`。 
 
 物理資源生命週期
 

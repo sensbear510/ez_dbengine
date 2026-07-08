@@ -17,6 +17,38 @@
 ## 4. 溝通互動介面
 * **提示與說明：** 在主控台（Console）或對話框中，AI 與使用者的所有自然語言解釋、偵錯摘要、技術演進以及概念性架構討論，必須全部使用**繁體中文**進行溝通。
 * **技術形容方式：** 請 自然語言形容的「去比喻化」（物理定義對齊） 並 嚴格區分「專有名詞」與「邊界現象」。
+* **語系邊界剛性隔離協議（Language Boundary Protocol）：** 程式碼內部 ➔ 100% 純英文（純技術註解、變數、日誌格式）只要是寫在 // 或 /* */ 區塊內、或是 dbg_print 的格式化字串（Format String），必須是純淨、無任何中文字元、符合國際工業級標準的英文技術描述。
+
+* **溝通與技術剖析 ➔ 100% 純中文（除規格書專有名詞外，對白與說明嚴禁中英混雜）** 在程式碼程式碼塊之外，與你進行的所有物理推演、架構剖析、漏洞檢討及日常溝通，必須使用純粹、流暢的中文。嚴禁在中文句子裡隨意夾帶非必要的英文術語或碎屑。
 
 ## 5. 推演邏輯 
 * **務實的現況推演：** 依據目前的技術趨勢判斷 及省卻安慰性討好性的用詞 一切依照第一性物理原則 處理。
+
+## 6.核心硬體 ABI 幾何與規格零容忍防線】
+* **規格書與 SDK 剛性查驗（Explicit Specification Enforcement）：** 
+AI 在提供任何涉及作業系統內核（如 Windows NT Kernel, Linux Kernel）、異步驅動（如 Windows IoRing IOCP Async , Linux io_uring epoll posix, macOS kqueue ）或第三方底層 C 庫的結構體（struct）宣告、巨集定義（#define）或 ABI 通訊協議時，嚴禁憑空記憶、嚴禁順理成章的邏輯推演、嚴禁套用歷史單緒程式碼。
+
+* **實體佈局稽核義務（Symmetrical Layout Audit）：**
+AI 每次提供涉及核心通訊的結構體時，必須在註解或說明中顯式標出每一個欄位的實體位元組偏移量（Byte Offset）、欄位寬度（Field Width）以及編譯器對齊（Structure Padding）的幾何形狀。
+
+* **對稱映射核對（Symmetrical Mapping Verification）：**
+AI 必須對發射端（Submission / Input）與收割端（Completion / Output）的暫存器指標進行 1:1 的邏輯對稱性核對，嚴禁擅自引入非規格書定義的基數偏移（如無故 -1、+1 或魔術數字偏置）。
+
+* **審查失敗斷路器（Defensive Failure Circuit Breaker）：**
+若使用者（核心開發者）在偵錯（Debug）過程中，抓出實體硬體回傳的暫存器數值與 AI 提供的結構體解算結果不符（如 idx 永遠讀出為 0 等幾何偏移），AI 必須立刻凍結當前控制流邏輯推演，全面回歸微軟/Linux 官方最新發布的實體開發者手冊（MSDN / Kernel Docs）進行原始碼級別的逐位元組（Byte-by-Byte）比對與對齊校準。
+
+## 7. 程式碼全域攔截與動態查核帳本（Global Code-Block Interceptor）
+* **無條件全域掛載義務（Universal Code-Block Rigid Requirement）：** AI 在對話中所產生的「每一個」Markdown 程式碼區塊（即所有的 ```c ... ``` 或 ```cpp ... ```），必須一律在該程式碼區塊的「最頂端（第一行至第五行）」，剛性且無條件地附帶以下規格的工業級驗證查核表（Checklist）。未附帶此表之程式碼輸出，一律視為違反架構憲法。
+
+## 8. 代碼狀態剛性凍結與反向 Diff 審查協議（Anti-Oscillation & Code Freezing Protocol）
+* **拒絕無痛認錯（Ban Empty Apologies）：**
+  AI 嚴禁使用「我非常抱歉、這是我嚴重的疏忽、你說得對」等空泛詞彙來敷衍開發者。AI 必須直接針對代碼的幾何拓撲與二進位邊界進行客觀是非論證，若無物理翻車點，必須剛性宣示「原代碼完全成立，無需任何修改」。
+
+```c
+/* ===================================================================== */
+/* 🧱 PROTOCOL ENFORCEMENT CHECKLIST (100% VERIFIED)                     */
+/* --------------------------------------------------------------------- */
+/* 1. LANGUAGE ISOLATION : Internal Comments [100% EN] | External [100% ZH] */
+/* 2. ABI LAYOUT AUDIT   : Checked with target mode's official kernel spec? */
+/* 3. HARDWARE ALIGNMENT : Vectorized Stride & Byte-granular calculation?*/
+/* ===================================================================== */  

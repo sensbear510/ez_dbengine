@@ -97,8 +97,6 @@ Designed for ultra-low latency row-scanning, utilizing 16 physical WorkArea slot
 | `ez_dbuse`        | `USE`                             | Opens a database and automatically mounts up to 8 shadow indices with power-failure recovery. |
 | `ez_dbclose`      | `CLOSE`                           | Safely closes active workspaces and releases index handles to prevent resource leaks.         |
 | `ez_dbclose_all`  | `CLOSE ALL`                       | Safely closes all active workspaces and releases index handles to prevent resource leaks.     |
-| `ez_dbselect`     | `SELECT`                          | Switches between 16 independent WorkAreas (indexed 0–15).                                     |
-| `ez_dbsetorder`   | `SET ORDER TO`                    | Selects the active index tag from up to 8 embedded tags within the current header.            |
 
 ### 🧭 2. Cursor Navigation
 Designed for ultra-low latency row-scanning, utilizing 16 physical WorkArea slots.
@@ -121,7 +119,6 @@ All read and write operations are protected by **Physical Fingerprints**, ensuri
 
 | Function (API)        | Functional Correspondence         | Description                                                                                               |
 | :---                  | :---                              | :---                                                                                                      | 
-| `ez_dbseek`           | `SEEK`                            | High-speed O(log N) binary search utilizing the currently active index tree.                              |
 | `ez_dbseek_by_tag`    | `SEEK`                            | High-speed O(log N) search by specifying an EDX TagName directly, bypassing the need for manual `SELECT`. |
 | `ez_dbseek_by_tag_id` | `SEEK`                            | High-speed O(log N) search by specifying an EDX TagID directly, bypassing the need for manual `SELECT`.   |
 | `ez_dbappend`         | `APPEND BLANK`                    | Appends a new record with write-protection against missing indices and automated Hash packaging.          |
@@ -154,9 +151,7 @@ Each index node (Node) has a fixed length of `Key_Length + 8 Bytes`:
 | Function (API)        | Functional Correspondence         | Description                                                                   |
 | :---                  | :---                              | :---                                                                          |
 | `ez_dbcreate_index`   | `INDEX ON`                        | **Tree Creation**: Scans .ebf, sorts keys in memory, and writes to .edx.      |
-| `ez_dbsetorder`       | `SET ORDER TO`                    | **Mounting**: Loads .edx handles and root pointers into the WorkArea memory.  |
 | `ez_dbreindex`        | `REINDEX`                         | **Self-Healing**: Rescans .ebf to rebuild all .edx files from scratch.        |
-| `ez_dbseek`           | `SEEK`                            | **Addressing**: Performs O(log N) binary search directly on the .edx file.    |
 
 
 Physical Resource Lifecycle 

@@ -83,8 +83,7 @@ class EzDB {
     _ezDbUse = _lib.lookupFunction<Uint64 Function(Pointer<Utf8>, Pointer<EzMigrateReport>),
         int Function(Pointer<Utf8>, Pointer<EzMigrateReport>)>('ez_dbuse');
     _ezDbClose = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_dbclose');
-    _ezDbCloseAll = _lib.lookupFunction<Int32 Function(), int Function()>('ez_dbclose_all');
-    _ezDbSelect = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_dbselect');
+    _ezDbCloseAll = _lib.lookupFunction<Int32 Function(), int Function()>('ez_dbclose_all');    
 
     _ezDbGoTop = _lib.lookupFunction<Void Function(Uint64), void Function(int)>('ez_dbgotop');
     _ezDbGoBottom = _lib.lookupFunction<Void Function(Uint64), void Function(int)>('ez_dbgobottom');

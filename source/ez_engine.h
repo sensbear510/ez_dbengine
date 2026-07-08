@@ -19,8 +19,7 @@
      */
     #ifndef EZ_ENGINE_CORE_C
         //extern EZ_WORKAREA g_workareas[16];
-        extern EZ_WORKAREA *g_workareas;
-        //extern u32 g_current_area;
+        extern EZ_WORKAREA *g_workareas;        
     #endif
 #else
     #define EZ_API 
@@ -63,8 +62,6 @@ EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report);
 /* Cleanup and Context Management */
 EZ_API EZ_STATUS ez_dbclose(u64 h);
 EZ_API EZ_STATUS ez_dbclose_all(ez_void);
-// EZ_API EZ_STATUS ez_dbselect(u64 h);             // deprecated  
-EZ_API EZ_STATUS ez_dbsetorder(u64 h, s32 order); // deprecated
 
 /**
  * Group B: Navigation and State (Clipper Semantics)
@@ -83,9 +80,6 @@ EZ_API EZ_STATUS ez_db_recsiz(u64 h);
 /**
  * Group C: Data Manipulation (128B Physical Protection & Atomicity)
  */
-
-/* 64-bit Hash Search: Aligns with RowID or Hash Key in hidden headers */
-//EZ_API EZ_STATUS ez_dbseek(u64 h, ez_pcstr key);
 
 /** * Robust Seek API: 
  * Supports atomic searches, automatically handles SetOrder and index key building.

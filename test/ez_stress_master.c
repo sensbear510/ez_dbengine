@@ -61,11 +61,11 @@ ez_pchar get_current_dir(char* buffer, size_t max_len) {
 }
 
 /**
- * parse_to_rec
+ * data_to_rec
  * Physical CSV Parser: Maps CSV tokens to the DAILY_RECORD memory structure.
  * Handles quoted strings and type casting for numeric fields.
  */
-void parse_to_rec(char* line, DAILY_RECORD* rec) {
+void data_to_rec(char* line, DAILY_RECORD* rec) {
     char *token, *saveptr = NULL;
     int col = 0;
     token = strtok_r(line, ",", &saveptr);
@@ -158,19 +158,17 @@ int main() {
      /* { name, type, len, dec, storage, offset } -> Fully specified! */
         { "date",         'C', 10, 0 }, 
         { "code",         'C', 12, 0 }, 
-        { "name",         'C', 36, 0 },
+        { "name",         'C', 36, 0 }, 
         { "trade_volume", 'N', 10, 0 }, 
-        { "trade_amount", 'N', 12, 2 },
+        { "trade_amount", 'N', 12, 2 }, 
         { "open",         'N',  8, 2 }, 
         { "high",         'N',  8, 2 }, 
-        { "low",          'N',  8, 2 },
+        { "low",          'N',  8, 2 }, 
         { "close",        'N',  8, 2 }, 
-        { "diff",         'N',  8, 2 },
-        { "trade_count",  'N',  8, 0 }, 
-        { "check_sum",    'N',  8, 0 },
-        { {0},              0,  0, 0 }
+        { "diff",         'N',  8, 2 }, 
+        { "trade_count",  'N',  8, 0 }        
     };
-
+    //{ {0},              0,  0, 0 }
 
     dbg_print("=== EDB 2.0 Physical Stress Test: Calibration & API Alignment ===");
     
@@ -208,10 +206,10 @@ int main() {
     get_tick(&s);        
     while (fgets(line, sizeof(line), fp)) {
         dbg_print("read source data %s, length = %d",line,(u32)strlen(line));        
-        ez_dbappend(h,&line[0],1,(ez_pstr)",");
+        ez_dbappend(h,line,1,(ez_pstr)",");
         // clean record memory
         //DAILY_RECORD rec = {0};        
-        //parse_to_rec(line, &rec);        
+        //data_to_rec(line, &rec);
         //if (total % 10 == 0) {
         //    dump_daily_record(&rec);
         //}

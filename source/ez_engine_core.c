@@ -17,6 +17,8 @@
 
 #include "ez_engine.h"
 
+#define ZBF_SEQUENCE "zbf_sequence"
+
 #ifdef _WIN32
     static CRITICAL_SECTION g_io_cs;
     static CONDITION_VARIABLE g_io_cv;
@@ -83,29 +85,31 @@ static s32 _ez_sys_field_audit(u8* field_ptr, EZ_FIELD_NODE* f);
 static s32 _ez_is_valid_logical_char(u8 c);
 static s32 _ez_is_valid_date_format(u8* ptr, u32 len);
 static s32 _ez_contains_alpha(u8* ptr, u32 len);
-static s32 _ez_internal_reindex(u64 h);
+static s32 _ez_internal_reindex(u64 h,u32 slot_id);
 static s32 _platform_file_rename(ez_pcstr old_p, ez_pcstr new_p);
 
 /* --- [Global Data] --- */
 //EZ_WORKAREA g_workareas[MAX_WORKAREAS];
 EZ_WORKAREA *g_workareas = NULL; 
-// u32 g_current_area = 0;
 FILE* g_debug_log_out = NULL;
 
 static inline ez_pchar ez_trim_crlf(ez_pchar s) {
     if (!s) return NULL; 
 
-    size_t len = strlen((ez_pcstr)s); 
+    /* 🚀 UTF-8 SAFE TRIM: Only strip true trailing control characters (0x0D/0x0A).
+       Never touch trailing bytes of UTF-8 characters (which are always >= 0x80). */
+    u8* p = (u8*)s;
+    size_t len = strlen((const char*)p);
     while (len > 0) {
-        u8 c = s[len - 1];
-        if (c == '\r' || c == '\n') {
-            s[len - 1] = '\0'; 
+        u8 c = p[len - 1];
+        if (c == '\r' || c == '\n' || c == ' ') {
+            p[len - 1] = '\0';
             len--;
         } else {
             break;
-        }
-    }
-    return s;
+         }
+     }
+     return s;    
 }
 
 /* ===================================================================== */
@@ -459,13 +463,32 @@ EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_NODE* map) {
     if (optimal_size == 0) return EZ_ERR_ROW_OVERFLOW;     
     head.rec_size = (u32)optimal_size;               
     
-    EZ_WORKAREA wa = {0};
+    //EZ_WORKAREA wa = {0};
+    /* 🚀 ISOLATED FRESH CREATION PIPELINE: Bypass the IoRing executor layer entirely during initialization.
+       Directly commit the complete 64KB structural chassis via pure synchronous system APIs.
+       This satisfies the NT kernel's mandate while keeping your 128KB WorkArea alignment completely intact. */
+    #if defined(_WIN32)
+        wchar_t wpath[MAX_PATH];
+        MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, MAX_PATH);
+        HANDLE hFresh = CreateFileW(wpath, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (hFresh == INVALID_HANDLE_VALUE) return EZ_ERR_IO_ERROR;
+        
+        DWORD written = 0;
+        BOOL w_res = WriteFile(hFresh, &head, EZ_HEADER_SIZE, &written, NULL);
+        CloseHandle(hFresh);
+        return (w_res && written == EZ_HEADER_SIZE) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
+    #else
+        int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd == -1) return EZ_ERR_IO_ERROR;
+        ssize_t written = write(fd, &head, EZ_HEADER_SIZE);
+        close(fd);
+        return (written == (ssize_t)EZ_HEADER_SIZE) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
+    #endif
     /* Create new database terrain: Keep buffered to secure initial 64KB geometry layout safely */
-    if (_platform_open(&wa, path, ez_false) != EZ_SUCCESS) return EZ_ERR_IO_ERROR;
-    s32 res = _platform_write_sync(&wa, 0, &head, EZ_HEADER_SIZE);
-    _platform_close(&wa);
-    
-    return res;
+    //if (_platform_open(&wa, path, ez_false) != EZ_SUCCESS) return EZ_ERR_IO_ERROR;
+    //s32 res = _platform_write_sync(&wa, 0, &head, EZ_HEADER_SIZE);
+    //_platform_close(&wa);    
+    //return res;
 }
 
 /**
@@ -580,7 +603,7 @@ EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
             if (wa->header.flags & 0x02) {
                 for (int k = 1; k <= EZ_MAX_TAGS; k++) {
                     if (wa->header.inline_tags[k-1].tag_name[0] != '\0') {
-                        wa->current_order = k; _ez_internal_reindex(h);
+                        wa->current_order = k; _ez_internal_reindex(h,k);
                     }
                 }
                 wa->header.flags &= ~0x02; ez_dbcommit(h);
@@ -679,19 +702,8 @@ EZ_API s32 ez_dbclose_all(ez_void) {
             closed_count++;
         }
     }
-    // g_current_area = 0;
+    
     return closed_count; 
-}
-
-/**
- * ez_dbselect deprecated API 
- * Switches the active g_current_area using pointer arithmetic relative to the global array.
- */
-EZ_API EZ_STATUS ez_dbselect(u64 h) {
-    EZ_WORKAREA* wa = _ez_get_workarea(h);
-    if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
-    // g_current_area = (u32)(wa - g_workareas); 
-    return EZ_SUCCESS;
 }
 
 /**
@@ -700,6 +712,7 @@ EZ_API EZ_STATUS ez_dbselect(u64 h) {
 EZ_API EZ_STATUS ez_dbgotop(u64 h) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
     wa->current_rec = 1;
     wa->bof = true; wa->eof = false;
     return EZ_SUCCESS;
@@ -708,6 +721,7 @@ EZ_API EZ_STATUS ez_dbgotop(u64 h) {
 EZ_API EZ_STATUS ez_dbgobottom(u64 h) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
     wa->current_rec = wa->total_recs;
     wa->eof = (wa->total_recs == 0);
     return EZ_SUCCESS;
@@ -716,81 +730,13 @@ EZ_API EZ_STATUS ez_dbgobottom(u64 h) {
 EZ_API EZ_STATUS ez_dbskip(u64 h, s32 n) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
     s64 target = (s64)wa->current_rec + n;
     if (target < 1) { ez_dbgotop(h); return EZ_SUCCESS; }
     if (target > (s64)wa->total_recs) { ez_dbgobottom(h); wa->eof = true; return EZ_SUCCESS; }
     wa->current_rec = (u64)target;
     wa->eof = wa->bof = false;
     return EZ_SUCCESS;
-}
-
-/**
- * ez_dbseek deprecated API 
- * Executes a binary search on the current EDX index and positions the WorkArea on the matched RowID.
- * Respects logical deletion flags (MSB of RowID).
- */
-EZ_API EZ_STATUS ez_dbseek(u64 h, ez_pcstr key) {
-    EZ_WORKAREA* wa = _ez_get_workarea(h);
-    if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
-    
-    if (wa->header.magic != 0x00464245) return EZ_ERR_MAGIC;
-    if (wa->current_order == 0 || wa->current_order > 8) return EZ_ERR_ORDER_NOT_SET;
-
-    EZ_TAG_INFO* tag = &wa->header.inline_tags[wa->current_order - 1];
-    if (tag->root_ptr == 0 && tag->node_count == 0) return EZ_ERR_NOT_FOUND;
-
-    EZ_PAGE_ALIGNED ez_char stack_buf[EZ_PAGE_SIZE]; 
-    ez_char* cmp_ptr = stack_buf;
-    
-    /* 🟢 FIX 1: Align dynamic allocation condition flag exactly with the deallocation step */
-    ez_bool is_heap_allocated = ez_false;
-    if (tag->key_len > EZ_PAGE_SIZE) {
-        cmp_ptr = (ez_char*)ez_aligned_alloc(tag->key_len, EZ_PAGE_SIZE);
-        if (!cmp_ptr) return EZ_ERR_MALLOC;
-        if (((uintptr_t)cmp_ptr & (EZ_PAGE_SIZE-1)) != 0) { 
-            ez_aligned_free(cmp_ptr);  
-            return EZ_ERR_ALIGN;
-        }     
-        is_heap_allocated = ez_true;
-    }
-
-    /* 1. Perform binary search for the first matching node */
-    s64 node_idx = _internal_find_first(wa, tag, key, cmp_ptr);
-
-    if (node_idx != -1) {
-        /* 2. Physical Alignment: Read 8-byte RowID from node tail */
-        u64 target_row_id = 0;
-        u32 node_size = tag->key_len + 8;
-        u64 node_pos = tag->root_ptr + (node_idx * node_size) + tag->key_len;
-        
-        ez_pvoid hIdx = (tag->h_slot > 0) ? ((ez_pvoid*)wa->_runtime_res)[tag->h_slot-1] : wa->io.hIndex;
-        
-        /* Dispatch async physical read request */
-        _platform_read_raw(hIdx, node_pos, &target_row_id, 8);
-
-        /* 🟢 FIX 2: Force synchronous IO harvest barrier to ensure target_row_id is completely populated via DMA */
-        ez_io_poll(); 
-
-        /* 3. Logical Deletion Check: Intercept if MSB is set (0x8000...) */
-        if (target_row_id & 0x8000000000000000ULL) {
-            wa->found = ez_false;
-            wa->eof = ez_true;
-            if (is_heap_allocated) ez_aligned_free(cmp_ptr);
-            return EZ_ERR_NOT_FOUND; 
-        }
-
-        wa->found = ez_true;
-        wa->current_rec = target_row_id; /* Fixed variable name mapping to match your structural layout */
-        wa->eof = ez_false;
-        if (is_heap_allocated) ez_aligned_free(cmp_ptr);
-        return EZ_SUCCESS;
-    }
-    
-    wa->found = ez_false;
-    ez_dbgobottom(h); 
-    wa->eof = ez_true;
-    if (is_heap_allocated) ez_aligned_free(cmp_ptr);
-    return EZ_ERR_NOT_FOUND;
 }
 
 /**
@@ -801,6 +747,7 @@ EZ_API EZ_STATUS ez_dbseek(u64 h, ez_pcstr key) {
 EZ_API EZ_STATUS ez_dbseek_by_tag_id(u64 h, u32 tag_id, ...) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
     if (wa->header.magic != 0x00464245) return EZ_ERR_MAGIC;
     
     /* 🛡️ BOUNDARY ENFORCEMENT: Validate tag index to prevent memory access violations */
@@ -861,42 +808,46 @@ EZ_API EZ_STATUS ez_dbseek_by_tag_id(u64 h, u32 tag_id, ...) {
     return EZ_ERR_NOT_FOUND;
 }
 
-
-
 /* --- [Status and State Accessors] --- */
 EZ_API s64 ez_db_recno(u64 h) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return -1;
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
     return wa->current_rec; 
 }
 
 EZ_API s64 ez_db_lastrec(u64 h) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return -1;
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
     return wa->total_recs;
 }
 
 EZ_API ez_bool ez_db_eof(u64 h) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return ez_true;
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
     return wa->eof; 
 }
 
 EZ_API ez_bool ez_db_bof(u64 h) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return ez_true; 
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
     return wa->bof; 
 }
 
 EZ_API ez_bool ez_db_found(u64 h) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return ez_false; 
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
     return wa->found; 
 }
 
 EZ_API EZ_STATUS ez_dbgoto(u64 h, u64 recno) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return ez_false; 
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
 
     if (recno < 1) { 
         ez_dbgotop(h); 
@@ -915,6 +866,7 @@ EZ_API EZ_STATUS ez_dbgoto(u64 h, u64 recno) {
 EZ_API EZ_STATUS ez_db_recsiz(u64 h) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return 0; 
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
     return wa->rec_size; 
 }
 
@@ -925,7 +877,9 @@ EZ_API EZ_STATUS ez_db_recsiz(u64 h) {
  */
 EZ_API EZ_STATUS ez_get_record(u64 h, ez_pvoid buffer, u32 buffer_size, ez_bool include_deleted) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
+
     if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
 
     u32 payload_len = EZ_DATA_SIZE_BY(wa);
     EZ_PAGE_ALIGNED u8 rec_buf[EZ_MAX_RECORD_SIZE]; 
@@ -973,28 +927,33 @@ EZ_API EZ_STATUS ez_get_record(u64 h, ez_pvoid buffer, u32 buffer_size, ez_bool 
     return EZ_ERR_EOF;
 }
 
+/* 🚀 BYTE-GRANULAR UTF-8 TOKENIZER: 
+   Bypass traditional char comparison to isolate multi-byte Chinese string boundaries cleanly. */
 static ez_pchar _util_strtok(ez_pchar* string, ez_pcstr delim) {
-    if (string == NULL || *string == NULL) return NULL;
-
-    ez_pchar start = *string;
-    ez_pchar p = start;
-
-    /* Scan until we hit a delimiter char or null terminator */
-    while (*p != '\0') {
-        if (strchr(delim, *p) != NULL) {
-            *p = '\0';          /* Terminate the current token */
-            *string = p + 1;    /* Move the context pointer onto the next start point */
+     if (string == NULL || *string == NULL) return NULL;
+ 
+     ez_pchar start = *string;
+     ez_pchar p = start;
+     size_t delim_len = strlen((const char*)delim);
+ 
+     /* Scan until we hit a delimiter char or null terminator */
+     while (*p != '\0') {
+        /* 🛡️ UTF-8 SEPARATOR MULTI-BYTE BOUNDARY AUDIT */
+        if (strncmp((const char*)p, (const char*)delim, delim_len) == 0) {
+            *p = '\0';
+            *string = p + delim_len; /* Skip the entire length of the UTF-8 delimiter */
             return start;
-        }
-        p++;
-    }
+         }
+         p++;
+     }
+ 
+     /* Trailing edge fence: we reached the end of the line */
+     *string = NULL;
+     return start;
+ }
 
-    /* Trailing edge fence: we reached the end of the line */
-    *string = NULL;
-    return start;
-}
 /**
- * ez_dbappend
+ *   ez_dbappend
  * Atomic Record Append: Implements a 3-stage process (Audit, Assembly, Jet-Stream).
  * Ensures data integrity through shadow-flagging (0x02) to prevent corruption during power loss.
  */
@@ -1002,15 +961,38 @@ EZ_API EZ_STATUS ez_dbappend(u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;    
 
-    /**
-     * 1. Physical Locking: 
-     * Mark 0x02 (Index updating) and sync Page 0 before write to prevent corruption.
-     */
+    /* Perform an inspection of the lockless multi-threaded safety gate. */
+    EZ_TAKE_GATE_LOCK_SAFE(wa, h);
+
+    if (rec_count <= 0 || data == NULL) return EZ_ERR_PARAM;    
+    
+    /* ----------------════════════════════════════════════════════---------------- */
+    /* Power-loss anti-corruption block: Set dirty flags (0x02) before write.      */
+    /* If platform returns EZ_ERR_IO_LOCKED due to overlapping Page 0 writes      */
+    /* in multi-threaded environment, enter active spin-wait loop to back off.     */
+    /* ----------------════════════════════════════════════════════---------------- */
 
     wa->header.flags |= (0x01 | 0x02); 
-    if (_platform_write_raw(wa->io.hFile, 0, &wa->header, EZ_HEADER_SIZE) != EZ_SUCCESS) return EZ_ERR_IO_LOCKED;    
-
-    if (rec_count == 0 || data == NULL) return EZ_ERR_PARAM;
+    u32 header_spin = 0;
+    while (_platform_write_raw(wa->io.hFile, 0, &wa->header, EZ_HEADER_SIZE) != EZ_SUCCESS) {
+        /* Force active completion queue polling to clear overlapping blockages */
+        ez_io_poll();
+        
+        if (header_spin < EZ_IO_SPIN_THRESHOLD ) {
+            /* Micro-spin to maintain maximum core pipeline acceleration velocity */
+            EZ_CPU_RELAX();
+            header_spin++;
+        } else {
+            #if defined(_WIN32)
+                /* Macro-backoff to yield thread quantum until previous Page 0 write settles */
+                SleepEx(1, TRUE);
+            #else
+                /* Relax POSIX scheduling edge to clear hardware ring congestion */
+                usleep(1000);
+            #endif
+            header_spin = 0;
+        }        
+    }
 
     /* --- Stage 1: Isolated Audit --- */
     // pure record size 
@@ -1021,12 +1003,37 @@ EZ_API EZ_STATUS ez_dbappend(u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim
 
     ez_bool use_fixed_length = (delim == NULL || delim[0] == '\0');
     ez_pchar data_copy = NULL;
-    ez_pchar token = NULL;
+    ez_pchar token = NULL;    
     ez_pchar saveptr = NULL;
     u64 data_cursor = 0;
 
+    /* 🚀 STEP 1: CALCULATE GENUINE DATA FIELDS (EXCLUDING PADDING SLOTS)
+       Inspect the FDT pool to filter out physical structural padding like 'zbf_sequence'. */
+    u32 valid_data_fields = 0;
+    for (u32 k = 0; k < wa->header.field_count; k++) {
+        if (strcmp(wa->header.fdt_pool[k].name, ZBF_SEQUENCE) != 0 && wa->header.fdt_pool[k].type != 0) {
+            valid_data_fields++;
+        }
+    }
+
     /* Create a copy of input data to prevent mutation of original string */
     if (!use_fixed_length) {
+        /* 🛡️ STRICT SCHEMA INTEGRITY CONTRACT:
+           Verify that the input line contains EXACTLY (valid_data_fields - 1) delimiters.
+           If an asymmetric column mismatch is detected, RIGIDLY ABORT to prevent database corruption. */
+        u32 actual_delims = 0;
+        const char* p_scan = (const char*)data;
+        while (*p_scan != '\0' && *p_scan != '\n' && *p_scan != '\r') {
+            if (strncmp(p_scan, (const char*)delim, strlen((const char*)delim)) == 0) {
+                actual_delims++;
+            }
+            p_scan++;
+        }
+        // Verify delimiters match by data fields 
+        if (actual_delims != (valid_data_fields - 1)) {
+            free(audit_pass_gate);
+            return EZ_ERR_PARAM;
+        }
         data_copy = _strdup((ez_pcstr)data);
         if (!data_copy) { free(audit_pass_gate); return EZ_ERR_MALLOC; }
         saveptr = data_copy;
@@ -1046,26 +1053,47 @@ EZ_API EZ_STATUS ez_dbappend(u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim
                 data_cursor += f->len;
                 current_token = (ez_pstr)field_tmp;
             } else {
-                token = _util_strtok(&saveptr, (ez_pcstr)delim);
-                if (token == NULL) { /* Field mismatch intercept */
-                    if (data_copy) { free(data_copy); } 
-                    free(audit_pass_gate); 
-                    return EZ_ERR_PARAM; 
+
+                /* 🚀 SAFE DATA POINTER ALIGNMENT: 
+                   If the streaming source string is exhausted, fallback gracefully to an empty token 
+                   instead of crashing into NULL, letting the downstream padding routines securely initialize memory. */
+                if (saveptr == NULL || *saveptr == '\0') {
+                    current_token = (ez_pstr)"";
+                } else {
+                    token = _util_strtok(&saveptr, (ez_pcstr)delim);
+                    current_token = (token != NULL) ? (ez_pstr)ez_trim_crlf((ez_pchar)token) : (ez_pstr)"";
                 }
-                current_token = (ez_pstr)ez_trim_crlf((ez_pchar)token);                
-                if (current_token == NULL) {
+            }            
+            ez_char* real_field_address = (ez_char*)(current_payload + f->offset);
+            ez_char cleaned_type = (ez_char)toupper((int)f->type);
+            ez_char audited_clean_buf[EZ_MAX_RECORD_SIZE] = {0};
+
+            /* 🛡️ THE DATA VALIDATION & PACKING BARRIER:
+               If the token length is 0 (missing or continuous delimiters), execute your rigid space/null pre-padding. */
+            size_t valid_token_len = (current_token != NULL) ? strlen((const char*)current_token) : 0;
+            if (valid_token_len == 0) {
+                if (cleaned_type == 'B') {
+                    memset(real_field_address, 0x00, f->len);
+                } else {
+                    memset(real_field_address, 0x20, f->len);
+                }
+            } else {
+                /* Only invoke the auditor when there is actual string cargo to evaluate */
+                if (!_ez_db_field_auditor(audited_clean_buf, (const ez_char*)current_token, f->type, f->len)) {
                     if (data_copy) free(data_copy);
                     free(audit_pass_gate); 
                     return EZ_ERR_PARAM; 
-                } 
-                dbg_print("[PARSE] Loop j=%d | Field=%s | Extracted Token = %s", j, f->name, current_token);                
-            }            
-            ez_char* real_field_address = (ez_char*)(current_payload + f->offset);
-            /* Gatekeeper Audit: Reject invalid data formats before writing to memory gate */
-            if (!_ez_db_field_auditor(real_field_address, (const ez_char*)current_token, f->type, f->len)) {
-                if (data_copy) { free(data_copy); } 
-                free(audit_pass_gate); 
-                return EZ_ERR_PARAM; 
+                }
+                
+                if (cleaned_type == 'B') {
+                    memset(real_field_address, 0x00, f->len);
+                    if (valid_token_len > f->len) valid_token_len = f->len;
+                    memcpy(real_field_address, current_token, valid_token_len);
+                } else {
+                    memset(real_field_address, 0x20, f->len);
+                    if (valid_token_len > f->len) valid_token_len = f->len;
+                    memcpy(real_field_address, current_token, valid_token_len);
+                }
             }
         }
     }
@@ -1115,7 +1143,6 @@ EZ_API EZ_STATUS ez_dbinsert(u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim
     return ez_dbappend(h, data, rec_count, delim);
 }
 
-
 /**
  * ez_dbreplace
  * Purpose: Commits a precision field-level overwrite inside a rigid fixed-length stride record.
@@ -1136,6 +1163,8 @@ EZ_API EZ_STATUS ez_dbreplace(u64 h, ez_pcstr fieldname, ez_pcvoid val) {
     /* Resolve active WorkArea infrastructure entity */
     EZ_WORKAREA* wa = _ez_get_workarea(h); /* */
     if (!wa) return EZ_ERR_INVALID_WA; /* */
+
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
 
     /* Enforce runtime record cursor boundary constraints */
     u64 target_row_id = wa->current_rec; /* */
@@ -1242,6 +1271,8 @@ EZ_API EZ_STATUS ez_dbrowreplace(u64 h, ez_pcvoid data, ez_pcstr delim) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa) return EZ_ERR_INVALID_WA;
     
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
+
     /* 1. PHYSICAL CURSOR AUDIT: Leverage live cursor tracking coordinates safely */
     u64 target_row_id = wa->current_rec;
     if (target_row_id == 0 || target_row_id > wa->total_recs) {
@@ -1357,6 +1388,8 @@ EZ_API EZ_STATUS ez_dbalter(u64 h, ez_pcstr path, EZ_FIELD_NODE* new_map, EZ_MIG
     if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;    
     if (wa->io.hFile == (ez_pvoid)INVALID_HANDLE_VALUE) return EZ_ERR_INVALID_WA;
 
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
+    
     ez_bool need_reconstruct = ez_false;
     u32 new_count = 0;
     u32 new_total_len = 0;
@@ -1431,6 +1464,7 @@ EZ_API EZ_STATUS ez_dbalter(u64 h, ez_pcstr path, EZ_FIELD_NODE* new_map, EZ_MIG
 EZ_API s32 ez_db_reconstruct(u64 h, ez_pcstr path, EZ_MIGRATE_REPORT* report) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL || wa->io.hFile == (ez_pvoid)INVALID_HANDLE_VALUE) return EZ_ERR_INVALID_WA;    
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
     char tmp_path[256]; snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
 
     EZ_HEADER disk_hdr;
@@ -1505,7 +1539,7 @@ EZ_API s32 ez_db_reconstruct(u64 h, ez_pcstr path, EZ_MIGRATE_REPORT* report) {
     if (ez_util_file_replace(path, tmp_path) == EZ_SUCCESS) {
         ez_dbuse(path, report); 
         for(int k = 1; k <= EZ_MAX_TAGS; k++) {
-            if(wa->header.inline_tags[k-1].tag_name[0] != 0) { ez_dbsetorder(h, k); _ez_internal_reindex(h); }
+            if(wa->header.inline_tags[k-1].tag_name[0] != 0) { _ez_internal_reindex(h,k); }
         }
     }
     return EZ_SUCCESS;
@@ -1515,6 +1549,7 @@ EZ_API EZ_STATUS ez_dbcommit(u64 h) {
     if (!h) return EZ_ERR_INVALID_HANDLE;
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
     if (!(wa->header.flags & 0x01) && !(wa->header.flags & 0x02)) return EZ_SUCCESS;
 
     /* Broadcast Physical Flush: Ensures durability for EBF and all attached EDX files */
@@ -1549,6 +1584,7 @@ EZ_API ez_bool ez_dbdeleted(u64 h) {
     if (!h) return EZ_ERR_INVALID_HANDLE;
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return ez_false;    
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
     if (wa->total_recs == 0 || wa->eof) return ez_false;
 
     u64 pos = wa->data_start_ptr + ((wa->current_rec - 1) * (u64)wa->rec_size);
@@ -1565,30 +1601,93 @@ EZ_API ez_bool ez_dbdeleted(u64 h) {
  * Maintenance APIs: Delete, Pack, Order
  */
 EZ_API EZ_STATUS ez_dbdelete(u64 h) {
+    
     if (!h) return EZ_ERR_INVALID_HANDLE;
     EZ_WORKAREA* wa = _ez_get_workarea(h);
-    if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
+    if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;    
     if (wa->total_recs == 0 || wa->eof) return EZ_ERR_EOF;
 
-    u64 offset = wa->data_start_ptr + ((wa->current_rec - 1) * (u64)wa->rec_size);
+    EZ_TAKE_GATE_LOCK_SAFE(wa, h);
+
+    u64 target_row_id = wa->current_rec;
+    u64 offset = wa->data_start_ptr + ((target_row_id - 1) * (u64)wa->rec_size);
+    
     EZ_PAGE_ALIGNED u8 rec_buf[EZ_MAX_RECORD_SIZE];
     EZ_RECORD* p_rec = (EZ_RECORD*)rec_buf;
     
-    if (_platform_read_sync(wa, offset, rec_buf, wa->rec_size) != EZ_SUCCESS) return EZ_ERR_IO_ERROR;
+    /* Fetch historical block record snapshot synchronously from physical layer */
+    if (_platform_read_raw(wa->io.hFile, offset, rec_buf, wa->rec_size) != EZ_SUCCESS) {
+        return EZ_ERR_IO_ERROR;
+    }
     
-    /* Set Logical Deletion Bit (MSB = 1) */
+    /* 🛡️ IDEMPOTENCY BARRIER: If already logically deleted, return success early to avoid double-faults */
+    if (p_rec->_row_id & 0x8000000000000000ULL) {
+        return EZ_SUCCESS;
+    }
+
+    /* 🚀 STEP 1: CONSTRUCT TARGET SEARCH KEYS FOR INDEX LAYER RECONCILIATION */
+    for (int k = 0; k < 8; k++) {
+        EZ_TAG_INFO* tag = &wa->header.inline_tags[k];
+        if (tag->tag_name[0] == '\0' || tag->node_count == 0) continue;
+
+        /* Dynamically extract composite key array bytes from historical payload natively */
+        ez_char search_key[EZ_MAX_RECORD_SIZE] = {0};
+        u32 key_cursor = 0;
+        for (u32 f = 0; f < tag->field_count; f++) {
+            memcpy(search_key + key_cursor, p_rec->data + tag->field_offsets[f], tag->field_lens[f]);
+            key_cursor += tag->field_lens[f];
+        }
+
+        /* 🚀 STEP 2: HIGH-VELOCITY INDEX POINT-PROJECTION AND STATUS FLIP */
+        u32 node_size = tag->key_len + 8;
+        u32 bulk_size = (u32)(tag->node_count * node_size);
+        ez_pchar idx_mem = (ez_pchar)ez_aligned_alloc(bulk_size, EZ_PAGE_SIZE);
+        if (!idx_mem) return EZ_ERR_MALLOC;
+
+        ez_pvoid hIdx = (tag->h_slot > 0) ? ((ez_pvoid*)wa->_runtime_res)[tag->h_slot - 1] : wa->io.hIndex;
+        if (_platform_read_raw(hIdx, 0, idx_mem, bulk_size) == EZ_SUCCESS) {
+            s64 low = 0, high = (s64)(tag->node_count - 1);
+            
+            while (low <= high) {
+                s64 mid = low + ((high - low) / 2);
+                ez_pchar node_ptr = idx_mem + (mid * node_size);
+                
+                int cmp = memcmp(search_key, node_ptr, tag->key_len);
+                if (cmp == 0) {
+                    /* Scan neighboring duplicate blocks sequentially to find the precise RowID matching slot */
+                    s64 scan_left = mid;
+                    while (scan_left >= 0 && memcmp(search_key, idx_mem + (scan_left * node_size), tag->key_len) == 0) {
+                        u64* p_node_row_id = (u64*)(idx_mem + (scan_left * node_size) + tag->key_len);
+                        if (*p_node_row_id == target_row_id) {
+                            /* 🛡️ CRITICAL FLIP: Forcefully inject the MSB = 1 logical deletion bit onto the EDX node */
+                            *p_node_row_id |= 0x8000000000000000ULL;
+                            _platform_write_raw(hIdx, (scan_left * node_size) + tag->key_len, p_node_row_id, 8);
+                            break;
+                        }
+                        scan_left--;
+                    }
+                    break;
+                }
+                else if (cmp < 0) high = mid - 1;
+                else low = mid + 1;
+            }
+        }
+        ez_aligned_free(idx_mem);
+    }
+
+    /* 🚀 STEP 3: MAIN EBF FILE RECORD FLUSH BACK WITH MSB MARKER ACTIVE */
     p_rec->_row_id |= 0x8000000000000000ULL;
     p_rec->_hash_key = ez_util_compute_hash(wa, &p_rec->_row_id, EZ_FINGERPRINT_SIZE_BY(wa));
     
-    s32 res = _platform_write_sync(wa, offset, rec_buf, wa->rec_size);
+    s32 res = _platform_write_raw(wa->io.hFile, offset, rec_buf, wa->rec_size);
     if (res == EZ_SUCCESS) {
-        for (int k = 0; k < 8; k++) {
-            if (wa->header.inline_tags[k].tag_name[0] != '\0') {
-                _ez_idx_bulk_insert(wa, &wa->header.inline_tags[k], rec_buf, 1);
-            }
-        }
+        /* Set dirty bit to enforce page 0 serialization state context */
+        wa->header.flags |= 0x01;
+        ez_io_poll();
+        return EZ_SUCCESS;
     }
-    return res;
+
+    return EZ_ERR_IO_ERROR;
 }
 
 EZ_API EZ_STATUS ez_dbpack(u64 h, ez_pcstr path) {
@@ -1597,17 +1696,6 @@ EZ_API EZ_STATUS ez_dbpack(u64 h, ez_pcstr path) {
     if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;    
     EZ_MIGRATE_REPORT report = {0};
     return ez_db_reconstruct(h, path, &report);
-}
-
-/* deprecated API */
-EZ_API EZ_STATUS ez_dbsetorder(u64 h, s32 order) {
-    if (!h) return EZ_ERR_INVALID_HANDLE;
-
-    if (order < EZ_NO_TAGS_MOUNT || order >= EZ_MAX_TAGS)  return EZ_ERR_INVALID_ORDER;
-    EZ_WORKAREA* wa = _ez_get_workarea(h);
-    if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;    
-    wa->current_order = order;    
-    return EZ_SUCCESS;
 }
 
 /**
@@ -1629,16 +1717,10 @@ static EZ_STATUS _platform_open(EZ_WORKAREA* wa, ez_pcstr path, ez_bool mount_sc
         DWORD dwCreation = mount_schema ? OPEN_EXISTING : CREATE_ALWAYS;  
         DWORD dwFlagsAndAttributes = FILE_ATTRIBUTE_NORMAL;
 
-        /* Enforce strategic hardware branching based on initialization context */
-        if (mount_schema) {
-            /* Open existing database terrain: Enable raw hardware engine paths */
-            if (g_io_final_mode == EZ_IO_MODE_JET) {
-                dwFlagsAndAttributes |= (FILE_FLAG_WRITE_THROUGH | FILE_FLAG_OVERLAPPED);
-            } else if (g_io_final_mode == EZ_IO_MODE_LEGACY) {
-                dwFlagsAndAttributes |= FILE_FLAG_OVERLAPPED;
-            }
+        /* 🚀 FLATTENED HARDWARE BRANCHING: Enforce direct unbuffered flags based strictly on active mode */
+        if (g_io_final_mode == EZ_IO_MODE_JET) {            
+            dwFlagsAndAttributes |= (FILE_FLAG_WRITE_THROUGH | FILE_FLAG_OVERLAPPED);
         } else {
-            /* Create new database terrain: Keep buffered to secure initial 64KB geometry layout safely */
             dwFlagsAndAttributes |= FILE_FLAG_OVERLAPPED;
         }
 
@@ -1837,6 +1919,8 @@ EZ_API s32 ez_db_mount_index(u64 h, ez_pcstr edx_path, u32 slot_id) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL || wa->io.hFile == (ez_pvoid)INVALID_HANDLE_VALUE) return EZ_ERR_INVALID_WA;
 
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
+
     ez_pvoid hIdx = NULL;
 
     #ifdef _WIN32
@@ -1871,6 +1955,8 @@ EZ_API s32 ez_db_mount_index(u64 h, ez_pcstr edx_path, u32 slot_id) {
 EZ_API EZ_STATUS ez_db_get_record_vector(u64 h, ez_pvoid out_struct_array, u32* p_count, u32 struct_size, ez_bool strip_str) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;    
+
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
 
     u32 requested = *p_count;
     u32 completed = 0;
@@ -2210,6 +2296,8 @@ EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa) return EZ_ERR_INVALID_WA;
 
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
+
     s32 slot_idx = -1;
     for (s32 i = 0; i < EZ_MAX_TAGS; i++) {
         if (wa->header.inline_tags[i].tag_name[0] == 0) { slot_idx = i; break; }
@@ -2317,12 +2405,14 @@ EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str
  * - Fully audits parsed field node descriptors. If any component matches Type 'B' (BLOB payload),
  * the reindexing pipeline aborts immediately to protect B-Tree sorting topology from layout collapse.
  */
-static EZ_STATUS _ez_internal_reindex(u64 h) {
+static EZ_STATUS _ez_internal_reindex(u64 h,u32 slot_id) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa) return EZ_ERR_INVALID_WA;
 
-    if (wa->current_order == 0 || wa->current_order > 8) return EZ_ERR_ORDER_NOT_SET;
-    EZ_TAG_INFO* tag = &wa->header.inline_tags[wa->current_order - 1];
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
+
+    if (slot_id == 0 || slot_id > 8) return EZ_ERR_ORDER_NOT_SET;
+    EZ_TAG_INFO* tag = &wa->header.inline_tags[slot_id - 1];
     if (tag->tag_name[0] == '\0') return EZ_SUCCESS;
     
     /* 🚨 STEP 1: Anti-Corruption Structural Audit
@@ -2405,14 +2495,14 @@ static EZ_STATUS _ez_internal_reindex(u64 h) {
        Sever the old file handle context cleanly, execute the OS atomic file replacement rename loop,
        and map the new unbuffered raw platform handle back into the active runtime pool. */
     ez_pvoid* h_pool = EZ_GET_H_POOL(wa);
-    if (h_pool[wa->current_order - 1]) {
-        _platform_close_raw(h_pool[wa->current_order - 1]);
-        h_pool[wa->current_order - 1] = NULL;
+    if (h_pool[slot_id - 1]) {
+        _platform_close_raw(h_pool[slot_id - 1]);
+        h_pool[slot_id - 1] = NULL;
     }
 
     /* Move the temporary shadow file over to overwrite the target destination path atomically */
     if (ez_util_file_replace(edx_path, tmp_edx) == EZ_SUCCESS) {
-        h_pool[wa->current_order - 1] = _platform_open_raw(edx_path);
+        h_pool[slot_id - 1] = _platform_open_raw(edx_path);
         tag->node_count = valid_nodes;
         tag->root_ptr = 0;
     } else {
@@ -2434,10 +2524,11 @@ static EZ_STATUS _ez_internal_reindex(u64 h) {
  * Atomic Seek by Tag Name: Automatically corrects WorkArea order and builds composite keys.
  */
 /* --- ez_engine_core.c : High-Performance Lightning Seek Pathway --- */
-
 EZ_API EZ_STATUS ez_dbseek_by_tag(u64 h, ez_pcstr tag_name, ...) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa) return EZ_ERR_INVALID_WA;
+
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
 
     /* 1. Locate the requested index tag descriptor safely */
     EZ_TAG_INFO* tag = EZ_NULL;
@@ -2569,6 +2660,8 @@ EZ_API EZ_STATUS ez_dbseek_by_tag_array(u64 h, ez_pcstr tag_name, ez_pcvoid* val
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa || !tag_name || !values) return EZ_ERR_INVALID_WA;
 
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
+
     /* Seek the active index sequence ID matching the tag name specification */
     u32 target_id = 0;
     for (u32 i = 0; i < EZ_MAX_TAGS; i++) {
@@ -2588,29 +2681,87 @@ EZ_API EZ_STATUS ez_dbseek_by_tag_array(u64 h, ez_pcstr tag_name, ez_pcvoid* val
 /**
  * ez_dbseek_by_tag_id_array
  * Purpose: Assigns the specific Tag ID array to search (Highly optimized for FFI interop).
- * 🟢 FIX: Maps tracking indicator cleanly to 'wa->current_rec' layout fields.
+ * 🚀 STATELESS RETROFIT: Completely expunged dependencies on ez_dbseek and wa->current_order
+ * by embedding a dedicated thread-safe memory binary lookup channel natively.
  */
 EZ_API EZ_STATUS ez_dbseek_by_tag_id_array(u64 h, u32 tag_id, ez_pcvoid* values) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
-    if (!wa) return EZ_ERR_INVALID_WA;
+    if (!wa) return EZ_ERR_INVALID_WA;   
 
+    /* Rigid boundary enforcement to protect against out-of-bounds storage array violations */
     if (tag_id < 1 || tag_id > EZ_MAX_TAGS) return EZ_ERR_PARAM;
 
-    /* 🛡️ Force active handling cursor sequence to correct current_order slot */
-    wa->current_order = tag_id;
+    EZ_TAKE_GATE_LOCK_SAFE(wa, h);
 
-    /* Pull the designated inline tag metadata container */
+    /* Pull the designated inline tag metadata container using local parameter mapping safely */
     EZ_TAG_INFO* tag = &wa->header.inline_tags[tag_id - 1];
-    if (tag->tag_name[0] == '\0') return EZ_ERR_NOT_FOUND;
+    if (tag->tag_name[0] == '\0' || tag->node_count == 0) return EZ_ERR_NOT_FOUND;
 
-    /* Automated strict physical key chain packaging */
+    /* Automated strict physical key chain packaging via thread stack */
     ez_char aligned_key[256] = {0};
     EZ_STATUS s = _ez_internal_build_key_array(tag, aligned_key, values);
     if (s != EZ_SUCCESS) return s;
 
-    /* Forward processed pristine binary key into your native binary seek solver */
-    return ez_dbseek(h, aligned_key);
+    /* ----------------════════════════════════════════════════════---------------- */
+    /* 🚀 PURE CORE MEMORY BINARY LOOKUP (Embedded stateless engine block)         */
+    /* ----------------════════════════════════════════════════════---------------- */
+    u32 node_size = tag->key_len + 8; 
+    u64 total_nodes = tag->node_count;
+    u32 bulk_size = (u32)(total_nodes * node_size);
+
+    /* Allocate localized transient cache workspace page-aligned to prevent fragmentation */
+    ez_pchar idx_mem = (ez_pchar)ez_aligned_alloc(bulk_size, EZ_PAGE_SIZE);
+    if (!idx_mem) return EZ_ERR_MALLOC;
+
+    /* Route active physical resource handles directly via expanded runtime pool index descriptors */
+    ez_pvoid hIdx = (tag->h_slot > 0) ? ((ez_pvoid*)wa->_runtime_res)[tag->h_slot - 1] : wa->io.hIndex;
+    if (_platform_read_raw(hIdx, 0, idx_mem, bulk_size) != EZ_SUCCESS) {
+        ez_aligned_free(idx_mem);
+        return EZ_ERR_IO_ERROR;
+    }
+
+    s64 low = 0;
+    s64 high = (s64)(total_nodes - 1);
+    s64 matched_idx = -1;
+
+    /* Fast-track pure memory binary scanning architecture */
+    while (low <= high) {
+        s64 mid = low + ((high - low) / 2);
+        ez_pchar node_ptr = idx_mem + (mid * node_size);
+
+        int cmp = memcmp(aligned_key, node_ptr, tag->key_len);
+        if (cmp == 0) {
+            matched_idx = mid;
+            high = mid - 1; /* FIND FIRST: Maintain sequential deterministic scan rule */
+        } else if (cmp < 0) {
+            high = mid - 1;
+        } else {
+            low = mid + 1;
+        }
+    }
+
+    /* Process cursor reposition redirects upon accurate localization hit */
+    if (matched_idx != -1) {
+        ez_pchar final_node = idx_mem + (matched_idx * node_size);
+        
+        /* Direct numeric un-aliased scalar reading to skip thread-visibility race holes */
+        u64 targeted_row_id = *(u64*)(final_node + tag->key_len);
+        
+        /* Redirect the localized active workarea track cursor securely */
+        wa->current_rec = targeted_row_id;
+        wa->found = ez_true;
+        wa->eof = ez_false;
+        
+        ez_aligned_free(idx_mem);
+        return EZ_SUCCESS;
+    }
+
+    wa->found = ez_false;
+    wa->eof = ez_true;
+    ez_aligned_free(idx_mem);
+    return EZ_ERR_SEEK_NOT_FOUND;
 }
+
 
 /**
  * ez_set_state_observer
@@ -2799,6 +2950,7 @@ EZ_API EZ_STATUS ez_dbextract_duplicates(u64 h, u32 tag_id) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa) return EZ_ERR_INVALID_WA;
     if (tag_id < 1 || tag_id > 8) return EZ_ERR_PARAM;
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
 
     EZ_TAG_INFO* tag = &wa->header.inline_tags[tag_id - 1];
     if (tag->tag_name[0] == '\0' || tag->node_count < 2) return EZ_SUCCESS;
@@ -2902,6 +3054,8 @@ EZ_API EZ_STATUS ez_dbpurge_duplicates(u64 h, u32 tag_id, u64 keep_row_id) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa) return EZ_ERR_INVALID_WA;
     if (tag_id < 1 || tag_id > 8) return EZ_ERR_PARAM;
+
+    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
 
     EZ_TAG_INFO* tag = &wa->header.inline_tags[tag_id - 1];
     if (tag->tag_name[0] == '\0') return EZ_SUCCESS;

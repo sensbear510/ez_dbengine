@@ -53,13 +53,10 @@ EXPORTS
 	ez_dbpurge_duplicates
 	ez_dbreplace
 	ez_dbrowreplace
-	ez_dbseek
 	ez_dbseek_by_tag
 	ez_dbseek_by_tag_array
 	ez_dbseek_by_tag_id
 	ez_dbseek_by_tag_id_array
-	ez_dbselect
-	ez_dbsetorder
 	ez_dbskip
 	ez_dbuse
 	ez_free_result

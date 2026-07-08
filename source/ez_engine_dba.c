@@ -9,7 +9,7 @@ extern s32 _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buffer, u32 
 extern s32 _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
 extern EZ_WORKAREA* _ez_get_workarea(u64 h);
 extern u64 ez_util_compute_hash(EZ_WORKAREA* wa, ez_pcvoid data, u32 len);
-
+extern void ez_io_poll(void);
 /**
  * ez_build_search_key
  * Search Key Helper: Constructs a query-specific Key (excluding RowID) 
@@ -169,27 +169,56 @@ EZ_API EZ_STATUS ez_dbget_batch_alloc(u64 h, EZ_RESULT_SET* out_set, ez_pcvoid k
 /**
  * _ez_idx_bulk_insert
  * Synchronized Index Update: Appends new nodes to the index file during batch record additions.
+ * 🚀 DEFENSIVE UPGRADE: Filters out logically deleted rows (MSB set) and compresses layout
+ * before streaming data down onto the physical EDX ring tracking nodes.
  */
 void _ez_idx_bulk_insert(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid buffer, u32 count) {
     if (!wa || !tag || !buffer || count == 0) return;
     
     ez_pvoid hIdx = (tag->h_slot > 0) ? ((ez_pvoid*)wa->_runtime_res)[tag->h_slot-1] : wa->io.hIndex;
-    if (!hIdx || hIdx == (ez_pvoid)-1) return;
+    if (!hIdx || hIdx == (ez_pvoid)INVALID_HANDLE_VALUE) return;
 
     u32 node_size = tag->key_len + 8;
+    
+    /* 🚀 MEMORY CHASSIS BUFFER: Aligned allocation to accommodate full block transaction */
     ez_pchar idx_batch = (ez_pchar)malloc(count * node_size);
     if (!idx_batch) return;
 
+    u32 valid_count = 0;
+
     for (u32 i = 0; i < count; i++) {
+        /* Byte-granular stride calculation to map incoming batch sequence pointers */
         EZ_RECORD* p_rec = (EZ_RECORD*)((u8*)buffer + (i * wa->rec_size));
-        ez_pchar p_node = idx_batch + (i * node_size);
         
-        /* Concatenate composite keys and RowID */
+        /* 🛡️ HARDCORE LOGICAL VALVE: Inspect the MSB bit configuration standard.
+         * If the row carries a Clipper/xBase soft-deletion signature, drop it instantly from indexing. */
+        if (p_rec->_row_id & 0x8000000000000000ULL) {
+            dbg_print("[INDEX_GUARD] Dropped logically deleted RowID: %llu from tag: %s", 
+                      (p_rec->_row_id & ~0x8000000000000000ULL), tag->tag_name);
+            continue; 
+        }
+
+        /* 🚀 IN-PLACE COMPACTION: Stream clean keys into the dense compacted matrix layout */
+        ez_pchar p_node = idx_batch + (valid_count * node_size);
         _internal_build_node(tag, p_rec, p_node);
+        valid_count++;
     }
 
-    if (_platform_write_raw(hIdx, tag->root_ptr + (tag->node_count * node_size), idx_batch, count * node_size) == EZ_SUCCESS)
-        tag->node_count += count;
+    /* 🚀 ATOMIC STREAM ENGINE: Only dispatch disk transaction if active surviving rows exist */
+    if (valid_count > 0) {
+        u64 append_offset = tag->root_ptr + ((u64)tag->node_count * node_size);
+        
+        if (_platform_write_raw(hIdx, append_offset, idx_batch, valid_count * node_size) == EZ_SUCCESS) {
+            /* Rigid accounting update aligned precisely with flashed hardware transactions */
+            tag->node_count += valid_count;
+        } else {
+            err_log("🚨 Critical EDX Index Flush Denied on Tag: %s", tag->tag_name);
+        }
+        
+        /* 🚀 COMPLETION BARRIER: Harvest completion slots before liberating batch memory context */
+       
+        ez_io_poll(); 
+    }
         
     free(idx_batch);
 }
