@@ -44,6 +44,10 @@ AI 必須對發射端（Submission / Input）與收割端（Completion / Output�
 * **拒絕無痛認錯（Ban Empty Apologies）：**
   AI 嚴禁使用「我非常抱歉、這是我嚴重的疏忽、你說得對」等空泛詞彙來敷衍開發者。AI 必須直接針對代碼的幾何拓撲與二進位邊界進行客觀是非論證，若無物理翻車點，必須剛性宣示「原代碼完全成立，無需任何修改」。
 
+## 9. 代碼基礎邏輯的推理協議（Inference protocol for basic code logic）
+* **相對性的函數規則（Relativity of function rules）：**
+  如 lock 就會有 unlock, new 就會有 delete, alloc 就會有 free. entry 就會有 exit 等相對性 的coding 原則。
+
 ```c
 /* ===================================================================== */
 /* 🧱 PROTOCOL ENFORCEMENT CHECKLIST (100% VERIFIED)                     */
@@ -51,4 +55,5 @@ AI 必須對發射端（Submission / Input）與收割端（Completion / Output�
 /* 1. LANGUAGE ISOLATION : Internal Comments [100% EN] | External [100% ZH] */
 /* 2. ABI LAYOUT AUDIT   : Checked with target mode's official kernel spec? */
 /* 3. HARDWARE ALIGNMENT : Vectorized Stride & Byte-granular calculation?*/
+/* 4. BASIC CODE LOGIC : Inference protocol                              */
 /* ===================================================================== */  

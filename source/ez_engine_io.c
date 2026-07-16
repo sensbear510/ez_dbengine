@@ -17,11 +17,12 @@
 #define EZ_ENGINE_EXPORTS
 #include <stdio.h>
 #include <string.h>
+#include <malloc.h>
 #include "ez_engine.h"
 #include "ez_engine_io.h"
-#include <malloc.h>
 
-static void _ez_internal_auto_boot(void);
+
+static void _ez_internal_auto_boot(s32 force_mode);
 
 #ifdef _DEBUG
 #define EZ_DEBUG_PRINT(level, fmt, ...) dbg_print("[%s] " fmt, level, ##__VA_ARGS__)
@@ -259,12 +260,17 @@ static struct iovec g_io_buf_desc __attribute__((unused));
 #endif
 
 extern EZ_STATE_OBSERVER g_ez_observer;
+static s32 _platform_unlock_file(ez_pvoid hFile);
 
 static void _io_slot_recycle(u32 idx) {
     if (idx >= EZ_MAX_IO_SLOTS)
         return;
 
     EZ_IO_SLOT *s = &g_io_ring[idx];
+
+    if (s->m_pfd_h != NULL && s->m_pfd_h != INVALID_HANDLE_VALUE) {
+        _platform_unlock_file(s->m_pfd_h);
+    }
     u32 mode = s->m_u_io_ctx.m_st_ctx.m_u32_mode;
 
     /* Physical Memory Liberation (Essential for high-rate sensor data) */
@@ -572,6 +578,26 @@ INIT_DONE:
 
     _ez_io_internal_unlock();
     return (g_io_final_mode == -2) ? EZ_ERR_IO_INIT : EZ_SUCCESS;
+}
+
+static s32 _platform_unlock_file(ez_pvoid hFile) {
+    #ifdef _WIN32
+        OVERLAPPED ov = {0};
+        return UnlockFileEx((HANDLE)hFile, 0, MAXDWORD, MAXDWORD, &ov) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
+    #else
+        struct flock fl;
+        memset(&fl, 0, sizeof(fl));
+        fl.l_type   = F_UNLCK;   /* F_UNLCK releases the exclusive byte-range lock */
+        fl.l_whence = SEEK_SET;  /* Calculate offset from the beginning of the file */
+        fl.l_start  = 0;         /* Starting offset */
+        fl.l_len    = 0;         /* 0 specifies unlocking the entire address space to EOF */
+
+        if (fcntl((int)(intptr_t)hFile, F_SETLK, &fl) == -1) {
+            return EZ_ERR_IO_ERROR;
+        }
+        return EZ_SUCCESS;
+        // Linux/Mac ...
+    #endif
 }
 
 // Modified locking logic
@@ -973,6 +999,71 @@ static EZ_IO_SLOT *_get_io_slot(u32 *out_idx) {
     return NULL; /* All slots are currently PENDING or BUSY */
 }
 
+/* ================================================================ */
+/* PROTOCOL ENFORCEMENT: INTEGRATED EXHAUSTIVE EXPONENTIAL BACKOFF  */
+/* ================================================================ */
+
+/**
+ * @brief Reacquires an IO slot by scaling spin duration and yielding the time slice.
+ * @note Seamlessly integrates with the existing EZ_CPU_RELAX architecture.
+ */
+static EZ_IO_SLOT* _reacquire_io_slot_integrated(u32 *out_idx, s32 *out_status) {
+    u32 spin_budget = 1;
+    u32 total_waited_ms = 0;
+    const u32 ARCHITECTURAL_TIMEOUT_MS = 5000;
+
+    #ifdef _WIN32
+        ULONGLONG start_tick = GetTickCount64();
+    #else
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        u64 start_tick = (u64)ts.tv_sec * 1000 + (ts.tv_nsec / 1000000);
+    #endif
+
+    while (1) {
+        /* Force kernel completion queue harvest to release locked pending slots */
+        ez_io_poll();
+
+        /* Re-probe the atomic allocator probe */
+        EZ_IO_SLOT *s = _get_io_slot(out_idx);
+        if (s) {
+            *out_status = EZ_SUCCESS;
+            return s; 
+        }
+
+        /* Phase 1: Progressive Relaxation - Use existing hardware-level relaxation budget */
+        if (spin_budget < EZ_IO_SPIN_THRESHOLD) {
+            for (u32 i = 0; i < spin_budget; i++) {
+                EZ_CPU_RELAX(); /* Trigger your native assembly instruction fence */
+            }
+            spin_budget <<= 1; /* Exponentially expand spin width to buffer bus contention */
+        } 
+        /* Phase 2: Microsecond-Scale OS Rescheduling (The ultimate efficiency peak) */
+        else {
+            #ifdef _WIN32
+                /* Relinquish CPU slice strictly to threads ready to harvest on the same core */
+                SwitchToThread(); 
+                ULONGLONG current_tick = GetTickCount64();
+                total_waited_ms = (u32)(current_tick - start_tick);
+            #else
+                /* Force the POSIX scheduler to route execution to the slot recycling thread */
+                sched_yield(); 
+                struct timespec curr_ts;
+                clock_gettime(CLOCK_MONOTONIC, &curr_ts);
+                u64 current_tick = (u64)curr_ts.tv_sec * 1000 + (curr_ts.tv_nsec / 1000000);
+                total_waited_ms = (u32)(current_tick - start_tick);
+            #endif
+            spin_budget = 1; /* Reset budget to immediate-grab phase post-yield */
+
+            /* Phase 3: Architectural Safety Wall */
+            if (total_waited_ms >= ARCHITECTURAL_TIMEOUT_MS) {
+                dbg_print("🚨 [DRV_TIMEOUT] Saturated ring buffer failed to recover after %u ms.\n", total_waited_ms);
+                *out_status = EZ_ERR_IO_SUBMIT;
+                return NULL;
+            }
+        }
+    }
+}
 
 #if defined(_WIN32)
 /**
@@ -1052,7 +1143,7 @@ static void _linux_uring_wait_specific() {
 /* ===================================================================== */
 static EZ_STATUS _platform_io_raw_executor(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size, ez_bool is_write) {
     if (g_io_final_mode < 0) {
-        _ez_internal_auto_boot();
+        _ez_internal_auto_boot(EZ_IO_MODE_AUTO);
         if (g_io_final_mode < 0) return EZ_ERR_IO_INIT;        
     }
 
@@ -1066,46 +1157,19 @@ static EZ_STATUS _platform_io_raw_executor(ez_pvoid hFile, u64 offset, ez_pvoid 
         u8* current_user_ptr = user_ptr + processed;
 
         u32 idx = 0;
-        EZ_IO_SLOT *s = _get_io_slot(&idx); /* Lock-free atomic slot allocation via CAS */
-        u32 spin_count = 0;
-        /**
-         * Enforce a continuous harvest synchronization barrier during ring saturation.
-         * Actively poll the completion queue to drive hardware DMA flushes until 
-         * an idle slot is successfully reclaimed. Immediate return is prohibited 
-         * to prevent transaction truncation and un-reclaimed slot leaks.
-         */
-        while (!s) {
-            /* Force actively polling the completion queue to harvest finished hardware tracks */
-            ez_io_poll();
-            
-            s = _get_io_slot(&idx);
-         
-            if (!s) {
-                /* Hardcore Hardware Backoff Strategy for Multi-threaded Lock-free Rings */
-                if (spin_count < EZ_IO_SPIN_THRESHOLD) {
-                    /* Micro-spin: Relax CPU pipeline to maintain ultra-low latency response */
-                    EZ_CPU_RELAX();
-                    spin_count++;
-                } else {
-                    #if defined(_WIN32)
-                        /* Macro-backoff: Yield quantum to allow I/O completion threads to catch up */
-                        SleepEx(1, TRUE);
-                    #else
-                        /* Relax thread scheduling edge to clear hardware congestion on POSIX */
-                        usleep(1000);
-                    #endif
-                    spin_count = 0; /* Reset backoff stage */
-                }
-            }
-        }
+        s32 alloc_status = EZ_SUCCESS;
 
+        EZ_IO_SLOT *s = _reacquire_io_slot_integrated(&idx,&alloc_status); /* Lock-free atomic slot allocation via CAS */
+        if (!s) return alloc_status;
+        
         s->m_pfd_h = hFile;
+        s->m_u64_offset = current_offset; 
+        s->m_u32_length = chunk;          
+
         EZ_ATOMIC_SET(&s->m_vu32_status, EZ_IO_PENDING);
 
         /* Dual-path driver context routing */
         if (is_write) {
-            s->m_u64_offset = current_offset; 
-            s->m_u32_length = chunk;          
             memcpy((u8*)s->m_pbuffer, current_user_ptr, chunk);            
 
             if (EZ_SUCCESS != _io_internal_submit(idx, ez_true)) {            
@@ -1201,20 +1265,24 @@ EZ_API EZ_STATUS _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, 
     return _platform_io_raw_executor(hFile, offset, (ez_pvoid)buf, len, ez_true);
 }
 
-/* The internal initialization is hidden and not exposed to the outside world to prevent unauthorized calls. */
-static void _ez_internal_auto_boot(void) {
-    /* Here, call your ez_io_init and pass in the AUTO mode. */
-    // if linux turn to detected mode else use legacy */
+/**
+ * _ez_internal_auto_boot
+ * Platform-rigid bootstrapper overriding dynamic mode selection.
+ * Forces Apple eco-system (macOS/iOS) to directly lock into legacy kqueue path,
+ * bypassing invalid dynamic dynamic hardware probing.
+ */
+static void _ez_internal_auto_boot(s32 forced_mode) {
+    s32 final_target_mode = forced_mode;
 
-    /*
-    #if defined(_linux__)
-        ez_io_init(EZ_IO_MODE_AUTO);
-    #elif
-        ez_io_init(EZ_IO_MODE_LEGACY);
+    /* 🍏 HARDWARE OVERRIDE COMPILER SANCTION
+     * If the compiler target is detected as macOS (__APPLE__) or iOS,
+     * instantly strip dynamic engine capabilities and force the core into LEGACY (kqueue). */
+    #if defined(__APPLE__)
+        final_target_mode = EZ_IO_MODE_LEGACY; /* Apple environment possesses zero-compromise kqueue lock */
     #endif
-    */
 
-    ez_io_init(EZ_IO_MODE_AUTO);
+    /* Fire the platform unified initialization engine with the secured mode constraint */
+    ez_io_init(final_target_mode);
 }
 
 static void _ez_engine_core_init(void) {
@@ -1232,22 +1300,25 @@ static void _ez_engine_core_init(void) {
 
 
 #if defined(_WIN32)
-/* Windows dedicated entry*/
-BOOL APIENTRY DllMain(HMODULE h, DWORD reason, LPVOID lp) {
-    if (reason == DLL_PROCESS_ATTACH) {
-        DisableThreadLibraryCalls(h);
-        _ez_engine_core_init();
-        _ez_internal_auto_boot();
+    /* Windows dedicated entry - DllMain */
+    BOOL APIENTRY DllMain(HMODULE h, DWORD reason, LPVOID lp) {
+        if (reason == DLL_PROCESS_ATTACH) {
+            DisableThreadLibraryCalls(h);
+            _ez_engine_core_init();
+            
+            /* Windows Path: Pass AUTO mode to allow dynamic IoRing / IOCP probing */
+            _ez_internal_auto_boot(EZ_IO_MODE_AUTO);
+        }
+        (void)lp;
+        return TRUE;
     }
-    (void *)lp;
-    return TRUE;
-}
 #elif defined(__GNUC__) || defined(__clang__) || defined(__APPLE__)
-/* * Covers Android (Linux Kernel), macOS, iOS (Darwin),
- * and all embedded Linux environments using GCC/Clang
- */
-void __attribute__((constructor)) _ez_platform_boot(void) {
-    _ez_engine_core_init();
-    _ez_internal_auto_boot();
-}
+    /* 🚀 GNU/Clang Constructors covering Android, Linux, macOS, and iOS */
+    void __attribute__((constructor)) _ez_platform_boot(void) {
+        _ez_engine_core_init();
+        
+        /* Cross-platform Path: Forces AUTO mode. 
+        * If compiled on macOS/iOS, the preprocessor inside will auto-downgrade it to LEGACY safely. */
+        _ez_internal_auto_boot(EZ_IO_MODE_AUTO);
+    }
 #endif

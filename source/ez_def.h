@@ -106,11 +106,11 @@ typedef vu32* pvu32;
 typedef char           ez_char;    
 typedef unsigned char  ez_u8;      
 typedef char           ez_utf8;    
-typedef void* ez_pvoid;         
-typedef const void* ez_pcvoid;  
+typedef void*          ez_pvoid;         
+typedef const void*    ez_pcvoid;  
 typedef void           ez_void;
-typedef char* ez_pchar;
-typedef const char* ez_pcstr; 
+typedef char*          ez_pchar;
+typedef const char*    ez_pcstr; 
 
 typedef u8* ez_pstr;
 
@@ -275,15 +275,10 @@ ez_static_assert(sizeof(EZ_TAG_INFO) == EZ_TAG_INFO_SIZE, "TAG_INFO_MUST_BE_256_
  * Header Physical Space Audit
  */
 #define EZ_PAGE_SIZE            4096
-#define EZ_MAX_RECORD_SIZE      EZ_PAGE_SIZE
+#define EZ_IO_BLOCK_SIZE        65536
+#define EZ_IO_BLOCK_MASK        (EZ_IO_BLOCK_SIZE - 1)
+#define EZ_MAX_RECORD_SIZE      EZ_IO_BLOCK_SIZE
 #define EZ_META_SIZE            24      /* Fixed Hidden Header: _hash(8) + _row(8) + _link(8) */
-#if defined(_WIN32) || defined(__linux__)
-    #define EZ_MIN_RECORD_SIZE      256    
-#else
-    #define EZ_MIN_RECORD_SIZE      64    
-#endif
-
-
 
 #define EZ_HEADER_BASE_SIZE     40   /* magic(4)+rec(4)+total(8)+ptr(8)+hash(4)+count(4)+flags(4)+pad(4) */
 #define EZ_TAG_POOL_SIZE        2048 /* 8 Tags * 256B */
@@ -310,20 +305,20 @@ ez_static_assert(sizeof(EZ_TAG_INFO) == EZ_TAG_INFO_SIZE, "TAG_INFO_MUST_BE_256_
 #define EZ_FINGERPRINT_SIZE_BY(wa) ((wa)->rec_size - 8)
 #define EZ_RECORD_OFFSET(wa, n)    ((u64)(wa)->data_start_ptr + (((u64)(n) - 1) * (u64)(wa)->rec_size))
 #define EZ_DATA_SIZE_BY(wa)        (EZ_RECORD_SIZE_BY(wa) - EZ_META_SIZE)
-#define EZ_IO_BLOCK_SIZE        65536
-#define EZ_IO_BLOCK_MASK        (EZ_IO_BLOCK_SIZE - 1)
 
 #define EZ_HEADER_FINAL_PAD   (EZ_IO_BLOCK_SIZE - EZ_HEADER_BASE_SIZE - EZ_TAG_POOL_SIZE - EZ_FDT_POOL_SIZE)
 
 
 /* --- Physical Sector Alignment --- */
 /* Universal 4K base for sector-aligned DMA I/O */
-#define EZ_IO_SECTOR_SIZE    4096
+#define EZ_IO_SECTOR_SIZE   4096
 #define EZ_SECTOR_MASK (EZ_IO_SECTOR_SIZE - 1)
+
+#define EZ_ALIGN_BYTE       8
 
 
 /**
- * [4] EZ_HEADER (4096B Metadata Cache)
+ * [4] EZ_HEADER 
  * Physical calibration for Page 0 alignment.
  */
 EZ_PACKED_START
@@ -339,13 +334,12 @@ typedef struct {
     
     EZ_TAG_INFO inline_tags[EZ_MAX_TAGS]; /* 8 Index tags (1024B) */
     EZ_FIELD_NODE fdt_pool[EZ_MAX_FDT_NODES]; /* 94 Field nodes (6016B) */
-    /* 65536 - 4(magic) - 4(rec_size) - 8(total) - 8(data_start) 
-       - 4(hash) - 4(count) - 4(flags) - 4(align) 
-       - 1024(inline_tags) - 6016(fdt_pool) = 58456 字節 */    
-    u8  _header_final_pad[EZ_HEADER_FINAL_PAD]; /* Final 24B Padding */
+
 } EZ_ATTR_PACKED EZ_HEADER;
 EZ_PACKED_END
-ez_static_assert(sizeof(EZ_HEADER) == EZ_IO_BLOCK_SIZE, "HEADER_ALIGNMENT_FAILURE_MUST_BE_65536");
+// sizeof(EZ_HEADER) == 8104 
+ez_static_assert(sizeof(EZ_HEADER) % 8 == 0, "EZ_HEADER size must be 8-byte aligned!");
+
 
 /**
  * [6] Result Set (64-bit Boundary)
@@ -410,37 +404,50 @@ EZ_PACKED_END
  * [8] EZ_WORKAREA (Exact 8192B)
  * PAGE_ALIGNED WorkArea for high-concurrency database operations.
  */
-#define EZ_WORKAREA_SIZE_128K     131072  /* 128KB = 2 * 64K Hardware Blocks */
+/**
+ * [8] EZ_WORKAREA (Lightweight Logical Control Workspace)
+ * 🚀 Fully optimized to align perfectly on an 8-byte CPU grid under pack(1).
+ * Eliminates misaligned memory access penalties for 64-bit pointers and integers.
+ */
 EZ_PACKED_START
-typedef union EZ_ATTR_PACKED {
+typedef struct EZ_ATTR_PACKED {
+    EZ_HEADER header;           /* Offset: 0 | Size: 8104 Bytes (Perfect 8B aligned) */
+    
     struct EZ_ATTR_PACKED {
-        EZ_HEADER header;           /* Page 0 Cache (4096B) */
-        struct EZ_ATTR_PACKED {
-            ez_pvoid  hFile;
-            ez_pvoid  hIndex;
-            u32       io_mode;
-            ez_pvoid  hRing;
-        } io;                       
-        u64       data_start_ptr; 
-        u64       total_recs;     
-        u64       current_rec;    
-        u32       rec_size;       
-        s32       current_order;  
-        ez_bool   eof;            
-        ez_bool   bof;            
-        ez_bool   found;          
-        u8        _runtime_res[64]; 
-        EZ_GHOST_SLOT ghost_buffer[16]; 
-        u32       ghost_ptr;
-        u32       _res_align; 
-        EZ_CATCH_SLOT catch_pool[20];
-    }; 
-    u8 _raw_padding[EZ_WORKAREA_SIZE_128K]; /* Steel outer shell forcing exact 128KB layout */    
+        ez_pvoid  hFile;        /* Offset: 8104 | Size: 8B */
+        ez_pvoid  hIndex;       /* Offset: 8112 | Size: 8B */
+        ez_pvoid  hRing;        /* Offset: 8120 | Size: 8B (Moved up for alignment) */
+        u32       io_mode;      /* Offset: 8128 | Size: 4B */
+        u32       _io_pad;      /* Offset: 8132 | Size: 4B (Explicit 8B alignment pad) */
+    } io;                       /* Total Size: 32 Bytes (Perfect 8B aligned) */
+    
+    u64       data_start_ptr;   /* Offset: 8136 | Size: 8B */
+    u64       total_recs;       /* Offset: 8144 | Size: 8B */
+    u64       current_rec;      /* Offset: 8152 | Size: 8B */
+    u32       rec_size;         /* Offset: 8160 | Size: 4B */
+    s32       current_order;    /* Offset: 8164 | Size: 4B */
+    
+    ez_bool   eof;              /* Offset: 8168 | Size: 1B */
+    ez_bool   bof;              /* Offset: 8169 | Size: 1B */
+    ez_bool   found;            /* Offset: 8170 | Size: 1B */
+    u8        _bool_pad[5];     /* Offset: 8171 | Size: 5B (Aligns the next member to 8B boundary) */
+    
+    u8        _runtime_res[64]; /* Offset: 8176 | Size: 64B */
+    
+    EZ_GHOST_SLOT ghost_buffer[16]; /* Offset: 8240 | Size: 16 * 12B = 192B */
+    
+    u32       ghost_ptr;        /* Offset: 8432 | Size: 4B */
+    u32       _res_align;       /* Offset: 8436 | Size: 4B (Combines with ghost_ptr for 8B) */
+    
+    EZ_CATCH_SLOT catch_pool[20];   /* Offset: 8440 | Size: 20 * 144B = 2880B */
 } EZ_WORKAREA; 
 EZ_PACKED_END
 
-ez_static_assert(sizeof(EZ_WORKAREA) == EZ_WORKAREA_SIZE_128K, "WA_MISMAPPED_MUST_BE_EXACTLY_128KB");
-ez_static_assert((sizeof(EZ_WORKAREA) % EZ_IO_BLOCK_SIZE) == 0, "WA_MUST_BE_64K_BLOCK_Granularity_ALIGNED");
+/* Rigorous static assertion checking to ensure no alignment regressions */
+ez_static_assert(sizeof(EZ_WORKAREA) % 8 == 0, "EZ_WORKAREA must be 8-byte aligned!");
+
+/* Enforce only 8-byte boundary alignment to optimize memory access */
+ez_static_assert(sizeof(EZ_WORKAREA) % 8 == 0, "EZ_WORKAREA must be 8-byte aligned!");
 
 /**
  * EZ_WORKTABLE Slot (32 Bytes)
@@ -481,10 +488,10 @@ typedef int32_t EZ_STATUS;
 #define EZ_ERR_IO_SUBMIT    -102  /* Slot submission failed */
 #define EZ_ERR_IO_ERROR     -110  /* Physical disk IO error */
 #define EZ_ERR_IO_PENDING   -111  /* Slot busy/Pending */
-#define EZ_ERR_IO_FULL      -113  /* Slot Full */
-#define EZ_IO_BUSY          -114  /* I*/
-#define EZ_ERR_IO_LOCKED    -115  /* Writing IO block error */
-#define EZ_ERR_INIT_FAILED  -116  /* IORing buffer registered failed*/
+#define EZ_ERR_IO_FULL      -114  /* Slot Full */
+#define EZ_IO_BUSY          -115  /* I*/
+#define EZ_ERR_IO_LOCKED    -116  /* Writing IO block error */
+#define EZ_ERR_INIT_FAILED  -117  /* IORing buffer registered failed*/
 #define EZ_ERR_INVALID_GEOMETRY -118 /* Critical geometry rollback detected! Write blocked.*/
 #define EZ_ERR_INVALID_ORDER -120 /* Invalid index order */
 #define EZ_ERR_INVALID_HANDLE -130 /* Invalided handle */
@@ -526,7 +533,7 @@ EZ_PACKED_END
 ez_static_assert(sizeof(EZ_RECORD) == EZ_META_SIZE, "META_HEADER_MUST_BE_24_BYTES");
 ez_static_assert(offsetof(EZ_RECORD, data) == EZ_META_SIZE, "DATA_PAYLOAD_MUST_START_AT_OFFSET_24");
 
-#define EZ_HEADER_SIZE      EZ_IO_BLOCK_SIZE  
+#define EZ_HEADER_SIZE      8104   
 #define EZ_DATA_START_PTR   EZ_HEADER_SIZE 
 #define EZ_BATCH_CACHE      8192    /* Vectorized buffer size (2 Pages) */
 #define EZ_WORKAREA_SIZE    (EZ_PAGE_SIZE * 2)

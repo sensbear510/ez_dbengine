@@ -112,24 +112,59 @@ static inline ez_pchar ez_trim_crlf(ez_pchar s) {
      return s;    
 }
 
+/**
+ * ez_is_field_external_blob
+ * Query FDT by field name
+ * Determine whether the binary (Type B) field requires the ZBF external side channel to be activated because it is larger than 64KB.
+ */
+static inline ez_bool ez_is_field_external_blob(EZ_WORKAREA* wa, const ez_char* fieldname) {
+    if (!wa || !fieldname) return ez_false;   
+    
+    for (u32 i = 0; i < wa->header.field_count; i++) {
+        EZ_FIELD_NODE* f = &wa->header.fdt_pool[i];
+        if (strcmp((const char*)f->name, fieldname) == 0) {            
+            if (f->type == 'B' && f->len > EZ_IO_BLOCK_SIZE) {
+                return ez_true; /* Use external files */
+            }
+            break;
+        }
+    }
+    return ez_false; /* Stored in EBF */
+}
+
 /* ===================================================================== */
 /* 🚀 UNIFIED STRIDE SCALE ENGINE (100% PURE ARITHMETIC & NO MACRO HELL) */
 /* ===================================================================== */
+/**
+ * ez_align_stride
+ * Aligns record stride on an 8-byte boundary to guarantee single-cycle 
+ * bus access for 64-bit systems and optimal performance on 32-bit systems.
+ * No more 512B sector scaling constraints are required.
+ */
 static inline u32 ez_align_stride(u32 raw_len) {
-    u32 x = raw_len + 24; /* 24B Fixed Engine Metadata Header */
+    u32 x = raw_len + EZ_META_SIZE; /* Data size + 24B Fixed Engine Metadata Header */
 
-    if (x <= 64)   return 64;
-    if (x >  2048) return (x + 4095) & ~4095; /* Scale out to 4K factor directly */
-
-    /* 🌟 Bit Flood Fill: Parallel bit scaling without platform includes */
-    x--;
-    x |= x >> 1;
-    x |= x >> 2;
-    x |= x >> 4;
-    x |= x >> 8;
-    x |= x >> 16;
-    return x + 1;
+    /* Round up to the nearest multiple of 8 */
+    return (x + 7) & ~7;    
 }
+
+//static inline u32 ez_align_stride(u32 raw_len) {
+//    u32 x = raw_len + 24; /* 24B Fixed Engine Metadata Header */
+//
+//    if (x <= 64)   return 64;
+//    if (x >  2048) return (x + 4095) & ~4095; /* Scale out to 4K factor directly */
+//
+//    /* 🌟 Bit Flood Fill: Parallel bit scaling without platform includes */
+//    x--;
+//    x |= x >> 1;
+//    x |= x >> 2;
+//    x |= x >> 4;
+//    x |= x >> 8;
+//    x |= x >> 16;
+//    return x + 1;    
+//}
+
+
 
 /**
  * _ez_internal_parse_fields
@@ -442,53 +477,33 @@ EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_NODE* map) {
         strncpy((ez_pchar)fdt[f_idx].name, map[f_idx].name, strlen(map[f_idx].name));
         fdt[f_idx].type = map[f_idx].type;
         if (map[f_idx].type == 'B') {
-            #ifdef EZ_HLS_BOOST
-                fdt[f_idx].len = sizeof(EZ_BLOB_PTR); /* 硬體加速版：強制 24 Bytes */
-            #else
-                fdt[f_idx].len = map[f_idx].len;      /* 軟體內嵌版：保留原始長度 */
-            #endif
+            if (map[f_idx].len > EZ_IO_BLOCK_SIZE) {                
+                fdt[f_idx].len = sizeof(EZ_BLOB_PTR); 
+            } else {                
+                fdt[f_idx].len = map[f_idx].len;      
+            }
         } else {
             fdt[f_idx].len = map[f_idx].len;
-        }         
+        }
+        
         fdt[f_idx].dec  = map[f_idx].dec;
-       fdt[f_idx].offset = current_offset;
+        fdt[f_idx].offset = current_offset;
      
         /* ✅ Instead, use fdt[f_idx].len for accumulation to ensure accurate entity length. */
         current_offset += fdt[f_idx].len;
         total_data_len += fdt[f_idx].len;
     }
     head.field_count = f_idx;
-    
+
     u32 optimal_size = ez_align_stride(total_data_len);
-    if (optimal_size == 0) return EZ_ERR_ROW_OVERFLOW;     
     head.rec_size = (u32)optimal_size;               
     
-    //EZ_WORKAREA wa = {0};
-    /* 🚀 ISOLATED FRESH CREATION PIPELINE: Bypass the IoRing executor layer entirely during initialization.
-       Directly commit the complete 64KB structural chassis via pure synchronous system APIs.
-       This satisfies the NT kernel's mandate while keeping your 128KB WorkArea alignment completely intact. */
-    #if defined(_WIN32)
-        wchar_t wpath[MAX_PATH];
-        MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, MAX_PATH);
-        HANDLE hFresh = CreateFileW(wpath, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
-        if (hFresh == INVALID_HANDLE_VALUE) return EZ_ERR_IO_ERROR;
-        
-        DWORD written = 0;
-        BOOL w_res = WriteFile(hFresh, &head, EZ_HEADER_SIZE, &written, NULL);
-        CloseHandle(hFresh);
-        return (w_res && written == EZ_HEADER_SIZE) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
-    #else
-        int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd == -1) return EZ_ERR_IO_ERROR;
-        ssize_t written = write(fd, &head, EZ_HEADER_SIZE);
-        close(fd);
-        return (written == (ssize_t)EZ_HEADER_SIZE) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
-    #endif
+    EZ_WORKAREA wa = {0};    
     /* Create new database terrain: Keep buffered to secure initial 64KB geometry layout safely */
-    //if (_platform_open(&wa, path, ez_false) != EZ_SUCCESS) return EZ_ERR_IO_ERROR;
-    //s32 res = _platform_write_sync(&wa, 0, &head, EZ_HEADER_SIZE);
-    //_platform_close(&wa);    
-    //return res;
+    if (_platform_open(&wa, path, ez_false) != EZ_SUCCESS) return EZ_ERR_IO_ERROR;
+    s32 res = _platform_write_sync(&wa, 0, &head, EZ_HEADER_SIZE);
+    _platform_close(&wa);    
+    return res;
 }
 
 /**
@@ -513,8 +528,6 @@ EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
         _platform_close(&peek_wa);
         return 0; 
     }
-
-    // _platform_close(&peek_wa); 
 
     if (tmp_hdr.magic != 0x00464245) return 0;
 
@@ -1011,7 +1024,10 @@ EZ_API EZ_STATUS ez_dbappend(u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim
        Inspect the FDT pool to filter out physical structural padding like 'zbf_sequence'. */
     u32 valid_data_fields = 0;
     for (u32 k = 0; k < wa->header.field_count; k++) {
-        if (strcmp(wa->header.fdt_pool[k].name, ZBF_SEQUENCE) != 0 && wa->header.fdt_pool[k].type != 0) {
+        /* Ensure we strictly ignore any structural corrupted or zero-padded nodes */
+        if (wa->header.fdt_pool[k].name[0] != '\0' && 
+            strcmp(wa->header.fdt_pool[k].name, ZBF_SEQUENCE) != 0 && 
+            wa->header.fdt_pool[k].type != 0) {
             valid_data_fields++;
         }
     }
@@ -1334,25 +1350,25 @@ EZ_API EZ_STATUS ez_dbrowreplace(u64 h, ez_pcvoid data, ez_pcstr delim) {
         EZ_FIELD_NODE* f = &wa->header.fdt_pool[i];
         
         if (f->type == 'B') {
-            ez_bool schema_is_external = (f->len > EZ_IO_BLOCK_SIZE); 
+
+            /* Invoke dynamic runtime evaluation bypass, removing all compile-time macros */
+            ez_bool schema_is_external = ez_is_field_external_blob(wa, (const ez_char*)f->name);
 
             if (schema_is_external) {
-                #ifdef EZ_HLS_BOOST
-                    /* Extract 24-byte structural asset pointer boundaries natively without extra params */
-                    EZ_BLOB_PTR* old_blob_ptr = (EZ_BLOB_PTR*)(old_rec->data + f->offset);
-                    EZ_BLOB_PTR* new_blob_ptr = (EZ_BLOB_PTR*)(new_rec->data + f->offset);
+                /* Cast and extract the 24-byte runtime EZ_BLOB_PTR descriptors cleanly */
+                EZ_BLOB_PTR* old_blob_ptr = (EZ_BLOB_PTR*)(old_rec->data + f->offset);
+                EZ_BLOB_PTR* new_blob_ptr = (EZ_BLOB_PTR*)(new_rec->data + f->offset);
 
-                    /* GUARD: Prevent unauthorized modifications targeting absolute disk offsets directly */
-                    if (new_blob_ptr->blob_offset != old_blob_ptr->blob_offset) {
-                        err_log("Geometry Violation: Unauthorized ZBF pointer mutation detected!");
-                        return EZ_ERR_FDT_TRACK_ALTERED;
-                    }
+                /* Defensive security gate: Prevent arbitrary mutation of absolute file offsets on disk */
+                if (new_blob_ptr->blob_offset != old_blob_ptr->blob_offset) {
+                    err_log("Geometry Violation: Unauthorized ZBF pointer mutation detected!");
+                    return EZ_ERR_FDT_TRACK_ALTERED;
+                }
 
-                    /* Continuity sync: Persist structural descriptor handles intact */
-                    new_blob_ptr->file_sequence = old_blob_ptr->file_sequence;
-                #endif
+                /* Synchronize active file sequence markers intact */
+                new_blob_ptr->file_sequence = old_blob_ptr->file_sequence;
             }
-        }
+        } 
     }
 
     /* 7. METADATA FINGERPRINT CALIBRATION: Synchronize logical indices, timestamp and verification signature */
@@ -1439,8 +1455,7 @@ EZ_API EZ_STATUS ez_dbalter(u64 h, ez_pcstr path, EZ_FIELD_NODE* new_map, EZ_MIG
     }
     wa->header.field_count = new_count;
     
-    u32 new_stride = ez_align_stride(final_data_len);
-    if (new_stride == 0) return EZ_ERR_ROW_OVERFLOW;
+    u32 new_stride = ez_align_stride(final_data_len);    
 
     if (new_stride != wa->header.rec_size) {
         need_reconstruct = ez_true; 
@@ -1715,14 +1730,7 @@ static EZ_STATUS _platform_open(EZ_WORKAREA* wa, ez_pcstr path, ez_bool mount_sc
         wchar_t wpath[MAX_PATH];
         MultiByteToWideChar(CP_UTF8, 0, (LPCSTR)path, -1, wpath, MAX_PATH); 
         DWORD dwCreation = mount_schema ? OPEN_EXISTING : CREATE_ALWAYS;  
-        DWORD dwFlagsAndAttributes = FILE_ATTRIBUTE_NORMAL;
-
-        /* 🚀 FLATTENED HARDWARE BRANCHING: Enforce direct unbuffered flags based strictly on active mode */
-        if (g_io_final_mode == EZ_IO_MODE_JET) {            
-            dwFlagsAndAttributes |= (FILE_FLAG_WRITE_THROUGH | FILE_FLAG_OVERLAPPED);
-        } else {
-            dwFlagsAndAttributes |= FILE_FLAG_OVERLAPPED;
-        }
+        DWORD dwFlagsAndAttributes = FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED  ;
 
         /* Standard unified asynchronous overlapped file controller assignment */
         wa->io.hFile = (ez_pvoid)CreateFileW(
@@ -1740,18 +1748,13 @@ static EZ_STATUS _platform_open(EZ_WORKAREA* wa, ez_pcstr path, ez_bool mount_sc
     #else
         /* POSIX (Linux / Android / iOS) Terminal Driver Configuration */
         int flags = O_RDWR;
-        if (mount_schema) {
-            /* Attach O_DIRECT exclusively for verified existing blocks */
-            flags |= O_DIRECT; 
-        } else {
+        if (!mount_schema) {
             /* Standard buffered flags for fresh physical canvas generation */
             flags |= (O_CREAT | O_TRUNC); 
         }
         
         wa->io.hFile = (ez_pvoid)(intptr_t)open((const char*)path, flags, 0644);    
         if (mount_schema && (intptr_t)wa->io.hFile == -1) {
-            /* Fallback channel if filesystem explicitly rejects raw O_DIRECT context */
-            flags &= ~O_DIRECT;
             wa->io.hFile = (ez_pvoid)(intptr_t)open((const char*)path, flags, 0644);
         }
         if ((intptr_t)wa->io.hFile == -1) return EZ_ERR_NOT_FOUND;

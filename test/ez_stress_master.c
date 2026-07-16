@@ -166,9 +166,10 @@ int main() {
         { "low",          'N',  8, 2 }, 
         { "close",        'N',  8, 2 }, 
         { "diff",         'N',  8, 2 }, 
-        { "trade_count",  'N',  8, 0 }        
+        { "trade_count",  'N',  8, 0 },        
+        { {0},              0,  0, 0 }
     };
-    //{ {0},              0,  0, 0 }
+    
 
     dbg_print("=== EDB 2.0 Physical Stress Test: Calibration & API Alignment ===");
     
