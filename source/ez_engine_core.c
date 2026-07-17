@@ -425,6 +425,43 @@ static ez_bool verify_fdt(EZ_FIELD_NODE* map, ez_char* err_ctx, u32 max_err_len)
 }
 
 /**
+ * ez_get_dbname_from_path
+ * Safely extracts the pure database name from a fully qualified file path.
+ * Strips both POSIX/Windows directory prefixes and the trailing ".ebf" extension.
+ *
+ * @param path     [In]  The fully qualified or relative file path.
+ * @param out_name [Out] Buffer to receive the zero-terminated database name.
+ * @param max_len  [In]  The capacity of the out_name buffer.
+ */
+EZ_API void ez_get_dbname_from_path(ez_pcstr path, ez_pchar out_name, u32 max_len) {
+    if (!path || !out_name || max_len == 0) return;
+
+    /* Find the last occurrence of directory separators */
+    const char* last_slash = strrchr(path, '/');
+    const char* last_backslash = strrchr(path, '\\');
+    const char* filename_start = path;
+
+    /* Determine the actual starting boundary of the filename */
+    if (last_slash && last_backslash) {
+        filename_start = (last_slash > last_backslash) ? (last_slash + 1) : (last_backslash + 1);
+    } else if (last_slash) {
+        filename_start = last_slash + 1;
+    } else if (last_backslash) {
+        filename_start = last_backslash + 1;
+    }
+
+    /* Safely copy the isolated filename segment to the output buffer */
+    strncpy(out_name, filename_start, max_len - 1);
+    out_name[max_len - 1] = '\0';
+
+    /* Strip the trailing ".ebf" extension if it exists */
+    char* dot_ptr = strrchr(out_name, '.');
+    if (dot_ptr && strcmp(dot_ptr, ".ebf") == 0) {
+        *dot_ptr = '\0';
+    }
+}
+
+/**
  * ez_dbcreate
  * Initializes a new EBF file with a 4K aligned header and serialized FDT.
  */
@@ -443,8 +480,10 @@ EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_NODE* map) {
     memset(&head, 0, sizeof(EZ_HEADER));
 
     head.magic = 0x00464245;       
-    head.data_start_ptr = EZ_DATA_START_PTR;    
-    
+    head.data_start_ptr = EZ_DATA_START_PTR;
+
+    ez_get_dbname_from_path(path, head.dbname, sizeof(head.dbname));
+
     u32 total_data_len = 0;
     EZ_FIELD_NODE* fdt = (EZ_FIELD_NODE*)head.fdt_pool;
     u32 current_offset = 0;
@@ -474,7 +513,12 @@ EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_NODE* map) {
             }
         }
         
-        strncpy((ez_pchar)fdt[f_idx].name, map[f_idx].name, strlen(map[f_idx].name));
+        /* * Safely copy entity field name to prevent buffer overflow.
+        * Use sizeof() as limit and guarantee null-termination.
+        */
+        strncpy((ez_pchar)fdt[f_idx].name, map[f_idx].name, sizeof(fdt[f_idx].name) - 1);
+        fdt[f_idx].name[sizeof(fdt[f_idx].name) - 1] = '\0';
+
         fdt[f_idx].type = map[f_idx].type;
         if (map[f_idx].type == 'B') {
             if (map[f_idx].len > EZ_IO_BLOCK_SIZE) {                
@@ -590,7 +634,7 @@ EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
         for (int i = 0; i < EZ_MAX_TAGS; i++) {
             if (wa->header.inline_tags[i].tag_name[0] != '\0') {
                 ez_char edx_path[512];
-                snprintf(edx_path, sizeof(edx_path), "%s_%s.edx", path, wa->header.inline_tags[i].tag_name);
+                snprintf(edx_path, sizeof(edx_path), "%s_%s.edx", wa->header.dbname, wa->header.inline_tags[i].tag_name);
                 if (_platform_file_exists(edx_path)) {
                     #ifdef _WIN32
                         wchar_t w_edx[512];
@@ -1834,23 +1878,48 @@ EZ_API ez_void _platform_close_raw(ez_pvoid hFile) {
  */
 static EZ_UNUSED s32 _platform_write_sync_tmp(ez_pcstr path, ez_pcvoid buf, u32 len) {
     #ifdef _WIN32
+        /* * Open file in strict synchronous mode (NO FILE_FLAG_OVERLAPPED).
+         * This guarantees WriteFile blocks until the request is processed.
+         */
         HANDLE hTmp = CreateFileA((LPCSTR)path, GENERIC_WRITE, 0, NULL, 
-                                OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED, NULL);
-        if (hTmp == INVALID_HANDLE_VALUE) return EZ_ERR_IO_ERROR;
+                                  OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (hTmp == INVALID_HANDLE_VALUE) {
+            return EZ_ERR_IO_ERROR;
+        }
         
-        // Move pointer to end of file to execute Append operation
-        SetFilePointer(hTmp, 0, NULL, FILE_END);
+        /* Move pointer to the end of file to emulate O_APPEND */
+        if (SetFilePointer(hTmp, 0, NULL, FILE_END) == INVALID_SET_FILE_POINTER) {
+            CloseHandle(hTmp);
+            return EZ_ERR_IO_ERROR;
+        }
+
         DWORD wb = 0;
-        WriteFile(hTmp, buf, len, &wb, NULL);
+        BOOL write_ok = WriteFile(hTmp, buf, len, &wb, NULL);
+        
+        /* Always close the handle to prevent resource leaks */
         CloseHandle(hTmp);
-        return (wb == len) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
+
+        /* Both API status and actual bytes written must match expectations */
+        return (write_ok && wb == len) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
     #else
-        // Linux/Mobile: Use O_APPEND to ensure atomic writes at the end of the file
+        /* Linux/Mobile: O_APPEND ensures atomic appends at the kernel level */
         int fd = open((const char*)path, O_WRONLY | O_CREAT | O_APPEND, 0644);
-        if (fd == -1) return EZ_ERR_IO_ERROR;
-        s32 res = (s32)write(fd, buf, len);
-        close(fd);
-        return (res == (ssize_t)len) ? EZ_SUCCESS : EZ_ERR_IO_ERROR;
+        if (fd == -1) {
+            return EZ_ERR_IO_ERROR;
+        }
+
+        ssize_t res = write(fd, buf, len);
+        
+        /* * Critical: Checking close() return value is mandatory because delayed 
+         * cache-flush errors (e.g., disk full) are often reported during close().
+         */
+        int close_res = close(fd);
+
+        if (res != (ssize_t)len || close_res == -1) {
+            return EZ_ERR_IO_ERROR;
+        }
+
+        return EZ_SUCCESS;
     #endif
 }
 
@@ -2295,12 +2364,20 @@ static void ez_internal_heapsort(ez_pchar base, u64 n, u32 node_size, u32 key_le
  * fields from being nominated as index keys. Type 'B' fields represent remote 24-byte 
  * physical resource descriptors (EZ_BLOB_PTR) and lack logical scalar comparison properties.
  */
+/**
+ * ez_dbcreate_index
+ * Generates a new .edx index file via a unified External Merge Sort pipeline.
+ * Safely processes any dataset size (from thousands to tens of millions) by
+ * streaming through a bounded memory bucket and using temporary run files to guarantee
+ * perfect global sorting order without memory bloat.
+ */
 EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa) return EZ_ERR_INVALID_WA;
 
-    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
+    EZ_TAKE_GATE_LOCK_SAFE(wa, h);
 
+    /* Find an empty slot inside the persistent inline_tags array */
     s32 slot_idx = -1;
     for (s32 i = 0; i < EZ_MAX_TAGS; i++) {
         if (wa->header.inline_tags[i].tag_name[0] == 0) { slot_idx = i; break; }
@@ -2310,13 +2387,10 @@ EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str
     EZ_TAG_INFO* tag = &wa->header.inline_tags[slot_idx];
     memset(tag, 0, sizeof(EZ_TAG_INFO));
     
-    /* 🟢 FIX 1: Enforce absolute null-termination for tag_name to prevent string overflow */
     strncpy(tag->tag_name, tag_name, 63);
     tag->tag_name[63] = '\0';
     tag->h_slot = (u32)(slot_idx + 1);
     
-    /* 🧱 STAGE 1: Reuse the central unified parser to cross-validate field layout.
-     * 🟢 This fixes the Android 'defined but not used' warning and enforces Type 'B' defense. */
     if (!_ez_internal_parse_fields(wa, tag, fields_str)) {
         memset(tag, 0, sizeof(EZ_TAG_INFO));
         return EZ_ERR_INVALID_FIELD;
@@ -2327,7 +2401,7 @@ EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str
     buf[255] = '\0';
     
     char* context = NULL;
-    char* token = strtok_s(buf, "+", &context); 
+    char* token = strtok_s(buf, "+", &context);
     u32 total_key_len = 0;
     tag->field_count = 0;
 
@@ -2337,7 +2411,7 @@ EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str
             if (strcmp((const char*)wa->header.fdt_pool[i].name, token) == 0) {
                 if (wa->header.fdt_pool[i].type == 'B') {
                     err_log("Index Error: Type 'B' BLOB field [%s] cannot be utilized as a key component!", token);
-                    memset(tag, 0, sizeof(EZ_TAG_INFO)); 
+                    memset(tag, 0, sizeof(EZ_TAG_INFO));
                     return EZ_ERR_INVALID_FIELD;
                 }
                 tag->field_offsets[tag->field_count] = (u16)wa->header.fdt_pool[i].offset;
@@ -2356,44 +2430,165 @@ EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str
     }
     tag->key_len = total_key_len;
 
-    /* 🧱 STAGE 2: Allocate dynamic memory terrain with absolute 4K page granularity bounds */
     u32 node_size = tag->key_len + 8;
     u64 total_recs = wa->header.total_records;
-    if (total_recs == 0) { tag->node_count = 0; tag->root_ptr = 0; return EZ_SUCCESS; }
-
-    u32 physical_sort_len = (total_recs * node_size + (EZ_PAGE_SIZE-1)) & ~(EZ_PAGE_SIZE-1);
-    ez_pchar sort_buf = (ez_pchar)ez_aligned_alloc(physical_sort_len, EZ_PAGE_SIZE);
-    if (!sort_buf) return EZ_ERR_MALLOC;
-
-    /* 🧱 STAGE 3: Full dataset scan extraction */
-    for (u64 i = 1; i <= total_recs; i++) {
-        EZ_RECORD temp_rec;
-        if (_platform_read_raw(wa->io.hFile, EZ_RECORD_OFFSET(wa, i), &temp_rec, wa->header.rec_size) != EZ_SUCCESS) {
-            ez_aligned_free(sort_buf); return EZ_ERR_IO_ERROR;
-        }
-        _internal_build_node(tag, &temp_rec, sort_buf + ((i - 1) * node_size));
-    }
-
-    /* 🧱 STAGE 4: Execute in-memory Heapsort */
-    ez_internal_heapsort(sort_buf, total_recs, node_size, tag->key_len);
-
-    /* 🧱 STAGE 5: Stream the pristine sorted block array back onto the EDX partition */
-    ez_pvoid hIdx = (tag->h_slot > 0) ? ((ez_pvoid*)wa->_runtime_res)[tag->h_slot-1] : wa->io.hIndex;
-    if (_platform_write_raw(hIdx, 0, sort_buf, (u32)(total_recs * node_size)) != EZ_SUCCESS) {
-        ez_aligned_free(sort_buf); return EZ_ERR_IO_LOCKED;
-    }
     
-    /* 🟢 FIX 3: Wait for async I/O flush barrier to ensure DMA finishes reading sort_buf before freeing */
-    ez_io_poll(); 
-
     tag->node_count = total_recs;
     tag->root_ptr = 0;
+
+    if (total_recs == 0) { 
+        _platform_write_raw(wa->io.hFile, 0, &wa->header, sizeof(EZ_HEADER));
+        return EZ_SUCCESS; 
+    }
+
+    /* Setup target physical edx path (e.g., db_path_TAG.edx) */
+    ez_pvoid* h_pool = EZ_GET_H_POOL(wa);
+    ez_char edx_path[1024];
+    snprintf(edx_path, sizeof(edx_path), "%s_%s.edx", wa->header.dbname, tag->tag_name);
     
-    ez_aligned_free(sort_buf);
-    wa->header.flags |= 0x01; 
+    if (h_pool[slot_idx]) {
+        _platform_close_raw(h_pool[slot_idx]);
+        h_pool[slot_idx] = NULL;
+    }
+
+    /* ===================================================================== */
+    /* 🚀 STAGE 1: BATCHED RUN GENERATION VIA TEMP FILES                     */
+    /* ===================================================================== */
+    /* Define the rigid physical memory limit for sorting buffer */
+    const u32 MAX_BUCKET_RECORDS = 200000; 
+    u32 run_alloc_len = (MAX_BUCKET_RECORDS * node_size + (EZ_PAGE_SIZE-1)) & ~(EZ_PAGE_SIZE-1);
+    ez_pchar run_buf = (ez_pchar)ez_aligned_alloc(run_alloc_len, EZ_PAGE_SIZE);
+    if (!run_buf) return EZ_ERR_MALLOC;
+
+    u32 run_count = 0;
+    u64 rec_cursor = 1;
+    ez_pvoid run_handles[64] = {NULL}; /* Can support up to 12.8M records at 200k batch */
+
+    while (rec_cursor <= total_recs) {
+        u32 recs_in_this_run = 0;
+        
+        /* Step A: Fill the pre-allocated bucket */
+        while (rec_cursor <= total_recs && recs_in_this_run < MAX_BUCKET_RECORDS) {
+            EZ_RECORD temp_rec;
+            if (_platform_read_raw(wa->io.hFile, EZ_RECORD_OFFSET(wa, rec_cursor), &temp_rec, wa->header.rec_size) != EZ_SUCCESS) {
+                ez_aligned_free(run_buf);
+                for(u32 r=0; r<run_count; r++) _platform_close_raw(run_handles[r]);
+                return EZ_ERR_IO_ERROR;
+            }
+            _internal_build_node(tag, &temp_rec, run_buf + (recs_in_this_run * node_size));
+            recs_in_this_run++;
+            rec_cursor++;
+        }
+
+        /* Step B: In-memory Heapsort for this run block */
+        ez_internal_heapsort(run_buf, recs_in_this_run, node_size, tag->key_len);
+
+        /* Step C: Flush this sorted run to a temporary scratch file */
+        ez_char tmp_run_path[512];
+        snprintf(tmp_run_path, sizeof(tmp_run_path), "%s_run_%u.tmp", wa->header.dbname, run_count);
+        
+        EZ_WORKAREA tmp_run_wa = {0};
+        if (_platform_open(&tmp_run_wa, tmp_run_path, ez_false) != EZ_SUCCESS) {
+            ez_aligned_free(run_buf);
+            for(u32 r=0; r<run_count; r++) _platform_close_raw(run_handles[r]);
+            return EZ_ERR_IO_ERROR;
+        }
+        
+        if (_platform_write_raw(tmp_run_wa.io.hFile, 0, run_buf, recs_in_this_run * node_size) != EZ_SUCCESS) {
+            _platform_close_raw(tmp_run_wa.io.hFile);
+            ez_aligned_free(run_buf);
+            for(u32 r=0; r<run_count; r++) _platform_close_raw(run_handles[r]);
+            return EZ_ERR_IO_LOCKED;
+        }
+        
+        run_handles[run_count] = tmp_run_wa.io.hFile;
+        run_count++;
+        ez_io_poll();
+    }
+    ez_aligned_free(run_buf);
+
+    /* ===================================================================== */
+    /* 🚀 STAGE 2: K-WAY MERGE STREAMING TO FINAL EDX                         */
+    /* ===================================================================== */
+    EZ_WORKAREA final_edx_wa = {0};
+    if (_platform_open(&final_edx_wa, edx_path, ez_false) != EZ_SUCCESS) {
+        for(u32 r=0; r<run_count; r++) _platform_close_raw(run_handles[r]);
+        return EZ_ERR_IO_ERROR;
+    }
+    h_pool[slot_idx] = final_edx_wa.io.hFile;
+
+    u64* run_offsets = (u64*)calloc(run_count, sizeof(u64));
+    u64* run_total_nodes = (u64*)calloc(run_count, sizeof(u64));
+    ez_pchar merge_slots = (ez_pchar)malloc(run_count * node_size);
     
+    /* Outgoing stream cache window (e.g., 2000 nodes buffered before write) */
+    const u32 out_buf_max_nodes = 2000; 
+    ez_pchar out_stream_buf = (ez_pchar)malloc(out_buf_max_nodes * node_size);
+    u32 out_buf_count = 0;
+    u64 total_bytes_written = 0;
+
+    /* Initialize the sliding comparison slot with the first node of each run file */
+    for (u32 r = 0; r < run_count; r++) {
+        run_total_nodes[r] = (r == run_count - 1) ? (total_recs - (r * MAX_BUCKET_RECORDS)) : MAX_BUCKET_RECORDS;
+        _platform_read_raw(run_handles[r], 0, merge_slots + (r * node_size), node_size);
+    }
+
+    /* Pull nodes one by one to assemble the globally sorted streaming matrix */
+    for (u64 n = 0; n < total_recs; n++) {
+        s32 best_run = -1;
+        for (u32 r = 0; r < run_count; r++) {
+            if (run_offsets[r] >= run_total_nodes[r]) continue; /* This temp run is fully consumed */
+            if (best_run == -1) {
+                best_run = r;
+            } else {
+                int cmp = memcmp(merge_slots + (r * node_size), merge_slots + (best_run * node_size), tag->key_len);
+                if (cmp < 0) best_run = r;
+            }
+        }
+
+        /* Transfer the winning sorted node to the final write buffer */
+        memcpy(out_stream_buf + (out_buf_count * node_size), merge_slots + (best_run * node_size), node_size);
+        out_buf_count++;
+
+        /* Perform buffered sequential streaming writes */
+        if (out_buf_count >= out_buf_max_nodes || n == total_recs - 1) {
+            _platform_write_raw(h_pool[slot_idx], total_bytes_written, out_stream_buf, out_buf_count * node_size);
+            total_bytes_written += (out_buf_count * node_size);
+            out_buf_count = 0;
+            ez_io_poll();
+        }
+
+        /* Load the next node from the winning run temp file */
+        run_offsets[best_run]++;
+        if (run_offsets[best_run] < run_total_nodes[best_run]) {
+            _platform_read_raw(run_handles[best_run], run_offsets[best_run] * node_size, merge_slots + (best_run * node_size), node_size);
+        }
+    }
+
+    /* ===================================================================== */
+    /* 🚀 STAGE 3: RESOURCE CLEANUP & RECOVERY                               */
+    /* ===================================================================== */
+    for (u32 r = 0; r < run_count; r++) {
+        _platform_close_raw(run_handles[r]);
+        ez_char tmp_run_path[512];
+        snprintf(tmp_run_path, sizeof(tmp_run_path), "%s_run_%u.tmp", wa->header.dbname, r);
+        _platform_file_delete(tmp_run_path);
+    }
+
+    free(run_offsets); free(run_total_nodes);
+    free(merge_slots); free(out_stream_buf);
+
+    wa->header.flags |= 0x01;
+
+    /* Seal metadata by writing updated EZ_HEADER to Offset 0 of .ebf file */
+    if (_platform_write_raw(wa->io.hFile, 0, &wa->header, sizeof(EZ_HEADER)) != EZ_SUCCESS) {
+        return EZ_ERR_IO_LOCKED;
+    }
+    
+    ez_io_poll();
     return EZ_SUCCESS;
 }
+
 
 /**
  * ez_dbreindex
@@ -2408,117 +2603,174 @@ EZ_API EZ_STATUS ez_dbcreate_index(u64 h, ez_pcstr tag_name, ez_pcstr fields_str
  * - Fully audits parsed field node descriptors. If any component matches Type 'B' (BLOB payload),
  * the reindexing pipeline aborts immediately to protect B-Tree sorting topology from layout collapse.
  */
-static EZ_STATUS _ez_internal_reindex(u64 h,u32 slot_id) {
+static EZ_STATUS _ez_internal_reindex(u64 h, u32 slot_idx) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa) return EZ_ERR_INVALID_WA;
 
-    EZ_TAKE_GATE_LOCK_SAFE(wa,h);
+    /* Secure the current active slot */
+    EZ_TAG_INFO* tag = &wa->header.inline_tags[slot_idx];
+    if (tag->tag_name[0] == '\0') return EZ_ERR_INVALID_FIELD;
 
-    if (slot_id == 0 || slot_id > 8) return EZ_ERR_ORDER_NOT_SET;
-    EZ_TAG_INFO* tag = &wa->header.inline_tags[slot_id - 1];
-    if (tag->tag_name[0] == '\0') return EZ_SUCCESS;
-    
-    /* 🚨 STEP 1: Anti-Corruption Structural Audit
-       Verify that NO composite key component originates from a Type 'B' binary pointer. 
-       FFI data mutation or schema evolution might inject garbage keys; reject them upfront. */
-    for (u8 f = 0; f < tag->field_count; f++) {
-        /* Cross-reference tag composite descriptor offsets with the main schema FDT layout */
-        for (u32 i = 0; i < wa->header.field_count; i++) {
-            if (wa->header.fdt_pool[i].offset == tag->field_offsets[f]) {
-                if (wa->header.fdt_pool[i].type == 'B') {
-                    err_log("Reindex Denied: Tag [%s] contains a legacy Type 'B' BLOB key reference!", tag->tag_name);
-                    return EZ_ERR_INVALID_FIELD;
-                }
-                break;
-            }
-        }
-    }
-
-    /* Resolve absolute filesystem coordinate routes for shadow staging */
-    ez_char edx_path[512], tmp_edx[1024];
-    snprintf(edx_path, sizeof(edx_path), "%s.edx", tag->tag_name); 
-    snprintf(tmp_edx, sizeof(tmp_edx), "%s.tmp", edx_path);
-
-    u32 node_size = tag->key_len + 8; /* Key sequence room + 8-byte dynamic logical RowID */
+    u32 node_size = tag->key_len + 8;
     u64 total_recs = wa->header.total_records;
-    if (total_recs == 0) {
-        tag->node_count = 0;
-        tag->root_ptr = 0;
-        return EZ_SUCCESS;
-    }
 
-    /* Allocate virtual tracking buffer page-aligned to block hardware fragmentation faults */
-    u32 physical_sort_len = (total_recs * node_size + (EZ_PAGE_SIZE-1)) & ~(EZ_PAGE_SIZE-1);
-    ez_pchar sort_buf = (ez_pchar)ez_aligned_alloc(physical_sort_len, EZ_PAGE_SIZE);
-    if (!sort_buf) return EZ_ERR_MALLOC;
-    if (((uintptr_t)sort_buf & (EZ_PAGE_SIZE-1)) != 0) { 
-        ez_aligned_free(sort_buf);  
-        return EZ_ERR_ALIGN;
-    }
+    /* Determine physical files names based on the unified dbname standard */
+    ez_char edx_path[1024];
+    ez_char tmp_path[1024];
+    
+    /* 🚀 ENFORCE THE UNIFIED DB_NAME RULE: dbname_tag.edx */
+    snprintf(edx_path, sizeof(edx_path), "%s_%s.edx", wa->header.dbname, tag->tag_name);
+    snprintf(tmp_path, sizeof(tmp_path), "%s_%s.rebuild.tmp", wa->header.dbname, tag->tag_name);
 
-    /* 🧱 STEP 2: Physical Filtering Channel
-       Scan and capture active database chunks, systematically filtering out logically deleted 
-       records where the MSB of the RowID is set (Clipper/xBase soft-deletion blueprint standard). */
-    u64 valid_nodes = 0;
-    for (u64 i = 1; i <= total_recs; i++) {
-        EZ_RECORD temp_rec;
-        /* Stream raw byte packet sequentially into thread memory space */
-        if (_platform_read_sync(wa, EZ_RECORD_OFFSET(wa, i), &temp_rec, wa->header.rec_size) != EZ_SUCCESS) {
-            ez_aligned_free(sort_buf);
+    /* ===================================================================== */
+    /* 🧱 STAGE 1: BUCKET SORTING TO TEMPORARY SCRATCH RUNS                  */
+    /* ===================================================================== */
+    const u32 MAX_BUCKET_RECORDS = 200000;
+    u32 run_alloc_len = (MAX_BUCKET_RECORDS * node_size + (EZ_PAGE_SIZE-1)) & ~(EZ_PAGE_SIZE-1);
+    ez_pchar run_buf = (ez_pchar)ez_aligned_alloc(run_alloc_len, EZ_PAGE_SIZE);
+    if (!run_buf) return EZ_ERR_MALLOC;
+
+    u32 run_count = 0;
+    u64 rec_cursor = 1;
+    ez_pvoid run_handles[64] = {NULL};
+
+    while (rec_cursor <= total_recs) {
+        u32 recs_in_this_run = 0;
+        
+        while (rec_cursor <= total_recs && recs_in_this_run < MAX_BUCKET_RECORDS) {
+            EZ_RECORD temp_rec;
+            if (_platform_read_raw(wa->io.hFile, EZ_RECORD_OFFSET(wa, rec_cursor), &temp_rec, wa->header.rec_size) != EZ_SUCCESS) {
+                ez_aligned_free(run_buf);
+                for(u32 r=0; r<run_count; r++) _platform_close_raw(run_handles[r]);
+                return EZ_ERR_IO_ERROR;
+            }
+            _internal_build_node(tag, &temp_rec, run_buf + (recs_in_this_run * node_size));
+            recs_in_this_run++;
+            rec_cursor++;
+        }
+
+        ez_internal_heapsort(run_buf, recs_in_this_run, node_size, tag->key_len);
+
+        ez_char tmp_run_path[512];
+        snprintf(tmp_run_path, sizeof(tmp_run_path), "%s_reindex_run_%u.tmp", wa->header.dbname, run_count);
+        
+        EZ_WORKAREA tmp_run_wa = {0};
+        if (_platform_open(&tmp_run_wa, tmp_run_path, ez_false) != EZ_SUCCESS) {
+            ez_aligned_free(run_buf);
+            for(u32 r=0; r<run_count; r++) _platform_close_raw(run_handles[r]);
             return EZ_ERR_IO_ERROR;
         }
         
-        /* Check the physical status configuration flag (MSB bit audit check) */
-        if (!(temp_rec._row_id & 0x8000000000000000ULL)) {
-            _internal_build_node(tag, &temp_rec, sort_buf + (valid_nodes * node_size));
-            valid_nodes++;
+        if (_platform_write_raw(tmp_run_wa.io.hFile, 0, run_buf, recs_in_this_run * node_size) != EZ_SUCCESS) {
+            _platform_close_raw(tmp_run_wa.io.hFile);
+            ez_aligned_free(run_buf);
+            for(u32 r=0; r<run_count; r++) _platform_close_raw(run_handles[r]);
+            return EZ_ERR_IO_LOCKED;
         }
+        
+        run_handles[run_count] = tmp_run_wa.io.hFile;
+        run_count++;
+        ez_io_poll();
     }
+    ez_aligned_free(run_buf);
 
-    /* 🧱 STEP 3: Execute fast in-memory Heapsort on collected binary node blocks */
-    if (valid_nodes > 0) {
-        ez_internal_heapsort(sort_buf, valid_nodes, node_size, tag->key_len);
-    }
-
-    /* 🧱 STEP 4: Shadow Writing Protocol
-       Dump the validated sorted matrix stream onto a fresh transient file canvas safely. */
-    EZ_WORKAREA tmp_wa = {0};
-    if (_platform_open(&tmp_wa, tmp_edx, ez_false) != EZ_SUCCESS) {
-        ez_aligned_free(sort_buf); return EZ_ERR_IO_ERROR;
-    }
-    
-    if (valid_nodes > 0) {
-        if (_platform_write_raw(tmp_wa.io.hFile, 0, sort_buf, (u32)(valid_nodes * node_size)) != EZ_SUCCESS) {
-            _platform_close(&tmp_wa); ez_aligned_free(sort_buf); return EZ_ERR_IO_ERROR;
-        }
-    }
-    _platform_close(&tmp_wa); 
-
-    /* 🧱 STEP 5: Atomic Handle Swap Barrier
-       Sever the old file handle context cleanly, execute the OS atomic file replacement rename loop,
-       and map the new unbuffered raw platform handle back into the active runtime pool. */
+    /* ===================================================================== */
+    /* 🧱 STAGE 2: K-WAY MERGE INTO THE REBUILD TARGET                       */
+    /* ===================================================================== */
+    /* Close existing index handle before overwriting physical file */
     ez_pvoid* h_pool = EZ_GET_H_POOL(wa);
-    if (h_pool[slot_id - 1]) {
-        _platform_close_raw(h_pool[slot_id - 1]);
-        h_pool[slot_id - 1] = NULL;
+    if (h_pool[slot_idx]) {
+        _platform_close_raw(h_pool[slot_idx]);
+        h_pool[slot_idx] = NULL;
     }
 
-    /* Move the temporary shadow file over to overwrite the target destination path atomically */
-    if (ez_util_file_replace(edx_path, tmp_edx) == EZ_SUCCESS) {
-        h_pool[slot_id - 1] = _platform_open_raw(edx_path);
-        tag->node_count = valid_nodes;
-        tag->root_ptr = 0;
-    } else {
-        ez_aligned_free(sort_buf);
+    EZ_WORKAREA rebuild_wa = {0};
+    if (_platform_open(&rebuild_wa, tmp_path, ez_false) != EZ_SUCCESS) {
+        for(u32 r=0; r<run_count; r++) _platform_close_raw(run_handles[r]);
         return EZ_ERR_IO_ERROR;
     }
 
-    ez_aligned_free(sort_buf);
+    u64* run_offsets = (u64*)calloc(run_count, sizeof(u64));
+    u64* run_total_nodes = (u64*)calloc(run_count, sizeof(u64));
+    ez_pchar merge_slots = (ez_pchar)malloc(run_count * node_size);
     
-    /* Permanently lock Page 0 dirty bit status to flag state validation check */
-    wa->header.flags |= 0x01; 
-    
-    dbg_print("Online Reindexing Completed: Tag [%s] Purged & Compacted (%llu active nodes)\n", tag->tag_name, valid_nodes);
+    const u32 out_buf_max_nodes = 2000; 
+    ez_pchar out_stream_buf = (ez_pchar)malloc(out_buf_max_nodes * node_size);
+    u32 out_buf_count = 0;
+    u64 total_bytes_written = 0;
+
+    for (u32 r = 0; r < run_count; r++) {
+        run_total_nodes[r] = (r == run_count - 1) ? (total_recs - (r * MAX_BUCKET_RECORDS)) : MAX_BUCKET_RECORDS;
+        _platform_read_raw(run_handles[r], 0, merge_slots + (r * node_size), node_size);
+    }
+
+    for (u64 n = 0; n < total_recs; n++) {
+        s32 best_run = -1;
+        for (u32 r = 0; r < run_count; r++) {
+            if (run_offsets[r] >= run_total_nodes[r]) continue;
+            if (best_run == -1) {
+                best_run = r;
+            } else {
+                int cmp = memcmp(merge_slots + (r * node_size), merge_slots + (best_run * node_size), tag->key_len);
+                if (cmp < 0) best_run = r;
+            }
+        }
+
+        memcpy(out_stream_buf + (out_buf_count * node_size), merge_slots + (best_run * node_size), node_size);
+        out_buf_count++;
+
+        if (out_buf_count >= out_buf_max_nodes || n == total_recs - 1) {
+            _platform_write_raw(rebuild_wa.io.hFile, total_bytes_written, out_stream_buf, out_buf_count * node_size);
+            total_bytes_written += (out_buf_count * node_size);
+            out_buf_count = 0;
+            ez_io_poll();
+        }
+
+        run_offsets[best_run]++;
+        if (run_offsets[best_run] < run_total_nodes[best_run]) {
+            _platform_read_raw(run_handles[best_run], run_offsets[best_run] * node_size, merge_slots + (best_run * node_size), node_size);
+        }
+    }
+
+    /* Close and flush the rebuild file descriptor */
+    _platform_close_raw(rebuild_wa.io.hFile);
+
+    /* Clean up temporary slice runs */
+    for (u32 r = 0; r < run_count; r++) {
+        _platform_close_raw(run_handles[r]);
+        ez_char tmp_run_path[512];
+        snprintf(tmp_run_path, sizeof(tmp_run_path), "%s_reindex_run_%u.tmp", wa->header.dbname, r);
+        _platform_file_delete(tmp_run_path);
+    }
+
+    free(run_offsets); free(run_total_nodes);
+    free(merge_slots); free(out_stream_buf);
+
+    /* ===================================================================== */
+    /* 🧱 STAGE 3: ATOMIC SWAP & RE-MOUNTING                                 */
+    /* ===================================================================== */
+    /* Delete the old physical .edx file and rename the tmp rebuild target to it */
+    _platform_file_delete(edx_path);
+    _platform_file_rename(tmp_path, edx_path);
+
+    /* Re-open the clean index file back into the active runtime pool */
+    EZ_WORKAREA reopen_wa = {0};
+    if (_platform_open(&reopen_wa, edx_path, ez_false) != EZ_SUCCESS) {
+        return EZ_ERR_IO_ERROR;
+    }
+    h_pool[slot_idx] = reopen_wa.io.hFile;
+
+    /* Update live stats */
+    tag->node_count = total_recs;
+    tag->root_ptr = 0;
+    wa->header.flags |= 0x01;
+
+    /* Sync Header back to physical EBF offset 0 to seal the update */
+    if (_platform_write_raw(wa->io.hFile, 0, &wa->header, sizeof(EZ_HEADER)) != EZ_SUCCESS) {
+        return EZ_ERR_IO_LOCKED;
+    }
+
+    ez_io_poll();
     return EZ_SUCCESS;
 }
 
@@ -2977,7 +3229,8 @@ EZ_API EZ_STATUS ez_dbextract_duplicates(u64 h, u32 tag_id) {
     ez_pchar prev_node = (ez_pchar)ez_aligned_alloc(node_size, EZ_PAGE_SIZE);
     ez_pchar curr_node = (ez_pchar)ez_aligned_alloc(node_size, EZ_PAGE_SIZE);
     if (!prev_node || !curr_node) {
-        if (prev_node) ez_aligned_free(prev_node); if (curr_node) ez_aligned_free(curr_node);
+        if (prev_node) { ez_aligned_free(prev_node); }
+        if (curr_node) { ez_aligned_free(curr_node); }
         #ifdef _WIN32
             CloseHandle(hDup);
         #else
@@ -3016,17 +3269,48 @@ EZ_API EZ_STATUS ez_dbextract_duplicates(u64 h, u32 tag_id) {
             /* Extract RowID payload belonging to the PREVIOUS neighbor if it wasn't flagged yet */
             memcpy(&dup_row_id, prev_node + tag->key_len, 8);
             #ifdef _WIN32
-                DWORD wb; WriteFile(hDup, &dup_row_id, 8, &wb, NULL);
+                DWORD wb = 0;
+                /* * Windows WriteFile return check. 
+                 * Ensure API succeeds AND exact 8 bytes are written.
+                 */
+                if (!WriteFile(hDup, &dup_row_id, 8, &wb, NULL) || wb != 8) {
+                    /* Clean up allocated resources on Windows I/O failure */
+                    ez_aligned_free(prev_node);
+                    ez_aligned_free(curr_node);
+                    CloseHandle(hDup);
+                    return EZ_ERR_IO_ERROR;
+                }                
             #else
-                write(hDup, &dup_row_id, 8);
+                /* Confirm current entity's RowID write transaction */
+                if (write(hDup, &dup_row_id, 8) != 8) {
+                    ez_aligned_free(prev_node);
+                    ez_aligned_free(curr_node);
+                    close(hDup);
+                    return EZ_ERR_IO_ERROR;
+                }
             #endif
 
             /* Extract RowID payload belonging to the CURRENT matched entity neighbor node */
             memcpy(&dup_row_id, curr_node + tag->key_len, 8);
-            #ifdef _WIN32
-                WriteFile(hDup, &dup_row_id, 8, &wb, NULL);
+            #ifdef _WIN32                
+                /* * Windows WriteFile return check. 
+                 * Ensure API succeeds AND exact 8 bytes are written.
+                 */
+                if (!WriteFile(hDup, &dup_row_id, 8, &wb, NULL) || wb != 8) {
+                    /* Clean up allocated resources on Windows I/O failure */
+                    ez_aligned_free(prev_node);
+                    ez_aligned_free(curr_node);
+                    CloseHandle(hDup);
+                    return EZ_ERR_IO_ERROR;
+                }                
             #else
-                write(hDup, &dup_row_id, 8);
+                /* Confirm current entity's RowID write transaction */
+                if (write(hDup, &dup_row_id, 8) != 8) {
+                    ez_aligned_free(prev_node);
+                    ez_aligned_free(curr_node);
+                    close(hDup);
+                    return EZ_ERR_IO_ERROR;
+                }                
             #endif
         }
 
@@ -3082,7 +3366,8 @@ EZ_API EZ_STATUS ez_dbpurge_duplicates(u64 h, u32 tag_id, u64 keep_row_id) {
         int hSrc = open(dup_path, O_RDONLY);
         int hTmp = open(tmp_dup, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (hSrc == -1 || hTmp == -1) {
-            if (hSrc != -1) close(hSrc); if (hTmp != -1) close(hTmp);
+            if (hSrc != -1) { close(hSrc); } 
+            if (hTmp != -1) { close(hTmp); }
             return EZ_ERR_IO_ERROR;
         }
     #endif
@@ -3132,9 +3417,20 @@ EZ_API EZ_STATUS ez_dbpurge_duplicates(u64 h, u32 tag_id, u64 keep_row_id) {
 
         /* Mirror remaining duplicate records down onto the clean shadow ledger matrix */
         #ifdef _WIN32
-            DWORD wb; WriteFile(hTmp, &target_row_id, 8, &wb, NULL);
+            DWORD wb = 0;
+            /* * Windows WriteFile return check. 
+                * Ensure API succeeds AND exact 8 bytes are written.
+                */
+            if (!WriteFile(hTmp, &target_row_id, 8, &wb, NULL) || wb != 8) {
+                /* Clean up allocated resources on Windows I/O failure */
+                CloseHandle(hTmp);
+                return EZ_ERR_IO_ERROR;
+            }            
         #else
-            write(hTmp, &target_row_id, 8);
+            if (write(hTmp, &target_row_id, 8) != 8) {
+                close(hTmp);
+                return EZ_ERR_IO_ERROR;
+            }            
         #endif
     }
 

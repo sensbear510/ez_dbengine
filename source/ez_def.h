@@ -334,10 +334,10 @@ typedef struct {
     
     EZ_TAG_INFO inline_tags[EZ_MAX_TAGS]; /* 8 Index tags (1024B) */
     EZ_FIELD_NODE fdt_pool[EZ_MAX_FDT_NODES]; /* 94 Field nodes (6016B) */
-
+    ez_char dbname[64];    /* ebf name */
 } EZ_ATTR_PACKED EZ_HEADER;
 EZ_PACKED_END
-// sizeof(EZ_HEADER) == 8104 
+// sizeof(EZ_HEADER) == 8168 
 ez_static_assert(sizeof(EZ_HEADER) % 8 == 0, "EZ_HEADER size must be 8-byte aligned!");
 
 
@@ -440,6 +440,7 @@ typedef struct EZ_ATTR_PACKED {
     u32       _res_align;       /* Offset: 8436 | Size: 4B (Combines with ghost_ptr for 8B) */
     
     EZ_CATCH_SLOT catch_pool[20];   /* Offset: 8440 | Size: 20 * 144B = 2880B */
+    
 } EZ_WORKAREA; 
 EZ_PACKED_END
 

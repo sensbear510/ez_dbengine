@@ -60,6 +60,7 @@ EXPORTS
 	ez_dbskip
 	ez_dbuse
 	ez_free_result
+	ez_get_dbname_from_path
 	ez_get_record
 	ez_handshake_generate
 	ez_handshake_verify
