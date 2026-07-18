@@ -316,9 +316,12 @@ EZ_API void ez_db_debug_dump_workarea(u64 h) {
     dbg_print("File Handle (EBF Entity control code): %p", wa->io.hFile);
     dbg_print("Data Start Pointer: 0x%" PRIX64 ".", wa->data_start_ptr);
     dbg_print("Magic Check: 0x%08X", wa->header.magic);
+    dbg_print("Data Start Pointer: %llu", wa->header.data_start_ptr);
+    dbg_print("DataFile : %s", wa->header.dbname);
+    dbg_print("FDT fields count : %d", wa->header.field_count);
     dbg_print("Current Order       : %d", wa->current_order);
     dbg_print("Current Record      : %llu", wa->current_rec);
-    dbg_print("Current Record Size : %d", wa->rec_size);
+    dbg_print("Record Size : %d", wa->rec_size);
     dbg_print("Total Records : %llu", (unsigned long long)wa->total_recs);
 
     /* Review EDX automount status */
@@ -467,7 +470,7 @@ EZ_API void ez_get_dbname_from_path(ez_pcstr path, ez_pchar out_name, u32 max_le
  */
 EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_NODE* map) {
 
-    dbg_print("Create DataSet in %s \n",path);
+    dbg_print("Create DataSet in %s ",path);
     // verify FDT format and aligned
     
     ez_char audit_msg[256] = {0};
@@ -483,6 +486,7 @@ EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_NODE* map) {
     head.data_start_ptr = EZ_DATA_START_PTR;
 
     ez_get_dbname_from_path(path, head.dbname, sizeof(head.dbname));
+    dbg_print("[DEBUG] dbname = %s size = %d ",head.dbname, (int)sizeof(head));
 
     u32 total_data_len = 0;
     EZ_FIELD_NODE* fdt = (EZ_FIELD_NODE*)head.fdt_pool;
@@ -545,7 +549,7 @@ EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_NODE* map) {
     EZ_WORKAREA wa = {0};    
     /* Create new database terrain: Keep buffered to secure initial 64KB geometry layout safely */
     if (_platform_open(&wa, path, ez_false) != EZ_SUCCESS) return EZ_ERR_IO_ERROR;
-    s32 res = _platform_write_sync(&wa, 0, &head, EZ_HEADER_SIZE);
+    s32 res = _platform_write_sync(&wa, 0, &head, sizeof(head));
     _platform_close(&wa);    
     return res;
 }
@@ -1011,7 +1015,7 @@ static ez_pchar _util_strtok(ez_pchar* string, ez_pcstr delim) {
 
 /**
  *   ez_dbappend
- * Atomic Record Append: Implements a 3-stage process (Audit, Assembly, Jet-Stream).
+ * Atomic Record Append: Implements a 3-stage process (Audit, Assembly, Stream).
  * Ensures data integrity through shadow-flagging (0x02) to prevent corruption during power loss.
  */
 EZ_API EZ_STATUS ez_dbappend(u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim) {
@@ -1031,7 +1035,7 @@ EZ_API EZ_STATUS ez_dbappend(u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim
 
     wa->header.flags |= (0x01 | 0x02); 
     u32 header_spin = 0;
-    while (_platform_write_raw(wa->io.hFile, 0, &wa->header, EZ_HEADER_SIZE) != EZ_SUCCESS) {
+    while (_platform_write_raw(wa->io.hFile, 0, &wa->header, sizeof(wa->header)) != EZ_SUCCESS) {
         /* Force active completion queue polling to clear overlapping blockages */
         ez_io_poll();
         
@@ -1173,7 +1177,7 @@ EZ_API EZ_STATUS ez_dbappend(u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim
         p_rec->_hash_key = ez_util_compute_hash(wa, &p_rec->_row_id, EZ_FINGERPRINT_SIZE_BY(wa));
     }
 
-    /* --- Stage 3: Physical Jet-Stream (Write) --- */
+    /* --- Stage 3: Physical Stream (Write) --- */
     u64 start_offset = wa->data_start_ptr + (wa->total_recs * (u64)wa->rec_size);
     /* Bypasses C Runtime buffers to ensure direct physical storage */
     if (_platform_write_raw(wa->io.hFile, start_offset, stride_buf, rec_count * wa->rec_size) == EZ_SUCCESS) {
@@ -1538,32 +1542,6 @@ EZ_API s32 ez_db_reconstruct(u64 h, ez_pcstr path, EZ_MIGRATE_REPORT* report) {
         _platform_close(&tmp_wa); _platform_file_delete(tmp_path); return EZ_ERR_IO_ERROR;
     }
 
-    /* ===================================================================== */
-    /* 🚀 Macro Pre-allocation for Heavy Reconstruction (Jet Mode Optimize)  */
-    /* --------------------------------------------------------------------- */
-    /* Since the exact total record count is known, we stretch the entire    */
-    /* shadow file to its ultimate size upfront. This prevents the executor  */
-    /* from repeatedly triggering file system extensions inside the row loop!*/
-    /* ===================================================================== */
-    #ifdef _WIN32
-    extern s32 g_io_final_mode;
-    if (g_io_final_mode == 0 /* EZ_IO_MODE_JET */) {
-        u64 final_data_size = (u64)wa->data_start_ptr + (wa->total_recs * (u64)wa->header.rec_size);
-        u64 aligned_final_size = (final_data_size + 4095) & ~4095;
-        
-        LARGE_INTEGER li_Target;
-        li_Target.QuadPart = (LONGLONG)aligned_final_size;
-        if (SetFilePointerEx((HANDLE)tmp_wa.io.hFile, li_Target, NULL, FILE_BEGIN)) {
-            if (SetEndOfFile((HANDLE)tmp_wa.io.hFile)) {
-                /* Advance VDL instantly to bypass inner-loop OS metadata audits */
-                SetFileValidData((HANDLE)tmp_wa.io.hFile, (LONGLONG)aligned_final_size);
-            }
-        }
-        FlushFileBuffers((HANDLE)tmp_wa.io.hFile);
-    }
-    #endif
-
-
     for (u64 i = 1; i <= wa->total_recs; i++) {
         EZ_PAGE_ALIGNED u8 old_buf[EZ_MAX_RECORD_SIZE]; 
         u64 old_offset = (u64)wa->data_start_ptr + (i - 1) * (u64)actual_old_stride; 
@@ -1622,7 +1600,7 @@ EZ_API EZ_STATUS ez_dbcommit(u64 h) {
     wa->header.flags &= ~0x02; 
     wa->header.flags &= ~0x01; 
 
-    return _platform_write_raw(wa->io.hFile, 0, &wa->header, EZ_HEADER_SIZE);
+    return _platform_write_raw(wa->io.hFile, 0, &wa->header, sizeof(wa->header));
 }
 
 static s32 _platform_fsync_raw(ez_pvoid hFile) {
@@ -1760,12 +1738,8 @@ EZ_API EZ_STATUS ez_dbpack(u64 h, ez_pcstr path) {
 /**
  * _platform_open
  * Core physical file handle allocator with strict lifecycle separation.
- * * [THE CRITICAL TRUTH]:
- * - When mount_schema is false (ez_false), we are executing ez_dbcreate to spawn a NEW file.
- * We must NEVER attach FILE_FLAG_NO_BUFFERING here because NT kernel rejects direct I/O
- * audits on an empty, zero-byte file boundary during the initial creation phase.
- * - When mount_schema is true (ez_true), the 64KB physical metadata foundation is already sealed.
- * We safely attach FILE_FLAG_NO_BUFFERING / O_DIRECT to activate the high-speed Direct I/O jet-stream.
+ * 🚀 FIXED: Binds the newly created file handle to the global IOCP queue instantly
+ * to allow GetQueuedCompletionStatus to harvest overlapped transactions correctly.
  */
 static EZ_STATUS _platform_open(EZ_WORKAREA* wa, ez_pcstr path, ez_bool mount_schema) {
     if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
@@ -1774,7 +1748,7 @@ static EZ_STATUS _platform_open(EZ_WORKAREA* wa, ez_pcstr path, ez_bool mount_sc
         wchar_t wpath[MAX_PATH];
         MultiByteToWideChar(CP_UTF8, 0, (LPCSTR)path, -1, wpath, MAX_PATH); 
         DWORD dwCreation = mount_schema ? OPEN_EXISTING : CREATE_ALWAYS;  
-        DWORD dwFlagsAndAttributes = FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED  ;
+        DWORD dwFlagsAndAttributes = FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED;
 
         /* Standard unified asynchronous overlapped file controller assignment */
         wa->io.hFile = (ez_pvoid)CreateFileW(
@@ -1789,11 +1763,21 @@ static EZ_STATUS _platform_open(EZ_WORKAREA* wa, ez_pcstr path, ez_bool mount_sc
 
         if (wa->io.hFile == (ez_pvoid)INVALID_HANDLE_VALUE) return EZ_ERR_NOT_FOUND;        
         
+        /* 🚀 HARDCORE CRITICAL FIX: Bind the opened file handle to global IOCP queue */
+        extern HANDLE g_hIOCP;
+        if (g_hIOCP != NULL) {
+            /* CompletionKey is aligned to 0; slot reverse lookup is driven via OVERLAPPED.hEvent */
+            HANDLE hBind = CreateIoCompletionPort((HANDLE)wa->io.hFile, g_hIOCP, 0, 0);
+            if (!hBind) {
+                CloseHandle((HANDLE)wa->io.hFile);
+                wa->io.hFile = (ez_pvoid)INVALID_HANDLE_VALUE;
+                return EZ_ERR_IO_INIT;
+            }
+        }
     #else
         /* POSIX (Linux / Android / iOS) Terminal Driver Configuration */
         int flags = O_RDWR;
         if (!mount_schema) {
-            /* Standard buffered flags for fresh physical canvas generation */
             flags |= (O_CREAT | O_TRUNC); 
         }
         
@@ -2348,12 +2332,6 @@ static void ez_internal_heapsort(ez_pchar base, u64 n, u32 node_size, u32 key_le
  * ez_dbcreate_index
  * Generates an EDX index file using a customized Heapsort algorithm.
  * Operates on KeyLen + 8 (RowID) nodes.
- */
-/**
- * ez_dbcreate_index
- * Creates a new index tag and builds the physical .edx node structure.
- * Difference from Legacy: This version integrates with the Jet Mode I/O slot system
- * while maintaining the hardcore B-Tree node alignment logic from 0424.
  */
 /**
  * ez_dbcreate_index

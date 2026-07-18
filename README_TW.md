@@ -30,7 +30,7 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 
 ### 3.自適應非同步 I/O 實裝 作業系統級高併發 I/O 模型
 傳統的區域資料庫受限於單執行緒的同步 I/O。`ez_engine` 在底層深度整合了現代作業系統的非同步噴射 I/O 技術，並針對不同核心提供自適應的降級機制：
-* **Windows**: 支援 `IoRing` (Win 11) / `IOCP` / `ReadFileEx`
+* **Windows**: 支援  `IOCP` / `ReadFileEx`
 * **Linux / Android**: 支援 cutting-edge `io_uring`, 並向下相容 高併發的 `epoll` 與 標準的 `AIO` 事件驅動機制.
 * **macOS / iOS**: 支援  `kqueue` / `POSIX aio`
 
@@ -43,7 +43,7 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 
 ![ez_engine 0.9 系統架構圖](./docs/ebf_architecture05.png)
 
-> **Figure 1**: ez_engine 物理儲存與非同步 I/O 引擎架構。展示了從前端 FFI (Flutter/Python/Rust) 到核心 16 個 WorkArea Slots，再透過 64-Slot Ring Buffer 噴射至各平台原生 I/O (io_uring/kqueue/IORing/IOCP/epoll/POSIX ) 的完整流程。
+> **Figure 1**: ez_engine 物理儲存與非同步 I/O 引擎架構。展示了從前端 FFI (Flutter/Python/Rust) 到核心 16 個 WorkArea Slots，再透過 64-Slot Ring Buffer 噴射至各平台原生 I/O (io_uring/kqueue/IOCP/epoll/POSIX ) 的完整流程。
 
 ## ✨ 底層技術特性
 
@@ -172,17 +172,8 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 
 * 雖然 Windows 11 引入了 IoRing API（模式 0 / 噴射模式）來對標 Linux 的 io_uring，但本引擎實作了嚴格的物理完整性握手機制，而非盲目信任作業系統的可用性標記。
 * 核心問題：
-*   「假」噴射模式部分 Windows 11 環境雖然回報 IoRing 可用，但缺乏對「核心端緩衝區註冊」（Kernel-side Buffer Registration）的有效支援。
-*   這會導致「假噴射模式」，其 I/O 效能因內部的記憶體複製開銷，反而比傳統的 IOCP 還要差。
-* 我們的實作策略：
-*   能力鑑定：在 ez_io_init 階段，引擎會動態載入 BuildIoRingRegisterBuffers 指標。
-* 零拷貝驗證 (Zero-Copy Validation)：
-*   在建立 IoRing 後立即嘗試物理緩衝區註冊。若作業系統無法註冊緩衝區，引擎會將該環境鑑定為高速 I/O 的「不可靠環境」。
-* 自動熔斷退路：
-*   一旦驗證失敗，引擎會自動關閉 IoRing 句柄，並誠實地退回 模式 1 (IOCP/Overlapped) 運行。
-* 指令排序鎖定：
-*   我們加入 MemoryBarrier() 確保原子狀態更新（EZ_IO_PENDING）在任何系統 I/O 呼叫前已完成多核同步，防止 DBU 在高併發掃描時產生 Seek 錯位。
-*   這確保了引擎始終以硬體實質支援的最高「真實」速度運行。
+*   Windows 11 的 IoRing 需在寫入的位址 偏移 長度都需要嚴格的對齊在 512B 的倍數限制, 就是寫入的資料不論長短 都須在這個前提下才可以使用
+*   這就代表引擎結構必需攜牲空間來換取效率, 但即始修改架構去符合操作 匴換得的效率比 IOCP 差距甚微, 這是後來決定不支援的原因
 * 所謂的 IORing 其實就是以前常用的 DMA 不透過 CPU 搬運的模式 所以叫做Zero Copy 是MS 對標 linux 的 io_uring 做出來的, 但是有安全性的 issue 這點是必需要說明的。
 
 ### 各平台的 Build 方法

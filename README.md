@@ -182,14 +182,18 @@ Zero-Copy Friendly: These recommended APIs perfectly interface with IORing (Wind
 
 ## Windows 11 IoRing Performance & Integrity Handlings
 
-* While Windows 11 introduced the IoRing API (Mode 0 / Jet Mode) to compete with Linux io_uring, our engine implements a strict Physical Integrity Handshake instead of blindly trusting the OS availability.
-* The Problem: "Fake" Jet Mode Certain Windows 11 environments report IoRing as available but lack efficient support for Kernel-side Buffer Registration. This results in "Fake Jet Mode," where I/O performance is actually worse than traditional IOCP due to internal memory copying overhead.
+* Although Windows 11 introduced the IoRing subsystem to establish an asynchronous framework comparable to Linux io_uring, this engine implements an explicit hardware compliance verification layer rather than implicitly relying on the operational environment flags.
+* Core Architectural Trade-offs and Alignment Boundaries:
+The Windows NT kernel enforces rigorous validation constraints on IoRing operations, requiring the physical memory address, block file offset, and structural payload length to be strictly aligned to integer multiples of the 512-byte sector grain (512B boundaries). Consequently, any synchronous or asynchronous write payload, regardless of its logical scale, must conform to this physical alignment constraint to bypass internal kernel-level rejection.
+* This operational prerequisite implies that the data engine layout must deliberately sacrifice raw storage volume capacity (introducing extensive structural padding gaps) to satisfy hardware-driven efficiency constraints. However, even when the data infrastructure is heavily mutated to accommodate these strict 512B block geometries, empirical profiling indicates that the finalized operational throughput yields negligible performance divergence compared to highly-optimized, legacy asynchronous I/O Completion Ports (IOCP). This performance bottleneck and the mandatory layout degradation are the primary rationales for the deprecation and removal of the Windows IoRing driver track.
+* Hardware Interface Characteristics and Security Layer Considerations:
+The IoRing subsystem fundamentally wraps the legacy Direct Memory Access (DMA) operational model, which bypasses host CPU pipeline execution during memory-to-disk transposition to establish zero-copy memory operations. Although engineered by Microsoft as a direct functional counterpart to the Linux io_uring ecosystem, the Windows kernel-level implementation introduces critical security boundaries and exploitation vectors regarding registered buffer management, which necessitates explicit isolation from high-reliability commercial database infrastructure.
+* where I/O performance is actually worse than traditional IOCP due to internal memory copying overhead.
 
 **【 Our Implementation Strategy】**
 * Capability Probing: During ez_io_init, the engine dynamically loads BuildIoRingRegisterBuffers.
-* Zero-Copy Validation: We attempt a physical buffer registration immediately after creation. 
 * If the OS fails to register the buffer, the engine identifies the environment as "unreliable" for high-speed I/O.
-* Graceful Fallback: Upon validation failure, the engine automatically closes the IoRing handle and reverts to Mode 1 (IOCP/Overlapped).
+* Graceful Fallback: Upon validation failure, the engine automatically closes the handle and reverts to Mode 1 (IOCP/Overlapped).
 * Instruction Locking: We use MemoryBarrier() to ensure that atomic status updates (EZ_IO_PENDING) are physically synchronized across CPU cores before any system I/O call, preventing seek mismatches during high-concurrency DBU operations.
 * This ensures the engine always operates at the highest "truthful" speed supported by the hardware.
 

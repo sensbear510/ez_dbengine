@@ -49,11 +49,11 @@ AI 必須對發射端（Submission / Input）與收割端（Completion / Output�
   如 lock 就會有 unlock, new 就會有 delete, alloc 就會有 free. entry 就會有 exit 等相對性 的coding 原則。
 
 ```c
-/* ===================================================================== */
-/* 🧱 PROTOCOL ENFORCEMENT CHECKLIST (100% VERIFIED)                     */
-/* --------------------------------------------------------------------- */
+/* =====================================================================    */
+/* 🧱 PROTOCOL ENFORCEMENT CHECKLIST (100% VERIFIED)                        */
+/* ---------------------------------------------------------------------    */
 /* 1. LANGUAGE ISOLATION : Internal Comments [100% EN] | External [100% ZH] */
 /* 2. ABI LAYOUT AUDIT   : Checked with target mode's official kernel spec? */
-/* 3. HARDWARE ALIGNMENT : Vectorized Stride & Byte-granular calculation?*/
-/* 4. BASIC CODE LOGIC : Inference protocol                              */
-/* ===================================================================== */  
+/* 3. HARDWARE ALIGNMENT : Vectorized Stride & Byte-granular calculation?   */
+/* 4. BASIC CODE LOGIC : Inference protocol                                 */
+/* =====================================================================    */  

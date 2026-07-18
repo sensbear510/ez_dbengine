@@ -337,7 +337,7 @@ typedef struct {
     ez_char dbname[64];    /* ebf name */
 } EZ_ATTR_PACKED EZ_HEADER;
 EZ_PACKED_END
-// sizeof(EZ_HEADER) == 8168 
+// sizeof(EZ_HEADER) =
 ez_static_assert(sizeof(EZ_HEADER) % 8 == 0, "EZ_HEADER size must be 8-byte aligned!");
 
 
@@ -354,33 +354,7 @@ typedef struct {
 EZ_PACKED_END
 
 /**
- * [7] Cross-platform I/O Context
- */
-#if defined(_WIN32)
-    EZ_PACKED_START
-    typedef struct {
-        HANDLE      hFile;      
-        HANDLE      hIOCP;      /* Win10 Legacy / Fallback */
-        ez_pvoid    hRing;      /* Win11 IORing Engine */
-        u32         io_mode;    /* 0:IOCP, 1:IORing, 3:mmap */
-        CRITICAL_SECTION cs;    
-    } EZ_ATTR_PACKED EZ_IO_CTX;
-    EZ_PACKED_END
-#else
-    EZ_PACKED_START
-    typedef struct {
-        s32         fd;         
-        ez_pvoid    ring_ptr;   /* Linux io_uring */
-        ez_pvoid    mmap_ptr;   /* Mobile mmap start */
-        u64         mmap_sz;    
-        u32         io_mode;    /* 2:io_uring, 3:mmap */
-        pthread_mutex_t lock;   
-    } EZ_ATTR_PACKED EZ_IO_CTX;
-    EZ_PACKED_END
-#endif
-
-/**
- * [1] Ghost Counter Entry (12B)
+ * Ghost Counter Entry (12B)
  */
 EZ_PACKED_START
 typedef struct {
@@ -389,7 +363,7 @@ typedef struct {
 } EZ_ATTR_PACKED EZ_GHOST_SLOT;
 EZ_PACKED_END
 /**
- * [2] Catch Slot (144B)
+ * Catch Slot (144B)
  */
 EZ_PACKED_START
 typedef struct {
@@ -534,7 +508,7 @@ EZ_PACKED_END
 ez_static_assert(sizeof(EZ_RECORD) == EZ_META_SIZE, "META_HEADER_MUST_BE_24_BYTES");
 ez_static_assert(offsetof(EZ_RECORD, data) == EZ_META_SIZE, "DATA_PAYLOAD_MUST_START_AT_OFFSET_24");
 
-#define EZ_HEADER_SIZE      8104   
+#define EZ_HEADER_SIZE      sizeof(EZ_HEADER)   
 #define EZ_DATA_START_PTR   EZ_HEADER_SIZE 
 #define EZ_BATCH_CACHE      8192    /* Vectorized buffer size (2 Pages) */
 #define EZ_WORKAREA_SIZE    (EZ_PAGE_SIZE * 2)

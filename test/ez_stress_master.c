@@ -139,20 +139,6 @@ int main() {
     EZ_TICK t_start, t_end, s, e;
     get_tick(&t_start);    
 
-    /* * Physical Ignition: Initialize the I/O Engine 
-     * Passing '1' forces Windows to use the IOCP (Overlapped) driver.
-     * Use '-1' for automatic detection (IoRing on Win11+, IOCP on others).
-     */
-    
-    /*
-    s32 io_status = ez_io_init(-1);
-    if (io_status != EZ_SUCCESS) {
-        dbg_print("[FATAL] I/O Engine failed to ignite! Error Code: %d\n", io_status);        
-        return -1;
-    }
-    dbg_print("[INIT] I/O Engine active. Mode: %d (1=IOCP, 0=JetMode)\n", g_io_final_mode);
-    */
-
     /* Target Field Definition Table (FDT) for Stress Test */
     EZ_FIELD_NODE fdt[] = {
      /* { name, type, len, dec, storage, offset } -> Fully specified! */
@@ -168,8 +154,7 @@ int main() {
         { "diff",         'N',  8, 2 }, 
         { "trade_count",  'N',  8, 0 },        
         { {0},              0,  0, 0 }
-    };
-    
+    };    
 
     dbg_print("=== EDB 2.0 Physical Stress Test: Calibration & API Alignment ===");
     
@@ -182,9 +167,9 @@ int main() {
         (void)status;
     }
     #ifdef _WIN32
-        Sleep(10);         /* Windows 平台：單位是毫秒 (10ms) */
+        Sleep(10);         /* Windows ：The unit is milliseconds. (10ms) */
     #else
-        usleep(10 * 1000); /* Android/Linux 平台：單位是微秒，10ms = 10,000 微秒 */
+        usleep(10 * 1000); /* Android/Linux ：The unit is microseconds，10ms = 10,000us */
     #endif    
     /* ez_dbuse with migration report support */    
     uint64_t h = ez_dbuse(TEST_DB, &m_rep); 
@@ -223,10 +208,10 @@ int main() {
     fclose(fp);
 
     /* Indexing and Re-indexing Performance Validation */
-    TRACE_EXEC(h, ez_dbcreate_index, "idx_code.edx", "code");
+    TRACE_EXEC(h, ez_dbcreate_index, "idx_code", "code");
 
     /* ez_dbseek_by_tag automated navigation */
-    if (ez_dbseek_by_tag(h, "idx_code.edx", "0050") == EZ_SUCCESS) {
+    if (ez_dbseek_by_tag(h, "idx_code", "0050") == EZ_SUCCESS) {
         DAILY_RECORD buf;
         int count = 0;
         (void)count;

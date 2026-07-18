@@ -228,7 +228,7 @@ void _ez_idx_bulk_insert(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid buffer, u3
  * File Validation: Verifies file magic signature and schema hash consistency.
  */
 EZ_API EZ_STATUS ez_db_verify_schema(EZ_WORKAREA* wa, u32 expected_hash) {
-    if (_platform_read_raw(wa->io.hFile, 0, &wa->header, EZ_HEADER_SIZE) != EZ_SUCCESS) return EZ_ERR_IO_ERROR;
+    if (_platform_read_raw(wa->io.hFile, 0, &wa->header, sizeof(wa->header)) != EZ_SUCCESS) return EZ_ERR_IO_ERROR;
     if (wa->header.magic != 0x00464245) return EZ_ERR_MAGIC;
     if (wa->header.schema_hash != expected_hash) return EZ_ERR_SCHEMA;
     return EZ_SUCCESS;

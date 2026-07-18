@@ -1,7 +1,7 @@
 EXPORTS 
 	g_debug_log_out 	 DATA
 	g_ez_observer 	 DATA
-	g_hKernel 	 DATA
+	g_hIOCP 	 DATA
 	g_io_final_mode 	 DATA
 	g_io_ring 	 DATA
 	g_workareas 	 DATA
@@ -77,6 +77,5 @@ EXPORTS
 	ez_util_file_replace
 	ez_util_pad_blank
 	ez_util_sum_u32
-	ez_win_io_callback
 	snprintf
 	sscanf

@@ -41,9 +41,9 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -D_GNU_SOURCE -D_POSIX_C_SOURCE=200809L")
 if(WIN32)    
     add_compile_options("/utf-8" "/W4") 
     set(PLATFORM_LIBS Kernel32 User32) 
-    # Always include IoRing and IOCP logic paths
+    # Always include IOCP logic paths
     add_definitions(-D_WIN32_WINNT=0x0A00) 
-    message(STATUS "Build Mode: Windows (IoRing + IOCP Ready)")
+    message(STATUS "Build Mode: Windows (IOCP/Overlapped Ready  )")
 else()
     add_compile_options("-Wall" "-Wextra" "-O2" "-Wno-missing-field-initializers")
     add_definitions(-DEZ_API=) 
