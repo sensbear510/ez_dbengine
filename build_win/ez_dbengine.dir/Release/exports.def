@@ -25,11 +25,10 @@ EXPORTS
 	ez_db_eof
 	ez_db_found
 	ez_db_get_record_vector
-	ez_db_lastrec
 	ez_db_mount_index
-	ez_db_recno
 	ez_db_reconstruct
 	ez_db_recsiz
+	ez_db_set_vacumm
 	ez_db_verify_schema
 	ez_dbalter
 	ez_dbappend
@@ -58,6 +57,7 @@ EXPORTS
 	ez_dbskip
 	ez_dbuse
 	ez_free_result
+	ez_get_blob_data
 	ez_get_dbname_from_path
 	ez_get_record
 	ez_handshake_generate
@@ -77,5 +77,8 @@ EXPORTS
 	ez_util_file_replace
 	ez_util_pad_blank
 	ez_util_sum_u32
+	get_current_rec
+	get_record_count
+	get_record_size
 	snprintf
 	sscanf

@@ -46,6 +46,15 @@ EZ_ALIGN64 EZ_IO_SLOT g_io_ring[EZ_MAX_IO_SLOTS];
 
 static u8* g_io_block_buffers = NULL;
 
+/* Global Centralized Multiplexing Handles */
+#if defined(_WIN32)
+    HANDLE g_hIOCP = NULL;
+#elif defined(__linux__) || defined(__ANDROID__)
+    int g_epoll_fd = -1;
+#elif defined(__APPLE__)
+    int g_kq_fd = -1;
+#endif
+
 #if defined(_WIN32)
 /* 🌟 APCS CALLBACK PURGED: Converted entirely to single-source IOCP dispatch engine to prevent race holes */
 #elif defined(__ANDROID__) || defined(__linux__)
@@ -68,7 +77,6 @@ static struct io_uring g_ring;
 #include <aio.h>
 #include <libkern/OSAtomic.h>
 #include <unistd.h>
-static int g_kq_fd = -1;
 #endif
 
 #ifdef _WIN32
@@ -81,16 +89,13 @@ static int g_kq_fd = -1;
 
 /* --- Multi-Modal Physical Handles --- */
 #if defined(_WIN32)
-HANDLE g_hIOCP = NULL;           /* Global IOCP handle exposed to core file allocator */
 static CRITICAL_SECTION g_io_cs; 
 static CONDITION_VARIABLE g_io_cv;
 static s32 g_io_cs_init = 0;
 #elif defined(__APPLE__)
-static s32 g_kq_fd = -1; 
 static pthread_mutex_t g_io_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_io_cond = PTHREAD_COND_INITIALIZER;
 #else
-static s32 g_epoll_fd = -1;           
 static pthread_mutex_t g_io_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_io_cond = PTHREAD_COND_INITIALIZER;
 static struct iovec g_io_buf_desc __attribute__((unused));
@@ -108,27 +113,12 @@ static void _io_slot_recycle(u32 idx) {
     if (s->m_pfd_h != NULL && s->m_pfd_h != INVALID_HANDLE_VALUE) {
         _platform_unlock_file(s->m_pfd_h);
     }
-    u32 mode = s->m_u_io_ctx.m_st_ctx.m_u32_mode;
+    
 
     #if defined(_WIN32)
-        if (mode == EZ_IO_MODE_LEGACY || mode == EZ_IO_MODE_ASYNC) {
-            memset(&s->m_u_io_ctx.m_ov, 0, sizeof(OVERLAPPED));
-        }
-    #elif defined(__linux__) || defined(__ANDROID__)
-        #if defined(HAS_IO_IO_URING_CAPABILITY)
-            if (mode == EZ_IO_MODE_JET) {
-                s->m_u_io_ctx.m_uring_data = NULL;
-            }
-        #endif
-        if (mode == EZ_IO_MODE_LEGACY) {
-            memset(&s->m_u_io_ctx, 0, sizeof(s->m_u_io_ctx));
-        }
-    #elif defined(__APPLE__)
-        if (mode == EZ_IO_MODE_ASYNC || mode == EZ_IO_MODE_LEGACY) {
-            memset(&s->m_u_io_ctx.m_aio, 0, sizeof(struct aiocb));
-        }
+        memset(&s->m_ov, 0, sizeof(OVERLAPPED));
     #endif
-
+    s->m_pfd_h = (ez_pvoid)INVALID_HANDLE_VALUE;
     s->m_u32_length = 0;
     s->m_u64_offset = 0;
 
@@ -173,10 +163,13 @@ static s32 _ez_io_probe_best_mode() {
 }
 
 static ez_bool _ez_init_slot_memory(u32 iomode) {
-    for (u32 i = 0; i < EZ_MAX_IO_SLOTS; i++) {        
+    for (u32 i = 0; i < EZ_MAX_IO_SLOTS; i++) {
+        #if defined(_WIN32)
+            memset(&g_io_ring[i].m_ov,0,sizeof(OVERLAPPED));            
+        #endif
         g_io_ring[i].m_u32_length = 0;
         EZ_ATOMIC_SET(&g_io_ring[i].m_vu32_status, EZ_IO_IDLE);
-        g_io_ring[i].m_u_io_ctx.m_st_ctx.m_u32_mode = iomode;
+        g_io_ring[i].m_st_ctx.m_u32_mode = iomode;        
         g_io_ring[i].m_pbuffer = (ez_pvoid)(g_io_block_buffers + (i * EZ_IO_BLOCK_SIZE));
     }
     return true;
@@ -212,7 +205,7 @@ EZ_API s32 ez_io_init(s32 forced_mode) {
         }
         _ez_io_internal_lock();
     #endif
-
+    
     if (g_io_final_mode != -1) {
         _ez_io_internal_unlock();
         return (g_io_final_mode == -2) ? EZ_ERR_IO_FATAL : EZ_SUCCESS;
@@ -256,56 +249,60 @@ EZ_API s32 ez_io_init(s32 forced_mode) {
         goto INIT_DONE; 
     }
 
-    #if defined(_WIN32)
-        if (target == EZ_IO_MODE_LEGACY) {
-            g_hIOCP = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 0);
-            if (!g_hIOCP) {
-                res = EZ_ERR_IO_INIT;
-            } else {
-                g_io_final_mode = EZ_IO_MODE_LEGACY;
-            }
-        }
-    #elif defined(__APPLE__)
-        g_io_final_mode = EZ_IO_MODE_LEGACY;
-        g_kq_fd = kqueue();
-        if (g_kq_fd == -1)
-            res = EZ_ERR_IO_INIT;
-    #elif defined(__linux__) && !defined(__ANDROID__)
-        if ((target & 0x0FFFFFFF) == EZ_IO_MODE_JET) {
+    #if defined(__linux__) && defined(HAS_IO_URING_CAPABILITY) && !defined(__ANDROID__)
+        /* 
+        * Linux io_uring tracks a unified kernel ring (g_ring).
+        * This remains the only global async structure initialized at boot.
+        */
+        if (forced_mode == EZ_IO_MODE_JET) {
             struct io_uring_params params;
             memset(&params, 0, sizeof(params));
-            if (target & EZ_IO_MODE_JET_FIRE) {
-                params.flags |= IORING_SETUP_SQPOLL;
-            }
-
-            /* 🚀 GEOMETRY INJECTION ONLY: Materialize layout attributes into the description blueprint before kernel binding */
-            g_io_buf_desc.iov_base = g_io_block_buffers;
-            g_io_buf_desc.iov_len = total_pool_size;
-
-            if (io_uring_queue_init_params(EZ_MAX_IO_SLOTS, &g_ring, &params) == 0) {
-                /* Establish hardware pre-registered DMA pool channel directly */
-                if (io_uring_register_buffers(&g_ring, &g_io_buf_desc, 1) == 0) {
-                    g_io_final_mode = EZ_IO_MODE_JET;
-                    goto INIT_DONE;
-                }
-                io_uring_queue_exit(&g_ring);
-            }
+            
+            /* Enable kernel threads polling to eliminate enter syscall overhead */
+            params.flags |= IORING_SETUP_SQPOLL; 
+            
+            s32 ret = io_uring_queue_init_params(EZ_IO_QUEUE_DEPTH, &g_ring, &params);
+            if (ret < 0) return EZ_ERR_IO_INIT;
+            
+            /* Pre-register static buffer array to achieve 100% zero-copy kernel optimization */
+            io_uring_register_buffers(&g_ring, (const struct iovec *)g_io_block_buffers, EZ_MAX_IO_SLOTS);
+            g_io_final_mode = target;
+            return EZ_SUCCESS;
         }
+    #endif
 
-        if (target == EZ_IO_MODE_LEGACY) {
-            g_epoll_fd = epoll_create1(0);
-            if (g_epoll_fd != -1) {
-                g_io_final_mode = EZ_IO_MODE_LEGACY;
-                goto INIT_DONE;
-            }
+    #if defined(__APPLE__)
+        /* 
+        * Windows IOCP and Apple kqueue utilize localized, lazy-allocated 
+        * per-slot handles for decentralized standalone harvesting.
+        * All legacy global handle initializations are completely stripped.
+        */
+        (void)forced_mode;
+        g_io_final_mode = target;
+        return EZ_SUCCESS;
+    #endif
+
+    #if defined(_WIN32)
+        if (g_hIOCP == NULL) {
+            g_hIOCP = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 0);            
+            if (!g_hIOCP) { _ez_io_internal_unlock(); return EZ_ERR_IO_INIT; }
         }
-        g_io_final_mode = (target & 0x0FFFFFFF);
+    #elif defined(__linux__) || defined(__ANDROID__)
+        if (g_epoll_fd <= 0) {
+            g_epoll_fd = epoll_create1(EPOLL_CLOEXEC);
+            if (g_epoll_fd < 0) { _ez_io_internal_unlock(); return EZ_ERR_IO_INIT; }
+        }
+    #elif defined(__APPLE__)
+        if (g_kq_fd <= 0) {
+            g_kq_fd = kqueue();
+            if (g_kq_fd < 0) { _ez_io_internal_unlock(); return EZ_ERR_IO_INIT; }
+        }
     #endif
 
 INIT_DONE:
     if (res != EZ_SUCCESS)
-        g_io_final_mode = -2; 
-
+        g_io_final_mode = -2;
+    g_io_final_mode = target;
     _ez_io_internal_unlock();
     return (g_io_final_mode == -2) ? EZ_ERR_IO_INIT : EZ_SUCCESS;
 }
@@ -350,7 +347,7 @@ EZ_API void ez_io_dump_slot(u32 idx) {
     if (idx >= EZ_MAX_IO_SLOTS) return;
     EZ_IO_SLOT *slot = &g_io_ring[idx];
     u32 status = (u32)EZ_ATOMIC_GET(&slot->m_vu32_status);
-    u32 mode = (u32)slot->m_u_io_ctx.m_st_ctx.m_u32_mode;
+    u32 mode = (u32)slot->m_st_ctx.m_u32_mode;
 
     #ifdef _DEBUG
         const char *st_str = "UNKNOWN";
@@ -379,15 +376,15 @@ EZ_API void ez_io_dump_slot(u32 idx) {
     #endif
 }
 
-static s32 _io_internal_submit(u32 idx, ez_bool is_write) {
+static s32 _io_internal_submit(u32 idx, u32 opt) {
     EZ_IO_SLOT *slot = &g_io_ring[idx];
     
-    if (is_write) {
+    if (opt == EZ_IO_WRITE) {
         if (_platform_lock_file(slot->m_pfd_h, ez_true) != EZ_SUCCESS)
             return EZ_ERR_IO_LOCKED;
     }
 
-    u32 slot_mode = slot->m_u_io_ctx.m_st_ctx.m_u32_mode; 
+    u32 slot_mode = slot->m_st_ctx.m_u32_mode; 
 
     #if defined(__APPLE__)
         if (slot_mode == EZ_IO_MODE_ASYNC)
@@ -395,11 +392,11 @@ static s32 _io_internal_submit(u32 idx, ez_bool is_write) {
     #endif
 
     if (g_ez_observer) {
-        g_ez_observer(idx, is_write ? 1 : 0, slot->m_u64_offset, slot->m_u32_length, slot->m_pbuffer);
+        g_ez_observer(idx, (opt == EZ_IO_WRITE) ? 1 : 0, slot->m_u64_offset, slot->m_u32_length, slot->m_pbuffer);
     }
 
     EZ_ATOMIC_SET(&slot->m_vu32_status, EZ_IO_PENDING);
-    ez_io_dump_slot(idx);
+    //ez_io_dump_slot(idx);
 
     switch (slot_mode) {
         case EZ_IO_MODE_JET: 
@@ -411,7 +408,7 @@ static s32 _io_internal_submit(u32 idx, ez_bool is_write) {
                 /* 🛡️ STABLE RIGID BLOCK: Linux io_uring submission track remains 100% untouched */
                 struct io_uring_sqe *sqe = io_uring_get_sqe(&g_ring);
                 if (sqe) {
-                    if (is_write)
+                    if (opt == EZ_IO_WRITE) 
                         io_uring_prep_write(sqe, (int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, slot->m_u64_offset);
                     else
                         io_uring_prep_read(sqe, (int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, slot->m_u64_offset);
@@ -425,31 +422,30 @@ static s32 _io_internal_submit(u32 idx, ez_bool is_write) {
             #if defined(_WIN32)
                 {
                     /* 🛡️ STABLE RIGID BLOCK: Windows IOCP Overlapped track remains 100% untouched */
-                    OVERLAPPED *ov = &slot->m_u_io_ctx.m_ov;
-                    memset(ov, 0, sizeof(OVERLAPPED));
-                    ov->Offset = (u32)slot->m_u64_offset;
-                    ov->OffsetHigh = (u32)(slot->m_u64_offset >> 32);
-                    ov->hEvent = (HANDLE)(uintptr_t)idx; 
-
-                    BOOL NT_Status = is_write ? WriteFile((HANDLE)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, NULL, ov)
-                                            : ReadFile((HANDLE)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, NULL, ov);
-
-                    if (NT_Status || GetLastError() == ERROR_IO_PENDING) {
+                    BOOL bStatus = (opt == EZ_IO_WRITE) ? WriteFile((HANDLE)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, NULL,  &slot->m_ov)
+                                            : ReadFile((HANDLE)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, NULL,  &slot->m_ov);
+                    
+                    if (bStatus) {
+                        /* Completed synchronously: update status immediately to avoid polling deadlocks */
+                        EZ_ATOMIC_SET(&slot->m_vu32_status, EZ_IO_SUCCESS);
+                    } 
+                    else if (GetLastError() == ERROR_IO_PENDING) {
+                        /* Asynchronous completion pending: tracked by IOCP collector */
                         EZ_ATOMIC_ADD(&g_pending_io, 1);
-                    } else {
+                    } 
+                    else {
+                        /* Immediate failure during submission */
                         EZ_ATOMIC_SET(&slot->m_vu32_status, EZ_IO_ERROR);
                     }
-                }
+                }                
             #elif defined(__linux__)
                 {
                     /* 🎯 PINPOINT SURGICAL FIX ONLY: Replaced EPOLLET with Level-Triggered + EPOLLONESHOT */
                     struct epoll_event ev;
-                    ev.events = (is_write ? EPOLLOUT : EPOLLIN) | EPOLLONESHOT;
+                    ev.events = ((opt == EZ_IO_WRITE) ? EPOLLOUT : EPOLLIN) | EPOLLONESHOT;
                     ev.data.u64 = (u64)idx;
                     
                     if (epoll_ctl(g_epoll_fd, EPOLL_CTL_MOD, (int)(intptr_t)slot->m_pfd_h, &ev) == 0) {
-                        EZ_ATOMIC_ADD(&g_pending_io, 1);
-                    } else if (errno == ENOENT && epoll_ctl(g_epoll_fd, EPOLL_CTL_ADD, (int)(intptr_t)slot->m_pfd_h, &ev) == 0) {
                         EZ_ATOMIC_ADD(&g_pending_io, 1);
                     } else {
                         goto sync_fallback;
@@ -458,7 +454,7 @@ static s32 _io_internal_submit(u32 idx, ez_bool is_write) {
             #elif defined(__APPLE__)
                 {
                     /* 🛡️ STABLE RIGID BLOCK: Apple kqueue track remains 100% untouched */
-                    struct aiocb *a = &slot->m_u_io_ctx.m_aio;
+                    struct aiocb *a = &slot->m_aio;
                     memset(a, 0, sizeof(struct aiocb));
                     a->aio_fildes = (int)(intptr_t)slot->m_pfd_h;
                     a->aio_buf = slot->m_pbuffer;
@@ -468,7 +464,7 @@ static s32 _io_internal_submit(u32 idx, ez_bool is_write) {
                     a->aio_sigevent.sigev_notify_kqueue = g_kq_fd;
                     a->aio_sigevent.sigev_value.sival_ptr = (void *)(uintptr_t)idx;
 
-                    if ((is_write ? aio_write(a) : aio_read(a)) == 0)
+                    if (((opt == EZ_IO_WRITE) ? aio_write(a) : aio_read(a)) == 0)
                         EZ_ATOMIC_ADD(&g_pending_io, 1);
                     else
                         EZ_ATOMIC_SET(&slot->m_vu32_status, EZ_IO_ERROR);
@@ -482,13 +478,14 @@ static s32 _io_internal_submit(u32 idx, ez_bool is_write) {
             #ifdef _WIN32
                 {
                     DWORD bytes = 0;
-                    BOOL res = is_write ? WriteFile((HANDLE)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, &bytes, NULL)
+                    BOOL res = (opt == EZ_IO_WRITE) ? WriteFile((HANDLE)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, &bytes, NULL)
                                         : ReadFile((HANDLE)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, &bytes, NULL);
+                    
                     EZ_ATOMIC_SET(&slot->m_vu32_status, (res && bytes == slot->m_u32_length) ? EZ_IO_SUCCESS : EZ_IO_ERROR);
                 }
             #else
                 {
-                    ssize_t r = is_write ? pwrite((int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, (off_t)slot->m_u64_offset)
+                    ssize_t r = (opt == EZ_IO_WRITE) ? pwrite((int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, (off_t)slot->m_u64_offset)
                                         : pread((int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, (off_t)slot->m_u64_offset);
                     EZ_ATOMIC_SET(&slot->m_vu32_status, (r == (ssize_t)slot->m_u32_length) ? EZ_IO_SUCCESS : EZ_IO_ERROR);
                 }
@@ -504,93 +501,154 @@ static s32 _io_internal_submit(u32 idx, ez_bool is_write) {
     return EZ_SUCCESS;
 }
 
-EZ_API s32 ez_io_submit_read(u32 idx) { return _io_internal_submit(idx, ez_false); }
-EZ_API s32 ez_io_submit_write(u32 idx) { return _io_internal_submit(idx, ez_true); }
+EZ_API s32 ez_io_submit_read(u32 idx) { return _io_internal_submit(idx, EZ_IO_READ); }
+EZ_API s32 ez_io_submit_write(u32 idx) { return _io_internal_submit(idx, EZ_IO_WRITE); }
 
 EZ_API ez_void ez_io_poll() {
-    if (EZ_ATOMIC_GET(&g_pending_io) == 0)
-        return;
+    /* Fast atomic barrier: Exit immediately if no pending IOs in flight */
+    if (EZ_ATOMIC_GET(&g_pending_io) == 0) return;
+
+    /* ============================================================================
+     * HIGH-PERFORMANCE LINUX JET MODE (io_uring fast-path remains active)
+     * ============================================================================ */
+    #if defined(__linux__) && !defined(__ANDROID__) && HAS_IO_URING_CAPABILITY
+        if (g_io_final_mode == EZ_IO_MODE_JET) {
+            struct io_uring_cqe *cqe;
+            unsigned head;
+            u32 count = 0;
+            io_uring_for_each_cqe(&g_ring, head, cqe) {
+                u32 idx = (u32)io_uring_cqe_get_data64(cqe);
+                EZ_ATOMIC_SET(&g_io_ring[idx].m_vu32_status, cqe->res >= 0 ? EZ_IO_SUCCESS : EZ_IO_ERROR);
+                __sync_fetch_and_sub(&g_pending_io, 1);
+                count++;
+            }
+            if (count > 0)
+                io_uring_cq_advance(&g_ring, count);
+            return; 
+        }
+    #endif
+
+    /* ============================================================================
+     * CENTRALIZED GLOBAL MULTIPLEXING HARVESTER (Windows IOCP, Linux epoll, macOS kqueue)
+     * ============================================================================ */
     #if defined(_WIN32)
-        if (g_io_final_mode == EZ_IO_MODE_LEGACY && g_hIOCP != NULL) {
-            DWORD bytesTransferred = 0;
-            ULONG_PTR completionKey = 0;
-            LPOVERLAPPED lpOverlapped = NULL;
+        DWORD bytesTransferred = 0;
+        ULONG_PTR completionKey = 0;
+        LPOVERLAPPED lpOverlapped = NULL;
 
-            /* 🌟 FIXED: Asynchronous unbuffered harvesting via zero-wait Poke */
-            while (GetQueuedCompletionStatus(g_hIOCP, &bytesTransferred, &completionKey, &lpOverlapped, 0)) {
-                if (lpOverlapped) {
-                    /* Reverse engineering the slot token index mapped into hEvent */
-                    u32 cqe_idx = (u32)(uintptr_t)lpOverlapped->hEvent; 
-                    EZ_IO_SLOT *slot = &g_io_ring[cqe_idx];
-                    
-                    EZ_ATOMIC_SET(&slot->m_vu32_status, (bytesTransferred == slot->m_u32_length) ? EZ_IO_SUCCESS : EZ_IO_ERROR);
-                    /* 🌟 FIXED: Use InterlockedIntrinsic directly to avoid cross-thread collision holes */
-                    InterlockedDecrement((volatile long *)&g_pending_io);
+        /* Single-shot non-blocking harvest from Global g_hIOCP Handle */
+        BOOL gqcs_res = GetQueuedCompletionStatus(g_hIOCP, &bytesTransferred, &completionKey, &lpOverlapped, 0);
+
+        if (gqcs_res && lpOverlapped) {
+            EZ_IO_SLOT *slot = CONTAINING_RECORD(lpOverlapped, EZ_IO_SLOT, m_ov);
+            if (slot != NULL) {
+                
+                /* Scenario 1: Fully Completed */
+                if (bytesTransferred == slot->m_u32_length) {
+                    EZ_ATOMIC_SET(&slot->m_vu32_status, EZ_IO_SUCCESS);
+                    EZ_ATOMIC_SUB(&g_pending_io, 1);
                 }
+                /* Scenario 2: Partial Progress -> Resubmit remaining bytes */
+                else if (bytesTransferred > 0) {
+                    slot->m_pbuffer     = (u8*)slot->m_pbuffer + bytesTransferred;
+                    slot->m_u64_offset += bytesTransferred;
+                    slot->m_u32_length -= bytesTransferred;
+
+                    memset(&slot->m_ov, 0, sizeof(OVERLAPPED));
+                    slot->m_ov.Offset     = (DWORD)(slot->m_u64_offset & 0xFFFFFFFF);
+                    slot->m_ov.OffsetHigh = (DWORD)(slot->m_u64_offset >> 32);
+
+                    BOOL res = (slot->m_u32_op == EZ_IO_WRITE)
+                                ? WriteFile((HANDLE)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, NULL, &slot->m_ov)
+                                : ReadFile((HANDLE)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, NULL, &slot->m_ov);
+
+                    if (!res && GetLastError() != ERROR_IO_PENDING) {
+                        EZ_ATOMIC_SET(&slot->m_vu32_status, EZ_IO_ERROR);
+                        EZ_ATOMIC_SUB(&g_pending_io, 1);                            
+                    }
+                } else {
+                    EZ_ATOMIC_SET(&slot->m_vu32_status, EZ_IO_ERROR);
+                    EZ_ATOMIC_SUB(&g_pending_io, 1);
+                }            
             }
-        }        
-    #elif defined(__linux__)
-        #if HAS_IO_URING_CAPABILITY
-            if (g_io_final_mode == EZ_IO_MODE_JET) {
-                struct io_uring_cqe *cqe;
-                unsigned head;
-                u32 count = 0;
-                io_uring_for_each_cqe(&g_ring, head, cqe) {
-                    u32 idx = (u32)io_uring_cqe_get_data64(cqe);
-                    EZ_ATOMIC_SET(&g_io_ring[idx].m_vu32_status, cqe->res >= 0 ? EZ_IO_SUCCESS : EZ_IO_ERROR);
-                    __sync_fetch_and_sub(&g_pending_io, 1);
-                    count++;
-                }
-                if (count > 0)
-                    io_uring_cq_advance(&g_ring, count);
-            }
-        #endif
-        if (g_io_final_mode == EZ_IO_MODE_LEGACY && g_epoll_fd != -1) {
-            struct epoll_event events[16];
-            int nfds = epoll_wait(g_epoll_fd, events, 16, 0);
-
-            for (int i = 0; i < nfds; i++) {
-                u32 idx = (u32)events[i].data.u64;
-                EZ_IO_SLOT *slot = &g_io_ring[idx];
-
-                if (EZ_ATOMIC_GET(&slot->m_vu32_status) == EZ_IO_PENDING) {
-                    ssize_t r;
-                    if (events[i].events & EPOLLOUT)
-                        r = pwrite((int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, (off_t)slot->m_u64_offset);
-                    else
-                        r = pread((int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, (off_t)slot->m_u64_offset);
-
-                    EZ_ATOMIC_SET(&slot->m_vu32_status, (r == (ssize_t)slot->m_u32_length) ? EZ_IO_SUCCESS : EZ_IO_ERROR);
-                    __sync_fetch_and_sub(&g_pending_io, 1);
-                }
+        } else if (!gqcs_res && lpOverlapped) {
+            /* Handle asynchronous I/O failure or cancellation */
+            EZ_IO_SLOT *slot = CONTAINING_RECORD(lpOverlapped, EZ_IO_SLOT, m_ov);
+            if (slot != NULL) {
+                EZ_ATOMIC_SET(&slot->m_vu32_status, EZ_IO_ERROR);
+                EZ_ATOMIC_SUB(&g_pending_io, 1);
             }
         }
+
+    #elif defined(__linux__) || defined(__ANDROID__)
+        struct epoll_event events[EZ_MAX_IO_SLOTS];
+        /* Non-blocking query on Centralized Global epoll descriptor */
+        int nfds = epoll_wait(g_epoll_fd, events, EZ_MAX_IO_SLOTS, 0);
+        
+        for (int i = 0; i < nfds; i++) {
+            u32 idx = events[i].data.u32;
+            if (idx >= EZ_MAX_IO_SLOTS) continue;
+            
+            EZ_IO_SLOT *slot = &g_io_ring[idx];
+            ssize_t r = (slot->m_u32_op == EZ_IO_WRITE)
+                      ? pwrite((int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, (off_t)slot->m_u64_offset)
+                      : pread((int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, (off_t)slot->m_u64_offset);
+
+            EZ_ATOMIC_SET(&slot->m_vu32_status, (r == (ssize_t)slot->m_u32_length) ? EZ_IO_SUCCESS : EZ_IO_ERROR);
+            __sync_fetch_and_sub(&g_pending_io, 1);
+        }
+
     #elif defined(__APPLE__)
-        struct kevent ev;
-        struct timespec ts = {0, 0};
-        if (kevent(g_kq_fd, NULL, 0, &ev, 1, &ts) > 0) {
-            u32 idx = (u32)(uintptr_t)ev.udata;
-            aio_return(&g_io_ring[idx].m_u_io_ctx.m_aio);
-            EZ_ATOMIC_SET(&g_io_ring[idx].m_vu32_status, EZ_IO_SUCCESS);
-            OSAtomicDecrement32((volatile int32_t *)&g_pending_io);
+        struct kevent events[EZ_MAX_IO_SLOTS];
+        struct timespec ts = {0, 0}; /* Zero-timeout for non-blocking single-pass polling */
+
+        /* Non-blocking query on Centralized Global kqueue descriptor */
+        int n_events = kevent(g_kq_fd, NULL, 0, events, EZ_MAX_IO_SLOTS, &ts);
+
+        for (int i = 0; i < n_events; i++) {
+            u32 idx = (u32)(uintptr_t)events[i].udata;
+            if (idx >= EZ_MAX_IO_SLOTS) continue;
+
+            EZ_IO_SLOT *slot = &g_io_ring[idx];
+            ssize_t r = (slot->m_u32_op == EZ_IO_WRITE)
+                      ? pwrite((int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, (off_t)slot->m_u64_offset)
+                      : pread((int)(intptr_t)slot->m_pfd_h, slot->m_pbuffer, slot->m_u32_length, (off_t)slot->m_u64_offset);
+
+            EZ_ATOMIC_SET(&slot->m_vu32_status, (r == (ssize_t)slot->m_u32_length) ? EZ_IO_SUCCESS : EZ_IO_ERROR);
+
+            #if defined(__llvm__) || defined(__clang__)
+                __sync_fetch_and_sub(&g_pending_io, 1);
+            #else
+                OSAtomicDecrement32((volatile int32_t *)&g_pending_io);
+            #endif
         }
     #endif
 }
 
 EZ_API s32 ez_io_shutdown(ez_void) {
+
     while (EZ_ATOMIC_GET(&g_pending_io) > 0) {
         ez_io_poll();
     }
 
     #if defined(_WIN32)
-        if (g_hIOCP != NULL && g_hIOCP != INVALID_HANDLE_VALUE) { CloseHandle((HANDLE)g_hIOCP); g_hIOCP = NULL;}
-    #elif defined(__linux__)
-        if (g_epoll_fd != -1) { close(g_epoll_fd); g_epoll_fd = -1; }
+        if (g_hIOCP != NULL && g_hIOCP != INVALID_HANDLE_VALUE) {
+            CloseHandle((HANDLE)g_hIOCP);
+            g_hIOCP = NULL;
+        }
+    #elif defined(__linux__) || defined(__ANDROID__)
         #if HAS_IO_URING_CAPABILITY
             if (g_io_final_mode == EZ_IO_MODE_JET) { io_uring_queue_exit(&g_ring); }
         #endif
-    #elif defined(__APPLE__)
-        if (g_kq_fd != -1) { close(g_kq_fd); g_kq_fd = -1; }
+        if (g_epoll_fd > 0) {
+            close(g_epoll_fd);
+            g_epoll_fd = -1;
+        }
+    #elif defined(__APPLE__)            
+        if (g_kq_fd > 0) {
+            close(g_kq_fd);
+            g_kq_fd = -1;
+        }
     #endif
 
     if (g_io_block_buffers != NULL) {     
@@ -673,102 +731,92 @@ static EZ_IO_SLOT* _reacquire_io_slot_integrated(u32 *out_idx, s32 *out_status) 
 }
 
 #if defined(__linux__) && !defined(__ANDROID__)
-static void _linux_uring_wait_specific() {
-    struct io_uring_cqe *cqe;
-    if (io_uring_wait_cqe(&g_ring, &cqe) == 0) {
-        /* 🚀 ABI SYMMETRICAL FIX: Extract directly via 64-bit register integer to match set_data64 layout */
-        u32 cqe_idx = (u32)io_uring_cqe_get_data64(cqe);
-        
-        EZ_IO_SLOT *completed_s = &g_io_ring[cqe_idx];
-        EZ_ATOMIC_SET(&completed_s->m_vu32_status, (cqe->res >= 0) ? EZ_IO_SUCCESS : EZ_IO_ERROR);
-        io_uring_cqe_seen(&g_ring, cqe);
+    static void _linux_uring_wait_specific() {
+        struct io_uring_cqe *cqe;
+        if (io_uring_wait_cqe(&g_ring, &cqe) == 0) {
+            /* 🚀 ABI SYMMETRICAL FIX: Extract directly via 64-bit register integer to match set_data64 layout */
+            u32 cqe_idx = (u32)io_uring_cqe_get_data64(cqe);
+            
+            EZ_IO_SLOT *completed_s = &g_io_ring[cqe_idx];
+            EZ_ATOMIC_SET(&completed_s->m_vu32_status, (cqe->res >= 0) ? EZ_IO_SUCCESS : EZ_IO_ERROR);
+            io_uring_cqe_seen(&g_ring, cqe);
+        }
     }
-}
 #endif
 
+
 static EZ_STATUS _platform_io_raw_executor(ez_pvoid hFile, u64 offset, ez_pvoid buffer, u32 size, ez_bool is_write) {
+
     if (g_io_final_mode < 0) {
         _ez_internal_auto_boot(EZ_IO_MODE_AUTO);
         if (g_io_final_mode < 0) return EZ_ERR_IO_INIT;        
     }
 
+    #if defined(_WIN32)
+        if (g_hIOCP == NULL && g_io_final_mode == EZ_IO_MODE_LEGACY) return EZ_ERR_NOIOCP_HANDLE;
+    #elif defined(__linux__) || defined(__ANDROID__)
+        if (g_epoll_fd == -1 && g_io_final_mode == EZ_IO_MODE_LEGACY) return EZ_ERR_NOEPOLL_HANDLE;
+    #elif defined(__APPLE__)
+        if (g_kq_fd == -1 && g_io_final_mode == EZ_IO_MODE_LEGACY) return EZ_ERR_NOKQUEUE_HANDLE;
+    #endif
+
     u32 processed = 0;
     u8* user_ptr = (u8*)buffer; 
-
+    // Slices per EZ_IO_BLOCK_SIZE 
     while (processed < size) {
-        u32 chunk = (size - processed > EZ_IO_BLOCK_SIZE) ? EZ_IO_BLOCK_SIZE : (size - processed);
+
+        u32 chunk = (size - processed > EZ_IO_BLOCK_SIZE) ? EZ_IO_BLOCK_SIZE : (size - processed);        
         u64 current_offset = offset + processed;
         u8* current_user_ptr = user_ptr + processed;
 
         u32 idx = 0;
         s32 alloc_status = EZ_SUCCESS;
-
+        // Register an Slot Node to perform IO operations.
         EZ_IO_SLOT *s = _reacquire_io_slot_integrated(&idx, &alloc_status); 
+        // Unable to register the status value returned by the Slot Node
         if (!s) return alloc_status;
         
         s->m_pfd_h = hFile;
         s->m_u64_offset = current_offset; 
-        s->m_u32_length = chunk;          
+        s->m_u32_length = chunk;
+        // Here is an instruction to convert is_write to mode.
+        s->m_u32_op = is_write ?   EZ_IO_WRITE : EZ_IO_READ;
 
-        EZ_ATOMIC_SET(&s->m_vu32_status, EZ_IO_PENDING);
+        #if defined(_WIN32)            
+            memset(&s->m_ov, 0, sizeof(OVERLAPPED));
+            s->m_ov.Offset     = (DWORD)(s->m_u64_offset & 0xFFFFFFFF);
+            s->m_ov.OffsetHigh = (DWORD)(s->m_u64_offset >> 32);
+        #endif
 
-        if (is_write) {
-            memcpy((u8*)s->m_pbuffer, current_user_ptr, chunk);            
-            if (EZ_SUCCESS != _io_internal_submit(idx, ez_true)) {            
-                _io_slot_recycle(idx); 
-                return EZ_ERR_IO_SUBMIT;
-            }
-            
-            while (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_PENDING) {
-                #if defined(__linux__) && !defined(__ANDROID__)
-                    if (g_io_final_mode == EZ_IO_MODE_JET) {
-                        _linux_uring_wait_specific();
-                    } else {
-                        ez_io_poll();
-                    }
-                #else
-                    ez_io_poll();
-                #endif
-            }
-
-            if (EZ_ATOMIC_GET(&s->m_vu32_status) != EZ_IO_SUCCESS) {            
-                _io_slot_recycle(idx); 
-                return EZ_ERR_IO_ERROR;
-            }
-            _io_slot_recycle(idx);
-        } else {
-            u64 aligned_start_offset = current_offset & ~((u64)EZ_IO_BLOCK_MASK);
-            u32 aligned_total_size   = EZ_IO_BLOCK_SIZE;
-            u32 internal_offset      = (u32)(current_offset - aligned_start_offset);
-
-            s->m_u64_offset = aligned_start_offset;        
-            s->m_u32_length = aligned_total_size; 
-
-            if (EZ_SUCCESS != _io_internal_submit(idx, ez_false)) {            
-                _io_slot_recycle(idx); 
-                return EZ_ERR_IO_SUBMIT;
-            }
-            
-            while (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_PENDING) {
-                #if defined(__linux__) && !defined(__ANDROID__)
-                    if (g_io_final_mode == EZ_IO_MODE_JET) {
-                        _linux_uring_wait_specific();
-                    } else {
-                        ez_io_poll();
-                    }
-                #else
-                    ez_io_poll();
-                #endif
-            }
-            
-            if (EZ_ATOMIC_GET(&s->m_vu32_status) != EZ_IO_SUCCESS) {            
-                _io_slot_recycle(idx); 
-                return EZ_ERR_IO_ERROR;
-            }
-
-            memcpy(current_user_ptr, (u8*)s->m_pbuffer + internal_offset, chunk);            
+        // if Write , Move the data to be manipulated to the locked buffer of the Slot Node for processing.
+        if (s->m_u32_op == EZ_IO_WRITE) memcpy((u8*)s->m_pbuffer, current_user_ptr, chunk);
+        
+        if (EZ_SUCCESS != _io_internal_submit(idx, s->m_u32_op)) {            
             _io_slot_recycle(idx); 
+            return EZ_ERR_IO_SUBMIT;
         }
+        // waiting for job done 
+        while (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_PENDING) {
+            #if defined(__linux__) && !defined(__ANDROID__)
+                if (g_io_final_mode == EZ_IO_MODE_JET) {
+                    _linux_uring_wait_specific();
+                } else {
+                    ez_io_poll();
+                }
+            #else
+                ez_io_poll();
+            #endif
+        }
+        
+        // If the read operation is successful, the data must be retrieved from the slot node buffer before being recycled. 
+        // If a problem occurs, the data must be recycled before the error is returned.
+        if (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_SUCCESS) {
+            if (s->m_u32_op == EZ_IO_READ) memcpy(current_user_ptr, (u8*)s->m_pbuffer, chunk);
+        }else{
+            _io_slot_recycle(idx);
+            return EZ_ERR_IO_ERROR;
+        }
+        _io_slot_recycle(idx);        
         processed += chunk; 
     }
     return EZ_SUCCESS;

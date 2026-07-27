@@ -3,7 +3,7 @@
 ## 1. 架構完整性與安全防禦約束
 * **嚴禁任何主觀臆測（腦補）：** 嚴禁任何憑空想像、推測或虛構的實作細節。所有程式碼的修改、優化，必須嚴格限制在既有的物理邏輯與幾何邊界之內。
 * **絕對尊重原廠架構藍圖：** 必須優先沿用原本的程式碼佈局、模組邊界與執行路徑。嚴禁擅自打破既有的統一封裝介面（例如：由控制旗標 `is_write` 統一管理的讀寫快道，嚴禁將其拆分成多個獨立函數），除非使用者明確要求。
-* **硬體與記憶體邊界意識：** 必須嚴格遵守專案內原生配置的結構體對齊、4096 位元組（4K）的分頁粒度對齊、64 位元組的快取行（Cache Line）邊界，以及 rigid 資料打包（Packing）約束。
+* **硬體與記憶體邊界意識：** 必須嚴格遵守專案內原生配置的結構體對齊、8 位元組的對齊、64 位元組的快取行（Cache Line）邊界，以及 rigid 資料打包（Packing）約束。
 
 ## 2. 註解與文檔編寫規範
 * **純技術性英文註解：** 原始碼內的所有程式碼註解、區塊標頭（Block Headers）以及行內說明，必須使用專業、嚴謹的實體核心級英文（Technical English）撰寫。
@@ -38,7 +38,7 @@ AI 必須對發射端（Submission / Input）與收割端（Completion / Output�
 若使用者（核心開發者）在偵錯（Debug）過程中，抓出實體硬體回傳的暫存器數值與 AI 提供的結構體解算結果不符（如 idx 永遠讀出為 0 等幾何偏移），AI 必須立刻凍結當前控制流邏輯推演，全面回歸微軟/Linux 官方最新發布的實體開發者手冊（MSDN / Kernel Docs）進行原始碼級別的逐位元組（Byte-by-Byte）比對與對齊校準。
 
 ## 7. 程式碼全域攔截與動態查核帳本（Global Code-Block Interceptor）
-* **無條件全域掛載義務（Universal Code-Block Rigid Requirement）：** AI 在對話中所產生的「每一個」Markdown 程式碼區塊（即所有的 ```c ... ``` 或 ```cpp ... ```），必須一律在該程式碼區塊的「最頂端（第一行至第五行）」，剛性且無條件地附帶以下規格的工業級驗證查核表（Checklist）。未附帶此表之程式碼輸出，一律視為違反架構憲法。
+* **無條件全域掛載義務（Universal Code-Block Rigid Requirement）：** AI 在對話中所產生的「每一個」Markdown 程式碼區塊（即所有的 ```c ... ``` 或 ```cpp ... ```），必須無條件地依照以下規格的工業級驗證查核表（Checklist）。
 
 ## 8. 代碼狀態剛性凍結與反向 Diff 審查協議（Anti-Oscillation & Code Freezing Protocol）
 * **拒絕無痛認錯（Ban Empty Apologies）：**
@@ -48,12 +48,19 @@ AI 必須對發射端（Submission / Input）與收割端（Completion / Output�
 * **相對性的函數規則（Relativity of function rules）：**
   如 lock 就會有 unlock, new 就會有 delete, alloc 就會有 free. entry 就會有 exit 等相對性 的coding 原則。
 
+## 10. 代碼基礎邏輯的導航協議（Inference protocol for basic code navigation）
+  請不要是用行號導航 , 因為開發環境不同 位置會不一樣 這會導致迷航的現象
+
 ```c
-/* =====================================================================    */
-/* 🧱 PROTOCOL ENFORCEMENT CHECKLIST (100% VERIFIED)                        */
-/* ---------------------------------------------------------------------    */
-/* 1. LANGUAGE ISOLATION : Internal Comments [100% EN] | External [100% ZH] */
-/* 2. ABI LAYOUT AUDIT   : Checked with target mode's official kernel spec? */
-/* 3. HARDWARE ALIGNMENT : Vectorized Stride & Byte-granular calculation?   */
-/* 4. BASIC CODE LOGIC : Inference protocol                                 */
-/* =====================================================================    */  
+/* ====================================================================================== */
+/*           PROTOCOL ENFORCEMENT CHECKLIST (100% VERIFIED)                               */
+/* -------------------------------------------------------------------------------------- */
+/* 1. LANGUAGE ISOLATION : Internal Comments [100% EN] | Chat or Communication  [100% ZH] */
+/* 2. ABI LAYOUT AUDIT   : Checked with target mode's official kernel spec?               */
+/* 3. HARDWARE ALIGNMENT : Vectorized Stride & Byte-granular calculation?                 */
+/* 4. BASIC CODE LOGIC   : Inference protocol                                             */
+/* 5. SOURCE INTEGRITY   : Refactor/Patch strictly based on existing code; NEVER          */
+/*                         hallucinate non-existent symbols. NO unauthorized omission or  */
+/*                         deletion of code/original comments. Any deprecation MUST be    */
+/*                         commented out and explicitly marked.                           */
+/* ====================================================================================== */

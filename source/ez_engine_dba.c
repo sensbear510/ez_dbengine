@@ -7,7 +7,7 @@
 /* --- [1] External Utility and I/O Declarations --- */
 extern s32 _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buffer, u32 len);
 extern s32 _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
-extern EZ_WORKAREA* _ez_get_workarea(u64 h);
+extern EZ_WORKAREA* _ez_get_workarea(const u64 h);
 extern u64 ez_util_compute_hash(EZ_WORKAREA* wa, ez_pcvoid data, u32 len);
 extern void ez_io_poll(void);
 /**
@@ -15,7 +15,7 @@ extern void ez_io_poll(void);
  * Search Key Helper: Constructs a query-specific Key (excluding RowID) 
  * based on the current index tag definition.
  */
-EZ_API EZ_STATUS ez_build_search_key(u64 h, ez_pchar out_key_buf, ...) {
+EZ_API EZ_STATUS ez_build_search_key(const u64 h, ez_pchar out_key_buf, ...) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa) return EZ_ERR_INVALID_WA;
 
@@ -78,7 +78,7 @@ static s64 _internal_find_first(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid key
  * Batch Delivery API: Implements a 3-stage vectorized scan and extraction process.
  * Features a 1/100 sampling hash verification to ensure physical data integrity.
  */
-EZ_API EZ_STATUS ez_dbget_batch_alloc(u64 h, EZ_RESULT_SET* out_set, ez_pcvoid key) {
+EZ_API EZ_STATUS ez_dbget_batch_alloc(const u64 h, EZ_RESULT_SET* out_set, ez_pcvoid key) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa || wa->io.hFile == NULL) return EZ_ERR_INVALID_WA;
 

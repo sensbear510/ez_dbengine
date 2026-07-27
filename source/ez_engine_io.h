@@ -26,6 +26,8 @@ typedef enum {
     EZ_IO_IDLE = 0,
     EZ_IO_PENDING,
     EZ_IO_SUCCESS,
+    EZ_IO_READ,
+    EZ_IO_WRITE,
     EZ_IO_ERROR
 } EZ_IO_STATUS;
 
@@ -43,33 +45,33 @@ EZ_PACKED_START
 typedef EZ_ALIGN64 struct {
     /* --- [0-7] Core Status and Length --- */
     vu32        m_vu32_status;      /* Atomic status indicator */
-    u32         m_u32_length;       /* I/O payload length */
-
+    u32         m_u32_length;       /* I/O payload length */        
+    u32         m_u32_op;
+    u32         m_pad0;
     /* --- [8-39] Physical Context (32 Bytes) --- */
-    union {
-#if defined(_WIN32)
+    #if defined(_WIN32)
         OVERLAPPED m_ov;            /* Windows overlapped I/O structure */
-#elif defined(__APPLE__)
+    #elif defined(__linux__)
+        ez_pvoid    m_uring_data;   /* 8 Bytes: io_uring user_data or SQE pointer */
+        u8          m_uring_pad[24];
+    #elif defined(__APPLE__)
         struct aiocb m_aio;        
-#endif
-        struct {
-            /* 🌟 [8-11] Mode Branding: Identifies the driver used for this slot */
-            u32     m_u32_mode;     /* 0: IORing/uring, 1: epoll/IOCP, 4: kqueue */
-            /* [36-39] Raw system error code */
-            s32     m_s32_sys_err;            
-            /* [12-35] Padding to match OVERLAPPED size */
-            u32     m_pad_inner[6];            
-        } m_st_ctx;
-    } m_u_io_ctx;
-
+    #endif
+    struct {
+        /* 🌟 [8-11] Mode Branding: Identifies the driver used for this slot */
+        u32     m_u32_mode;     /* 0: IORing/uring, 1: epoll/IOCP, 4: kqueue */
+        /* [36-39] Raw system error code */
+        s32     m_s32_sys_err;            
+    } m_st_ctx;
     /* --- [40-63] Target Resource Pointers --- */
     ez_pvoid    m_pfd_h;            /* File handle or Descriptor */
     u64         m_u64_offset;       /* Target file offset */
-    ez_pvoid    m_pbuffer;          /* Data buffer pointer */
+    ez_pvoid    m_pbuffer;          /* Data buffer pointer */    
+    u8          m_pad[48];
 } EZ_IO_SLOT; 
 EZ_PACKED_END
 
-ez_static_assert(sizeof(EZ_IO_SLOT) == 64, "Physical Alignment Error: Structure size shifted!");
+ez_static_assert(sizeof(EZ_IO_SLOT) == 128, "Physical Alignment Error: Structure size shifted!");
 
 EZ_API EZ_IO_SLOT* ez_io_get_ring();
 EZ_API s32 ez_io_init(s32 forced_mode);

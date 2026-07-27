@@ -263,7 +263,8 @@ typedef struct {
     u32     field_offsets[8];  /* Offsets for up to 8 composite fields */
     u32     field_lens[8];     /* Lengths for up to 8 composite fields */
     u8      field_count;       /* Actual count of fields in index */
-    u8      _final_pad[95];     /* Padding for 128B alignment */
+    u8      is_unique;         /* 🟢 0: Allow Duplicates, 1: Enforce Unique Key */
+    u8      _final_pad[94];     /* Padding for 128B alignment */
 } EZ_ATTR_PACKED EZ_TAG_INFO;
 EZ_PACKED_END   
 
@@ -311,27 +312,36 @@ ez_static_assert(sizeof(EZ_TAG_INFO) == EZ_TAG_INFO_SIZE, "TAG_INFO_MUST_BE_256_
 
 /* --- Physical Sector Alignment --- */
 /* Universal 4K base for sector-aligned DMA I/O */
-#define EZ_IO_SECTOR_SIZE   4096
+#define EZ_IO_SECTOR_SIZE   512
 #define EZ_SECTOR_MASK (EZ_IO_SECTOR_SIZE - 1)
 
 #define EZ_ALIGN_BYTE       8
 
+#if defined(_MSC_VER)
+    #define EZ_ALIGN8 __declspec(align(8))
+    #define EZ_ALIGN512 __declspec(align(512))
+#else
+    #define EZ_ALIGN8 __attribute__((aligned(8)))
+    #define EZ_ALIGN512 __attribute__((aligned(512)))
+#endif
 
 /**
  * [4] EZ_HEADER 
  * Physical calibration for Page 0 alignment.
  */
 EZ_PACKED_START
-typedef struct {
+typedef EZ_ALIGN8 struct {
     u32 magic;             /* 0x00464245 */
     u32 rec_size;          /* Typically locked at 128 */
     u64 total_records;     
+    u64 delete_records;
+    f32 pack_threshold;    /* = delete_records / total_records */
+    u32 pack_min_garbage;  /* minimize of repack in deleted records count */
     u64 data_start_ptr;    /* Fixed at 4096 */
     u32 schema_hash;       
     u32 field_count;       /* Physical field counter */
     u32 flags;             /* Dirty flags */
-    u32 _reserved_align;   
-    
+    u32 _reserved_align;    
     EZ_TAG_INFO inline_tags[EZ_MAX_TAGS]; /* 8 Index tags (1024B) */
     EZ_FIELD_NODE fdt_pool[EZ_MAX_FDT_NODES]; /* 94 Field nodes (6016B) */
     ez_char dbname[64];    /* ebf name */
@@ -421,9 +431,6 @@ EZ_PACKED_END
 /* Rigorous static assertion checking to ensure no alignment regressions */
 ez_static_assert(sizeof(EZ_WORKAREA) % 8 == 0, "EZ_WORKAREA must be 8-byte aligned!");
 
-/* Enforce only 8-byte boundary alignment to optimize memory access */
-ez_static_assert(sizeof(EZ_WORKAREA) % 8 == 0, "EZ_WORKAREA must be 8-byte aligned!");
-
 /**
  * EZ_WORKTABLE Slot (32 Bytes)
  * Maps fingerprints to physical WorkArea pointers. Thread-safe for FFI.
@@ -469,7 +476,10 @@ typedef int32_t EZ_STATUS;
 #define EZ_ERR_INIT_FAILED  -117  /* IORing buffer registered failed*/
 #define EZ_ERR_INVALID_GEOMETRY -118 /* Critical geometry rollback detected! Write blocked.*/
 #define EZ_ERR_INVALID_ORDER -120 /* Invalid index order */
-#define EZ_ERR_INVALID_HANDLE -130 /* Invalided handle */
+#define EZ_ERR_INVALID_HANDLE  -130 /* Invalided handle */
+#define EZ_ERR_NOIOCP_HANDLE   -131   /* Invalid Global IOCP Handle*/
+#define EZ_ERR_NOEPOLL_HANDLE  -132   /* Invalid Global IOCP Handle*/
+#define EZ_ERR_NOKQUEUE_HANDLE -133   /* Invalid Global IOCP Handle*/
 
 /**
  * Migration and Recovery Report
@@ -602,8 +612,8 @@ typedef enum {
 /* ===================================================================== */
 /*
 #define EZ_ALIGN_STRIDE(raw_len) ( \
-    ((raw_len) + 24) <= 64 ? 64 : \
-    ((raw_len) + 24) > 2048 ? (((raw_len) + 24) + 4095) & ~4095 : \
+    ((raw_len) + 24) <= 512 ? 512 : \
+    ((raw_len) + 24) > 512 ? (((raw_len) + 24) + 511) & ~511 : \
     ( \
         ((((raw_len) + 24) - 1) | ((((raw_len) + 24) - 1) >> 1)  \
                                 | ((((raw_len) + 24) - 1) >> 2)  \

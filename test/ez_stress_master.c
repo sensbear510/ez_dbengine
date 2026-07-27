@@ -65,31 +65,22 @@ ez_pchar get_current_dir(char* buffer, size_t max_len) {
  * Physical CSV Parser: Maps CSV tokens to the DAILY_RECORD memory structure.
  * Handles quoted strings and type casting for numeric fields.
  */
-void data_to_rec(char* line, DAILY_RECORD* rec) {
-    char *token, *saveptr = NULL;
-    int col = 0;
-    token = strtok_r(line, ",", &saveptr);
-    while (token != NULL) {
-        if (token[0] == '"') {
-            token++;
-            size_t l = strlen(token);
-            if (l > 0 && token[l-1] == '"') token[l-1] = '\0';
-        }
-        switch(col++) {
-            case 0:  strncpy(rec->date, token, 11); break;
-            case 1:  strncpy(rec->code, token, 11); break;
-            case 2:  strncpy(rec->name, token, 35); break;
-            case 3:  rec->trade_volume = (uint32_t)atoll(token); break;
-            case 4:  rec->trade_amount = (f64)atoll(token); break;
-            case 5:  rec->open  = (f32)atof(token); break;
-            case 6:  rec->high  = (f32)atof(token); break;
-            case 7:  rec->low   = (f32)atof(token); break;
-            case 8:  rec->close = (f32)atof(token); break;
-            case 9:  rec->diff  = (f32)atof(token); break;
-            case 10: rec->trade_count = (uint32_t)atoll(token); break;
-        }
-        token = strtok_r(NULL, ",", &saveptr);
-    }
+void data_to_rec(const char* raw_ebf, DAILY_RECORD* rec) {
+if (!raw_ebf || !rec) return;
+    memset(rec, 0, sizeof(DAILY_RECORD));
+
+    EXTRACT_STR(rec->date, 0, 10);
+    EXTRACT_STR(rec->code, 10, 12);
+    EXTRACT_STR(rec->name, 22, 36);
+
+    rec->trade_volume = (u32)EXTRACT_NUM(58, 10);
+    rec->trade_amount = (f64)EXTRACT_NUM(68, 12);
+    rec->open         = (f32)EXTRACT_NUM(80, 8);
+    rec->high         = (f32)EXTRACT_NUM(88, 8);
+    rec->low          = (f32)EXTRACT_NUM(96, 8);
+    rec->close        = (f32)EXTRACT_NUM(104, 8);
+    rec->diff         = (f32)EXTRACT_NUM(112, 8);
+    rec->trade_count  = (u32)EXTRACT_NUM(120, 8);
 }
 
 bool file_exists(const char *filename) {    
@@ -127,8 +118,7 @@ void dump_daily_record(const DAILY_RECORD* rec) {
     dbg_print("  │ [09] 漲跌價差  (diff)         ➔ %.2f", rec->diff);
     dbg_print("  │ [10] 成交筆數  (trade_count)  ➔ %u", rec->trade_count);
     dbg_print("  ├─────────────────────────────────────────────────────────────────┤");
-    /* [C] Checksum Segment */
-    dbg_print("  │ [11] 驗證碼    (check_sum)    ➔ %u",     rec->check_sum);    
+    /* [C] Checksum Segment */ 
     dbg_print("  ╚═════════════════════════════════════════════════════════════════╝");
 }
 
@@ -191,7 +181,7 @@ int main() {
     (void)total;    
     get_tick(&s);        
     while (fgets(line, sizeof(line), fp)) {
-        dbg_print("read source data %s, length = %d",line,(u32)strlen(line));        
+        //dbg_print("read source data %s, length = %d",line,(u32)strlen(line));
         ez_dbappend(h,line,1,(ez_pstr)",");
         // clean record memory
         //DAILY_RECORD rec = {0};        
@@ -208,20 +198,35 @@ int main() {
     fclose(fp);
 
     /* Indexing and Re-indexing Performance Validation */
-    TRACE_EXEC(h, ez_dbcreate_index, "idx_code", "code");
+    TRACE_EXEC(h, ez_dbcreate_index, "idx_code", "code", ez_true);
 
     /* ez_dbseek_by_tag automated navigation */
     if (ez_dbseek_by_tag(h, "idx_code", "0050") == EZ_SUCCESS) {
         DAILY_RECORD buf;
         int count = 0;
         (void)count;
+        const u32 rec_size = get_record_size(h);
+        if (rec_size <= 0) {
+            dbg_print("[ERROR] record size not available!!");
+            return -1;
+        }
+        char *record = (char *)malloc(rec_size);
+        if (!record) {
+            dbg_print("[ERROR] Out of memory !!");
+            return -1;
+        }
+        memset(record,0,rec_size);
         /* ez_get_record physical boundary defense (include_deleted: false) */
-        while (ez_get_record(h, &buf, sizeof(DAILY_RECORD), false) == EZ_SUCCESS) {
+        while (ez_get_record(h, record, sizeof(DAILY_RECORD), false) == EZ_SUCCESS) {
+            data_to_rec(record,&buf);
+            dump_daily_record(&buf);
             if (strncmp(buf.code, "0050", 4) != 0) break;
             count++;
+            memset(record,0,rec_size);
             if (ez_dbskip(h, 1) != EZ_SUCCESS) break;
         }
         dbg_print(">>> 0050 Rolling Read Count: %d\n", count);
+        free(record);
     }
     
 
