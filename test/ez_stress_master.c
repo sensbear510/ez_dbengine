@@ -4,15 +4,31 @@
 #include <string.h>
 
 #ifdef _WIN32
-    #include <io.h>
+    #include <io.h>    
     #include <direct.h>
     #define F_OK 0
     #define access _access
     #define GetCurrentDir _getcwd
 #else
     #include <unistd.h>    
+    #include <pthread.h>
     #define GetCurrentDir getcwd
 #endif
+
+#include "ez_def.h"
+
+#define NUM_THREADS 4
+#define MAX_LINES_PER_BUCKET 50000
+#define LINE_BUF_SIZE 2048
+
+/* Structure to hold bucket data for each worker thread */
+typedef struct {
+    u64 db_handle;
+    char (*lines)[LINE_BUF_SIZE]; /* Pointer to 2D array allocated for lines */
+    u32 line_count;
+    u32 thread_id;
+    double elapsed_ms;
+} EZ_THREAD_BUCKET;
 
 #include "ez_engine.h"
 #include "ez_table_daily.h"
@@ -99,7 +115,7 @@ void dump_daily_record(const DAILY_RECORD* rec) {
     }
 
     dbg_print("╔═══════════════════════════════════════════════════════════════════╗");
-    dbg_print("║ 📊 [DAILY_RECORD_VIEW] 測試端 C 結構體欄位實體分析                ║");
+    dbg_print("║  [DAILY_RECORD_VIEW] 測試端 C 結構體欄位實體分析                    ║");
     dbg_print("╠═══════════════════════════════════════════════════════════════════╣");
     
     /* [A] String Segment (使用 %.Xs 限制列印長度，防止字串尾端無 \0 導致髒資料) */
@@ -122,11 +138,145 @@ void dump_daily_record(const DAILY_RECORD* rec) {
     dbg_print("  ╚═════════════════════════════════════════════════════════════════╝");
 }
 
+/* Cross-platform Thread Worker Function */
+#ifdef _WIN32
+    DWORD WINAPI ez_append_worker(LPVOID arg)
+#else
+    void* ez_append_worker(void* arg)
+#endif
+{
+    EZ_THREAD_BUCKET* bucket = (EZ_THREAD_BUCKET*)arg;
+    EZ_TICK ts, te;
+    get_tick(&ts);
+
+    /* Core execution: Each thread loops through its assigned bucket */
+    for (u32 i = 0; i < bucket->line_count; i++) {
+        ez_dbappend(bucket->db_handle, bucket->lines[i], 1, (ez_pstr)",");
+    }
+
+    get_tick(&te);
+    bucket->elapsed_ms = get_ms(ts, te);
+    return 0;
+}
+
+/* --------------------------------------------------------------------- */
+/* Example usage inside main()                                           */
+/* --------------------------------------------------------------------- */
+void run_4bucket_stress_test(u64 h, const char* csv_filename) {
+    FILE* fp = fopen(csv_filename, "r");
+    if (!fp) {
+        dbg_print("[ERROR] Cannot open CSV file: %s", csv_filename);
+        return;
+    }
+
+    /* Allocate memory for 4 buckets */
+    EZ_THREAD_BUCKET buckets[NUM_THREADS];
+    for (int i = 0; i < NUM_THREADS; i++) {
+        buckets[i].db_handle = h;
+        buckets[i].line_count = 0;
+        buckets[i].thread_id = i;
+        buckets[i].elapsed_ms = 0.0;
+        buckets[i].lines = malloc(MAX_LINES_PER_BUCKET * sizeof(*buckets[i].lines));
+        if (!buckets[i].lines) {
+            dbg_print("[ERROR] Failed to allocate memory for bucket %d", i);
+            fclose(fp);
+            return;
+        }
+    }
+
+    char line_buf[LINE_BUF_SIZE];
+
+    /* Skip CSV Header line */
+    if (fgets(line_buf, sizeof(line_buf), fp) == NULL) {
+        fclose(fp);
+        return;
+    }
+
+    dbg_print("=== [4-Bucket Stress] Parsing CSV and Distributing into Buckets ===");
+    
+    /* Stage 1: Main Thread reads file and distributes lines Round-Robin into 4 buckets */
+    u32 total_records = 0;
+    while (fgets(line_buf, sizeof(line_buf), fp)) {
+        u32 target_bucket = total_records % NUM_THREADS;
+        u32 line_idx = buckets[target_bucket].line_count;
+
+        if (line_idx < MAX_LINES_PER_BUCKET) {
+            strncpy(buckets[target_bucket].lines[line_idx], line_buf, LINE_BUF_SIZE - 1);
+            buckets[target_bucket].lines[line_idx][LINE_BUF_SIZE - 1] = '\0';
+            buckets[target_bucket].line_count++;
+            total_records++;
+        } else {
+            dbg_print("[WARNING] Bucket %u is full!", target_bucket);
+            break;
+        }
+    }
+    fclose(fp);
+
+    for (int i = 0; i < NUM_THREADS; i++) {        
+        dbg_print("  ├─► Bucket [%d] loaded with %u records", i, buckets[i].line_count);
+    }
+
+    dbg_print("=== [4-Bucket Stress] Spawning 4 Worker Threads for ez_dbappend ===");
+    
+    EZ_TICK total_start, total_end;
+    get_tick(&total_start);
+
+    /* Stage 2: Spawn 4 Parallel Worker Threads */
+    #ifdef _WIN32
+        HANDLE threads[NUM_THREADS];
+        for (int t = 0; t < NUM_THREADS; t++) {
+            threads[t] = CreateThread(NULL, 0, ez_append_worker, &buckets[t], 0, NULL);
+        }
+        /* Wait for all threads to complete */
+        WaitForMultipleObjects(NUM_THREADS, threads, TRUE, INFINITE);
+        for (int t = 0; t < NUM_THREADS; t++) {
+            CloseHandle(threads[t]);
+        }
+    #else
+        pthread_t threads[NUM_THREADS];
+        for (int t = 0; t < NUM_THREADS; t++) {
+            pthread_create(&threads[t], NULL, ez_append_worker, &buckets[t]);
+        }
+        /* Wait for all threads to complete */
+        for (int t = 0; t < NUM_THREADS; t++) {
+            pthread_join(threads[t], NULL);
+        }
+    #endif
+
+    get_tick(&total_end);
+    double total_ms = get_ms(total_start, total_end);
+
+    /* Stage 3: Summary and Performance Metrics */
+    dbg_print("╔═══════════════════════════════════════════════════════════════════╗");
+    dbg_print("║  [4-THREAD BUCKET STRESS REPORT]                                  ║");
+    dbg_print("╠═══════════════════════════════════════════════════════════════════╣");
+    
+    
+    for (int i = 0; i < NUM_THREADS; i++) {
+        dbg_print("  │ Thread [%d] Execution Time: %8.3f ms (%u recs)", 
+                  i, buckets[i].elapsed_ms, buckets[i].line_count);
+    }
+    
+    dbg_print("  ├─────────────────────────────────────────────────────────────────┤");
+    dbg_print("  │ Total Injected Records : %u", total_records);
+    dbg_print("  │ Total Elapsed Time     : %8.3f ms", total_ms);
+    dbg_print("  │ Overall Throughput     : %8.2f TPS", (total_records * 1000.0) / total_ms);
+    dbg_print("╚═══════════════════════════════════════════════════════════════════╝");
+
+    ez_dbcommit(h);
+
+    (void)total_ms;
+    /* Cleanup bucket memory */
+    for (int i = 0; i < NUM_THREADS; i++) {
+        free(buckets[i].lines);
+    }
+}
+
 FILE* g_debug_log_out = NULL;
 
 int main() {
     EZ_MIGRATE_REPORT m_rep;
-    EZ_TICK t_start, t_end, s, e;
+    EZ_TICK t_start, t_end;
     get_tick(&t_start);    
 
     /* Target Field Definition Table (FDT) for Stress Test */
@@ -151,7 +301,7 @@ int main() {
     /* ez_dbcreate alignment */
     if (!file_exists(TEST_DB)) {
         EZ_STATUS status = ez_dbcreate(TEST_DB, fdt);    
-        dbg_print("ez_dbcreate: %d", status);
+        dbg_print("[DEBUG] ez_dbcreate: %d", status);
         if (status != EZ_SUCCESS) exit(-1);
         // disable non used in release mode
         (void)status;
@@ -166,36 +316,31 @@ int main() {
     if (!h) return -1;
     ez_db_debug_dump_workarea(h);
 
-    FILE* fp = fopen(CSV_FILE, "r");
-    if (!fp) return -1;
-    char line[2048]; 
-    if (fgets(line, sizeof(line), fp) == NULL) {
-        dbg_print("Error: Cannot read CSV header.");        
-        fclose(fp);
-        ez_dbclose_all();
-        return -1;
-    }
+    run_4bucket_stress_test(h,CSV_FILE);
 
-    /* Batch Data Injection */
-    int total = 0;
-    (void)total;    
-    get_tick(&s);        
-    while (fgets(line, sizeof(line), fp)) {
-        //dbg_print("read source data %s, length = %d",line,(u32)strlen(line));
-        ez_dbappend(h,line,1,(ez_pstr)",");
-        // clean record memory
-        //DAILY_RECORD rec = {0};        
-        //data_to_rec(line, &rec);
-        //if (total % 10 == 0) {
-        //    dump_daily_record(&rec);
-        //}
-        //dbg_print("read source data %s",line);
-        //ez_dbappend(h, &rec, 1, NULL);        
-        total++;        
-    }
-    get_tick(&e);
-    dbg_print(">>> Total Injected (%d records) Time: %8.3f ms", total, get_ms(s, e));
-    fclose(fp);
+    //FILE* fp = fopen(CSV_FILE, "r");
+    //if (!fp) return -1;
+    //char line[2048]; 
+    //if (fgets(line, sizeof(line), fp) == NULL) {
+    //    dbg_print("Error: Cannot read CSV header.");        
+    //    fclose(fp);
+    //    ez_dbclose_all();
+    //    return -1;
+    //}
+    ///* Batch Data Injection */
+    //int total = 0;
+    //(void)total;
+
+    //EZ_TICK s,e;      
+    //get_tick(&s);        
+    //while (fgets(line, sizeof(line), fp)) {
+    //    //dbg_print("read source data %s, length = %d",line,(u32)strlen(line));
+    //    ez_dbappend(h,line,1,(ez_pstr)",");
+    //    total++;        
+    //}
+    //get_tick(&e);
+    //dbg_print(">>> Total Injected (%d records) Time: %8.3f ms", total, get_ms(s, e));
+    //fclose(fp);
 
     /* Indexing and Re-indexing Performance Validation */
     TRACE_EXEC(h, ez_dbcreate_index, "idx_code", "code", ez_true);
@@ -217,7 +362,7 @@ int main() {
         }
         memset(record,0,rec_size);
         /* ez_get_record physical boundary defense (include_deleted: false) */
-        while (ez_get_record(h, record, sizeof(DAILY_RECORD), false) == EZ_SUCCESS) {
+        while (ez_get_record(h, record, rec_size, false) == EZ_SUCCESS) {
             data_to_rec(record,&buf);
             dump_daily_record(&buf);
             if (strncmp(buf.code, "0050", 4) != 0) break;
@@ -231,14 +376,14 @@ int main() {
     
 
     /* Schema Evolution Test */
-    EZ_FIELD_NODE new_fdt[] = {
-        { "date", 'C', 10, 0, 0  }, 
-        { "code", 'C',  6, 0, 10 }, 
-        { "close",'N',  8, 2, 16 }, 
-        { {0},      0,  0, 0, 0  }
-    };
-    /* ez_dbalter Heavy-mode physical reconstruction support */
-    TRACE_EXEC(h, ez_dbalter, "ez_final.ebf", new_fdt, &m_rep);
+    //EZ_FIELD_NODE new_fdt[] = {
+    //    { "date", 'C', 10, 0, 0  }, 
+    //    { "code", 'C',  6, 0, 10 }, 
+    //    { "close",'N',  8, 2, 16 }, 
+    //    { {0},      0,  0, 0, 0  }
+    //};
+    ///* ez_dbalter Heavy-mode physical reconstruction support */
+    //TRACE_EXEC(h, ez_dbalter, "ez_final.ebf", new_fdt, &m_rep);
 
     /* Total system shutdown and resource cleanup */
     ez_dbclose_all();

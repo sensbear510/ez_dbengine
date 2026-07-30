@@ -7,7 +7,7 @@
 #include <ez_debug.h>
 #include <ez_utf8.h>
 
-/* --- [1] Platform Headers and Type Definitions --- */
+/* --- Platform Headers and Type Definitions --- */
 #if defined(_WIN32)
     #define WIN32_LEAN_AND_MEAN
     #include <windows.h>
@@ -24,18 +24,41 @@
     #endif
     
     /**
-     * Windows Atomic Operations Mapping
-     * Uses Interlocked intrinsics for thread-safe memory access.
+     * Windows 64-bit Atomic Operations Mapping
+     * Must use Interlocked...64 for 64-bit integers (u64 / uint64_t)
      */
-    #define __sync_fetch_and_add(ptr, val) InterlockedExchangeAdd((long volatile*)(ptr), (long)(val))
-    #define EZ_ATOMIC_ADD(ptr, val)  InterlockedExchangeAdd((long volatile*)(ptr), (long)(val))
-    #define EZ_ATOMIC_SUB(ptr, val)  InterlockedExchangeAdd((long volatile*)(ptr), -(long)(val))
-    #define EZ_ATOMIC_GET(ptr)       InterlockedCompareExchange((long volatile*)(ptr), 0, 0)
-    #define EZ_ATOMIC_SET(ptr, val)  InterlockedExchange((long volatile*)(ptr), (long)(val))
-    /* Compare-And-Swap: Returns the initial value of the Destination */
-    #define EZ_ATOMIC_CAS(ptr, old_val, new_val) \
+    #define __sync_fetch_and_add(ptr, val) InterlockedExchangeAdd((LONG64 volatile*)(ptr), (LONG64)(val))
+
+/* 32-bit Specific Intrinsics */
+    #define EZ_ATOMIC_ADD32(ptr, val) InterlockedExchangeAdd((long volatile*)(ptr), (long)(val))
+    #define EZ_ATOMIC_GET32(ptr)      InterlockedCompareExchange((long volatile*)(ptr), 0, 0)
+    #define EZ_ATOMIC_SET32(ptr, val) InterlockedExchange((long volatile*)(ptr), (long)(val))
+    #define EZ_ATOMIC_CAS32(ptr, old_val, new_val) \
         (InterlockedCompareExchange((volatile LONG*)(ptr), (LONG)(new_val), (LONG)(old_val)) == (LONG)(old_val))
-    
+
+    /* 64-bit Specific Intrinsics */
+    #define EZ_ATOMIC_ADD64(ptr, val) InterlockedExchangeAdd64((LONG64 volatile*)(ptr), (LONG64)(val))
+    #define EZ_ATOMIC_GET64(ptr)      InterlockedCompareExchange64((LONG64 volatile*)(ptr), 0, 0)
+    #define EZ_ATOMIC_SET64(ptr, val) InterlockedExchange64((LONG64 volatile*)(ptr), (LONG64)(val))
+    #define EZ_ATOMIC_CAS64(ptr, old_val, new_val) \
+        (InterlockedCompareExchange64((LONG64 volatile*)(ptr), (LONG64)(new_val), (LONG64)(old_val)) == (LONG64)(old_val))
+
+    /* Smart Type-Generic Wrapper (Automatically dispatches based on target variable width) */
+    #define EZ_ATOMIC_ADD(ptr, val) \
+        (sizeof(*(ptr)) == 8 ? EZ_ATOMIC_ADD64(ptr, val) : (u64)EZ_ATOMIC_ADD32(ptr, val))
+
+    #define EZ_ATOMIC_SUB(ptr, val) \
+        (sizeof(*(ptr)) == 8 ? EZ_ATOMIC_ADD64(ptr, -(LONG64)(val)) : (u64)EZ_ATOMIC_ADD32(ptr, -(long)(val)))
+
+    #define EZ_ATOMIC_GET(ptr) \
+        (sizeof(*(ptr)) == 8 ? EZ_ATOMIC_GET64(ptr) : (u64)EZ_ATOMIC_GET32(ptr))
+
+    #define EZ_ATOMIC_SET(ptr, val) \
+        (sizeof(*(ptr)) == 8 ? EZ_ATOMIC_SET64(ptr, val) : (u64)EZ_ATOMIC_SET32(ptr, val))
+
+    #define EZ_ATOMIC_CAS(ptr, old_val, new_val) \
+        (sizeof(*(ptr)) == 8 ? EZ_ATOMIC_CAS64(ptr, old_val, new_val) : EZ_ATOMIC_CAS32(ptr, old_val, new_val))
+
 #else
     /**
      * Linux / POSIX Configuration
@@ -58,6 +81,7 @@
      */
     #define INVALID_HANDLE_VALUE ((ez_pvoid)-1)
     #define ssize_t long     
+    
     #define EZ_ATOMIC_ADD(ptr, val)  __sync_fetch_and_add(ptr, val)
     #define EZ_ATOMIC_SUB(ptr, val)  __sync_fetch_and_sub(ptr, val)
     #define EZ_ATOMIC_GET(ptr)       __sync_val_compare_and_swap(ptr, 0, 0)
@@ -177,7 +201,7 @@ typedef u8* ez_pstr;
 #endif
 
 /**
- * [2] Memory Alignment (Packing)
+ * Memory Alignment (Packing)
  * Ensures strict binary compatibility across different compilers/architectures.
  */
 #if defined(_MSC_VER)
@@ -245,7 +269,7 @@ EZ_PACKED_END
 ez_static_assert(sizeof(EZ_FIELD_NODE) == EZ_FIELD_NODE_SIZE, "NODE_SIZE_MUST_BE_64");
 
 /**
- * [3] EZ_TAG_INFO (128 Bytes)
+ * EZ_TAG_INFO (128 Bytes)
  * Metadata for Index Tags. Vital for maintaining Page 1 header integrity.
  */
 EZ_PACKED_START
@@ -326,7 +350,7 @@ ez_static_assert(sizeof(EZ_TAG_INFO) == EZ_TAG_INFO_SIZE, "TAG_INFO_MUST_BE_256_
 #endif
 
 /**
- * [4] EZ_HEADER 
+ * EZ_HEADER 
  * Physical calibration for Page 0 alignment.
  */
 EZ_PACKED_START
@@ -347,12 +371,12 @@ typedef EZ_ALIGN8 struct {
     ez_char dbname[64];    /* ebf name */
 } EZ_ATTR_PACKED EZ_HEADER;
 EZ_PACKED_END
-// sizeof(EZ_HEADER) =
+
 ez_static_assert(sizeof(EZ_HEADER) % 8 == 0, "EZ_HEADER size must be 8-byte aligned!");
 
 
 /**
- * [6] Result Set (64-bit Boundary)
+ * Result Set (64-bit Boundary)
  */
 EZ_PACKED_START
 typedef struct {
@@ -364,37 +388,12 @@ typedef struct {
 EZ_PACKED_END
 
 /**
- * Ghost Counter Entry (12B)
- */
-EZ_PACKED_START
-typedef struct {
-    u64 offset;      
-    u32 hit_count;   
-} EZ_ATTR_PACKED EZ_GHOST_SLOT;
-EZ_PACKED_END
-/**
- * Catch Slot (144B)
- */
-EZ_PACKED_START
-typedef struct {
-    u64 offset;      
-    u32 hit_count;   
-    u32 reserved;    
-    u8  data[128];   
-} EZ_ATTR_PACKED EZ_CATCH_SLOT;
-EZ_PACKED_END
-
-/**
- * [8] EZ_WORKAREA (Exact 8192B)
- * PAGE_ALIGNED WorkArea for high-concurrency database operations.
- */
-/**
- * [8] EZ_WORKAREA (Lightweight Logical Control Workspace)
+ * EZ_WORKAREA (Lightweight Logical Control Workspace)
  * 🚀 Fully optimized to align perfectly on an 8-byte CPU grid under pack(1).
  * Eliminates misaligned memory access penalties for 64-bit pointers and integers.
  */
-EZ_PACKED_START
-typedef struct EZ_ATTR_PACKED {
+
+typedef struct {
     EZ_HEADER header;           /* Offset: 0 | Size: 8104 Bytes (Perfect 8B aligned) */
     
     struct EZ_ATTR_PACKED {
@@ -416,17 +415,10 @@ typedef struct EZ_ATTR_PACKED {
     ez_bool   found;            /* Offset: 8170 | Size: 1B */
     u8        _bool_pad[5];     /* Offset: 8171 | Size: 5B (Aligns the next member to 8B boundary) */
     
-    u8        _runtime_res[64]; /* Offset: 8176 | Size: 64B */
+    u8        _runtime_res[64]; /* Offset: 8176 | Size: 64B */    
     
-    EZ_GHOST_SLOT ghost_buffer[16]; /* Offset: 8240 | Size: 16 * 12B = 192B */
-    
-    u32       ghost_ptr;        /* Offset: 8432 | Size: 4B */
-    u32       _res_align;       /* Offset: 8436 | Size: 4B (Combines with ghost_ptr for 8B) */
-    
-    EZ_CATCH_SLOT catch_pool[20];   /* Offset: 8440 | Size: 20 * 144B = 2880B */
-    
-} EZ_WORKAREA; 
-EZ_PACKED_END
+} EZ_WORKAREA;                  /* sizeof() = 8320 */
+
 
 /* Rigorous static assertion checking to ensure no alignment regressions */
 ez_static_assert(sizeof(EZ_WORKAREA) % 8 == 0, "EZ_WORKAREA must be 8-byte aligned!");
@@ -504,7 +496,7 @@ EZ_PACKED_END
 #define EZ_EMPTY_HASH       0xcbf29ce484222325ULL
 
 /**
- * [5] EZ_RECORD (24B Physical Metadata)
+ * EZ_RECORD (24B Physical Metadata)
  */
 EZ_PACKED_START
 typedef struct {
@@ -608,7 +600,7 @@ typedef enum {
 } EZ_IO_MODE;
 
 /* ===================================================================== */
-/* 🚀 UNIFIED STRIDE SCALE MACRO (100% PURE ARITHMETIC & ZERO-INCLUDE)  */
+/*    UNIFIED STRIDE SCALE MACRO (100% PURE ARITHMETIC & ZERO-INCLUDE)   */
 /* ===================================================================== */
 /*
 #define EZ_ALIGN_STRIDE(raw_len) ( \
@@ -621,6 +613,5 @@ typedef enum {
                                 | ((((raw_len) + 24) - 1) >> 8)  \
                                 | ((((raw_len) + 24) - 1) >> 16)) + 1 \
     ) \
-)
-    
+)    
 */

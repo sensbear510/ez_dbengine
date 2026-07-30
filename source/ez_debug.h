@@ -16,7 +16,7 @@ extern FILE* g_debug_log_out;
     #include <assert.h>
 
     /**
-     * 1. Cross-platform Debug Break
+     * Cross-platform Debug Break
      * Triggers a hardware breakpoint or signal to pause execution for debugging.
      */
     #if defined(_MSC_VER)
@@ -29,21 +29,21 @@ extern FILE* g_debug_log_out;
     #endif
 
     /**
-     * 2. Core Logging Logic (Internal)
+     * Core Logging Logic (Internal)
      * Handles timestamping, level marking, file/line info, and stream flushing.
      */
     #define _log_output(level, fmt, ...) do { \
-        time_t now = time(NULL); \
-        struct tm* t = localtime(&now); \
-        FILE* out = g_debug_log_out ? g_debug_log_out : stderr; \
-        fprintf(out, "[%02d:%02d:%02d] [%s] %s:%d: " fmt "\n", \
-                t->tm_hour, t->tm_min, t->tm_sec, \
+        time_t _now = time(NULL); \
+        struct tm* _t = localtime(&_now); \
+        FILE* _out = g_debug_log_out ? g_debug_log_out : stderr; \
+        fprintf(_out, "[%02d:%02d:%02d] [%s] %s:%d: " fmt "\n", \
+                _t->tm_hour, _t->tm_min, _t->tm_sec, \
                 level, __FILE__, __LINE__, ##__VA_ARGS__); \
-        fflush(out); \
+        fflush(_out); \
     } while (0)
 
     /**
-     * 3. Public Debugging Macros
+     * Public Debugging Macros
      */
     #define dbg_print(fmt, ...) _log_output("DEBUG", fmt, ##__VA_ARGS__)    
     #define err_log(fmt, ...)   _log_output("ERROR", fmt, ##__VA_ARGS__)    

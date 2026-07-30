@@ -325,23 +325,23 @@ static s32 _platform_unlock_file(ez_pvoid hFile) {
     #endif
 }
 
-static s32 _platform_lock_file(ez_pvoid hFile, ez_bool is_exclusive) {
-    #ifdef _WIN32
-        OVERLAPPED ov = {0};
-        DWORD flags = (is_exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0) | LOCKFILE_FAIL_IMMEDIATELY;
-        return LockFileEx((HANDLE)hFile, flags, 0, MAXDWORD, MAXDWORD, &ov) ? EZ_SUCCESS : EZ_ERR_IO_LOCKED;
-    #else
-        struct flock fl;
-        fl.l_type = is_exclusive ? F_WRLCK : F_RDLCK;
-        fl.l_whence = SEEK_SET;
-        fl.l_start = 0;
-        fl.l_len = 0;
-        if (fcntl((int)(intptr_t)hFile, F_SETLK, &fl) == -1) {
-            return EZ_ERR_IO_LOCKED;
-        }
-        return EZ_SUCCESS;
-    #endif
-}
+//static s32 _platform_lock_file(ez_pvoid hFile, ez_bool is_exclusive) {
+//    #ifdef _WIN32
+//        OVERLAPPED ov = {0};
+//        DWORD flags = (is_exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0) | LOCKFILE_FAIL_IMMEDIATELY;
+//        return LockFileEx((HANDLE)hFile, flags, 0, MAXDWORD, MAXDWORD, &ov) ? EZ_SUCCESS : EZ_ERR_IO_LOCKED;
+//    #else
+//        struct flock fl;
+//        fl.l_type = is_exclusive ? F_WRLCK : F_RDLCK;
+//        fl.l_whence = SEEK_SET;
+//        fl.l_start = 0;
+//        fl.l_len = 0;
+//        if (fcntl((int)(intptr_t)hFile, F_SETLK, &fl) == -1) {
+//            return EZ_ERR_IO_LOCKED;
+//        }
+//        return EZ_SUCCESS;
+//    #endif
+//}
 
 EZ_API void ez_io_dump_slot(u32 idx) {
     if (idx >= EZ_MAX_IO_SLOTS) return;
@@ -379,11 +379,6 @@ EZ_API void ez_io_dump_slot(u32 idx) {
 static s32 _io_internal_submit(u32 idx, u32 opt) {
     EZ_IO_SLOT *slot = &g_io_ring[idx];
     
-    if (opt == EZ_IO_WRITE) {
-        if (_platform_lock_file(slot->m_pfd_h, ez_true) != EZ_SUCCESS)
-            return EZ_ERR_IO_LOCKED;
-    }
-
     u32 slot_mode = slot->m_st_ctx.m_u32_mode; 
 
     #if defined(__APPLE__)

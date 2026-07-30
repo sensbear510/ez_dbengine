@@ -48,7 +48,7 @@ EZ_API extern s32 g_io_final_mode;
 EZ_API EZ_STATUS ez_createstorage(EZ_FIELD_NODE* map);
 
 /* Unified Creation: Synchronously builds EBF (4K Header) and default EDX (row_id index) */
-EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, EZ_FIELD_NODE* map);
+EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, const EZ_FIELD_NODE* map);
 
 /* Schema Evolution: Alters table structure and migrates data to a new map definition */
 EZ_API EZ_STATUS ez_dbalter(const u64 h, ez_pcstr path, EZ_FIELD_NODE* new_map, EZ_MIGRATE_REPORT* report);
