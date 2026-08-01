@@ -62,4 +62,30 @@ if %ERRORLEVEL% EQU 0 (
 
 echo.
 
+:: 切換回專案根目錄
 cd /d "%USERPROFILE%\work\ez_dbengine\"
+
+:: =================================================================
+:: 🧹 步驟 1: 遞迴刪除 ffi 目錄下所有的 .ebf 與 .edx 測試檔案
+:: =================================================================
+echo 🧹 Deleting old .ebf and .edx test files under .\ffi\ ...
+if exist ffi (
+    del /s /q /f "ffi\*.ebf" "ffi\*.edx" >nul 2>&1
+)
+
+:: =================================================================
+:: 📦 步驟 2: 複製 DLL/LIB/SO 及 CSV 至所有 FFI 子目錄 (強制覆蓋 /Y)
+:: =================================================================
+echo 📦 Copying build artifacts and test data to FFI directories...
+
+for %%D in (ffi\cs ffi\node.js ffi\php ffi\python ffi\rust ffi\webassembly) do (
+    if not exist "%%D" mkdir "%%D"
+    if exist "build_win\bin\Release\ez_dbengine.dll" copy /y "build_win\bin\Release\ez_dbengine.dll" "%%D\" >nul
+    if exist "build_win\lib\Release\ez_dbengine.lib" copy /y "build_win\lib\Release\ez_dbengine.lib" "%%D\" >nul
+    if exist "build_linux\lib\libez_dbengine.so"     copy /y "build_linux\lib\libez_dbengine.so"     "%%D\" >nul
+    if exist "daily_2026-03-19.csv"                 copy /y "daily_2026-03-19.csv"                 "%%D\" >nul
+)
+
+echo -----------------------------------------------
+echo ✨ All files copied and overwrite completed!
+echo -----------------------------------------------

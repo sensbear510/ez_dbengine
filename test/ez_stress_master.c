@@ -364,8 +364,8 @@ int main() {
         /* ez_get_record physical boundary defense (include_deleted: false) */
         while (ez_get_record(h, record, rec_size, false) == EZ_SUCCESS) {
             data_to_rec(record,&buf);
-            dump_daily_record(&buf);
             if (strncmp(buf.code, "0050", 4) != 0) break;
+            dump_daily_record(&buf);            
             count++;
             memset(record,0,rec_size);
             if (ez_dbskip(h, 1) != EZ_SUCCESS) break;
@@ -389,7 +389,7 @@ int main() {
     ez_dbclose_all();
 
     get_tick(&t_end);
-    dbg_print("\nTotal Performance: %10.3f ms\n", get_ms(t_start, t_end));
+    dbg_print("Total Performance: %10.3f ms\n", get_ms(t_start, t_end));
 
     return 0;
 }

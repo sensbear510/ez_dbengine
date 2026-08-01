@@ -20,6 +20,7 @@ EXPORTS
 	_platform_write_raw
 	_vfprintf_l
 	_vsscanf_l
+	_vsscanf_s_l
 	ez_build_search_key
 	ez_db_bof
 	ez_db_debug_dump_workarea
@@ -27,7 +28,9 @@ EXPORTS
 	ez_db_eof
 	ez_db_found
 	ez_db_get_record_vector
+	ez_db_lastrec
 	ez_db_mount_index
+	ez_db_recno
 	ez_db_reconstruct
 	ez_db_recsiz
 	ez_db_set_vacumm
@@ -50,6 +53,7 @@ EXPORTS
 	ez_dblocate
 	ez_dbpack
 	ez_dbpurge_duplicates
+	ez_dbrecall
 	ez_dbreplace
 	ez_dbrowreplace
 	ez_dbseek_by_tag
@@ -58,6 +62,7 @@ EXPORTS
 	ez_dbseek_by_tag_id_array
 	ez_dbskip
 	ez_dbuse
+	ez_dbzap
 	ez_free_result
 	ez_get_blob_data
 	ez_get_dbname_from_path
@@ -85,4 +90,6 @@ EXPORTS
 	get_record_size
 	snprintf
 	sscanf
+	sscanf_s
 	vsnprintf
+	vsscanf_s

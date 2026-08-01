@@ -25,12 +25,6 @@
     #define EZ_API 
 #endif
 
-/**
- * Group A: Initialization, WorkArea, and File Management
- */
-
-EZ_API s32 ez_io_init(s32 forced_mode);
-
 /* --- [3] Core API Collection --- */
 EZ_API extern s32 g_io_final_mode;
 
@@ -43,9 +37,6 @@ EZ_API extern s32 g_io_final_mode;
         return (g_io_final_mode == -2) ? EZ_ERR_IO_FATAL : EZ_ERR_IO_INIT; \
     } \
 }
-
-/* instant mode to create whole storage */
-EZ_API EZ_STATUS ez_createstorage(EZ_FIELD_NODE* map);
 
 /* Unified Creation: Synchronously builds EBF (4K Header) and default EDX (row_id index) */
 EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, const EZ_FIELD_NODE* map);
@@ -76,7 +67,7 @@ EZ_API ez_bool   ez_db_eof(const u64 h);
 EZ_API ez_bool   ez_db_bof(const u64 h);
 EZ_API ez_bool   ez_db_found(const u64 h);      
 EZ_API s64       ez_db_recno(const u64 h);      
-EZ_API s64       ez_db_lastrec(const u64 h);    
+EZ_API s64       ez_db_lastrec(const u64 h);
 EZ_API EZ_STATUS ez_dbgoto(const u64 h, u64 recno);
 EZ_API EZ_STATUS ez_db_recsiz(const u64 h);
 EZ_API u32 get_record_size(const u64 h);
@@ -115,6 +106,8 @@ EZ_API EZ_STATUS ez_get_record(const u64 h, ez_pvoid buffer, u32 buffer_size, ez
 EZ_API ez_bool   ez_dbdeleted(const u64 h);
 EZ_API EZ_STATUS ez_dbdelete(const u64 h);
 EZ_API EZ_STATUS ez_dbpack(const u64 h, ez_pcstr);
+EZ_API EZ_STATUS ez_dbzap(u64 handle);
+EZ_API EZ_STATUS ez_dbrecall(const u64 h);
 EZ_API EZ_STATUS ez_dbcommit(const u64 h);           
 
 /**
@@ -126,7 +119,7 @@ EZ_API ez_void   ez_free_result(EZ_RESULT_SET* set);
 /**
  * Group E: Utility and Security Defense
  */
-EZ_API f64       ez_core_get_progress(ez_void);
+// EZ_API f64       ez_core_get_progress(ez_void);
 EZ_API EZ_STATUS ez_db_verify_schema(EZ_WORKAREA* wa, u32 expected_hash);
 
 /**

@@ -143,6 +143,7 @@ static s32 _ez_contains_alpha(u8* ptr, u32 len);
 static s32 _ez_internal_reindex(u64 h,u32 slot_id);
 static s32 _platform_file_rename(ez_pcstr old_p, ez_pcstr new_p);
 
+
 /* --- [Global Data] --- */
 //EZ_WORKAREA g_workareas[MAX_WORKAREAS];
 EZ_WORKAREA *g_workareas = NULL; 
@@ -2281,14 +2282,18 @@ EZ_API ez_pvoid _platform_open_raw(ez_pcstr path) {
 
         wchar_t wpath[MAX_PATH];
         MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, MAX_PATH);
-        
+
+        DWORD dwFlagsAndAttributes = FILE_ATTRIBUTE_NORMAL;
+        if (g_io_final_mode == EZ_IO_MODE_LEGACY) {
+            dwFlagsAndAttributes |= FILE_FLAG_OVERLAPPED;
+        }
         HANDLE hCreate = CreateFileW(
             wpath, 
             GENERIC_READ | GENERIC_WRITE, 
             FILE_SHARE_READ | FILE_SHARE_WRITE, 
             NULL, 
             OPEN_EXISTING, 
-            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED, 
+            dwFlagsAndAttributes,
             NULL
         ); 
 
@@ -2299,10 +2304,10 @@ EZ_API ez_pvoid _platform_open_raw(ez_pcstr path) {
         /* 🚀 All raw files (such as .edx, .zbf) are uniformly bound to the Windows IOCP queue when opened. */
         if (g_io_final_mode == EZ_IO_MODE_LEGACY && g_hIOCP != NULL) {
             CreateIoCompletionPort(hCreate, g_hIOCP, 0, 0);
+            /* All raw files (such as .edx, .zbf) are uniformly bound to the Windows IOCP queue upon opening, enabling a high-performance skip synchronization completion notification mode. */
+            SetFileCompletionNotificationModes(hCreate, FILE_SKIP_COMPLETION_PORT_ON_SUCCESS);
         }
 
-        /* All raw files (such as .edx, .zbf) are uniformly bound to the Windows IOCP queue upon opening, enabling a high-performance skip synchronization completion notification mode. */
-        SetFileCompletionNotificationModes(hCreate, FILE_SKIP_COMPLETION_PORT_ON_SUCCESS);
         return ((ez_pvoid)hCreate);
 
     #else
@@ -3957,4 +3962,203 @@ EZ_API  u64 get_current_rec(const u64 h) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (!wa) return 0;
     return wa->current_rec;
+}
+
+EZ_API s64 ez_db_recno(const u64 h) {
+    return get_current_rec(h);
+}
+
+EZ_API s64 ez_db_lastrec(const u64 h)
+{
+    EZ_WORKAREA* wa = _ez_get_workarea(h);
+    if (!wa) return 0;
+    return wa->total_recs;
+}
+
+/**
+ * ez_dbrecall (Thread-Safe Version)
+ * Restores soft-deleted record at current WorkArea cursor position.
+ * Atomically clears MSB flag on record row ID and updates global counters.
+ */
+EZ_API EZ_STATUS ez_dbrecall(const u64 h) {
+    if (!h) return EZ_ERR_INVALID_HANDLE;
+
+    EZ_WORKAREA* wa = _ez_get_workarea(h);
+    if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
+
+    EZ_TAKE_GATE_LOCK_SAFE(wa, h);
+
+    /* Boundary Defense: Atomic read of cursor bounds inside lock */
+    u64 total_recs = EZ_ATOMIC_GET((u64*)(ez_addr)&wa->total_recs);
+    u64 current_rec = EZ_ATOMIC_GET((u64*)(ez_addr)&wa->current_rec);
+
+    if (total_recs == 0 || wa->eof || current_rec == 0 || current_rec > total_recs) {
+        return EZ_ERR_EOF;
+    }
+
+    u64 target_row_id = current_rec;
+    u64 offset = wa->data_start_ptr + ((target_row_id - 1) * (u64)wa->rec_size);
+
+    EZ_PAGE_ALIGNED u8 rec_buf[EZ_MAX_RECORD_SIZE];
+    EZ_RECORD* p_rec = (EZ_RECORD*)rec_buf;
+
+    /* Fetch historical block record snapshot synchronously from physical layer */
+    if (_platform_read_raw(wa->io.hFile, offset, rec_buf, wa->rec_size) != EZ_SUCCESS) {
+        return EZ_ERR_IO_ERROR;
+    }
+
+    /* Idempotency Barrier: Return early if record is not logically deleted */
+    if (!(p_rec->_row_id & 0x8000000000000000ULL)) {
+        return EZ_SUCCESS;
+    }
+
+    /* Step 1 & 2: Clear MSB flag on active EDX index nodes atomically */
+    for (int k = 0; k < EZ_MAX_TAGS; k++) {
+        EZ_TAG_INFO* tag = &wa->header.inline_tags[k];
+        u64 node_cnt = EZ_ATOMIC_GET((u64*)(ez_addr)&tag->node_count);
+        if (tag->tag_name[0] == '\0' || node_cnt == 0) continue;
+
+        ez_char search_key[EZ_MAX_RECORD_SIZE] = {0};
+        u32 key_cursor = 0;
+        for (u32 f = 0; f < tag->field_count; f++) {
+            memcpy(search_key + key_cursor, p_rec->data + tag->field_offsets[f], tag->field_lens[f]);
+            key_cursor += tag->field_lens[f];
+        }
+
+        u32 node_size = tag->key_len + 8;
+        u32 bulk_size = (u32)(node_cnt * node_size);
+        ez_pchar idx_mem = (ez_pchar)ez_aligned_alloc(bulk_size, EZ_PAGE_SIZE);
+        if (!idx_mem) return EZ_ERR_MALLOC;
+
+        ez_pvoid hIdx = (tag->h_slot > 0) ? ((ez_pvoid*)wa->_runtime_res)[tag->h_slot - 1] : wa->io.hIndex;
+        if (_platform_read_raw(hIdx, 0, idx_mem, bulk_size) == EZ_SUCCESS) {
+            s64 low = 0, high = (s64)(node_cnt - 1);
+
+            while (low <= high) {
+                s64 mid = low + ((high - low) / 2);
+                ez_pchar node_ptr = idx_mem + (mid * node_size);
+
+                int cmp = memcmp(search_key, node_ptr, tag->key_len);
+                if (cmp == 0) {
+                    ez_bool found_node = ez_false;
+
+                    /* 1. Scan left side of duplicate key cluster */
+                    s64 scan = mid;
+                    while (scan >= 0 && memcmp(search_key, idx_mem + (scan * node_size), tag->key_len) == 0) {
+                        u64* p_node_row_id = (u64*)(idx_mem + (scan * node_size) + tag->key_len);
+                        u64 old_id = EZ_ATOMIC_GET(p_node_row_id);
+                        if ((old_id & 0x7FFFFFFFFFFFFFFFULL) == target_row_id) {
+                            u64 clean_id = old_id & 0x7FFFFFFFFFFFFFFFULL;
+                            EZ_ATOMIC_SET(p_node_row_id, clean_id);
+                            _platform_write_raw(hIdx, (scan * node_size) + tag->key_len, p_node_row_id, 8);
+                            found_node = ez_true;
+                            break;
+                        }
+                        scan--;
+                    }
+
+                    /* 2. Scan right side of duplicate key cluster if left scan missed */
+                    if (!found_node) {
+                        scan = mid + 1;
+                        while (scan < (s64)node_cnt && memcmp(search_key, idx_mem + (scan * node_size), tag->key_len) == 0) {
+                            u64* p_node_row_id = (u64*)(idx_mem + (scan * node_size) + tag->key_len);
+                            u64 old_id = EZ_ATOMIC_GET(p_node_row_id);
+                            if ((old_id & 0x7FFFFFFFFFFFFFFFULL) == target_row_id) {
+                                u64 clean_id = old_id & 0x7FFFFFFFFFFFFFFFULL;
+                                EZ_ATOMIC_SET(p_node_row_id, clean_id);
+                                _platform_write_raw(hIdx, (scan * node_size) + tag->key_len, p_node_row_id, 8);
+                                break;
+                            }
+                            scan++;
+                        }
+                    }
+                    break;
+                }
+                else if (cmp < 0) high = mid - 1;
+                else low = mid + 1;
+            }
+        }
+        ez_aligned_free(idx_mem);
+    }
+
+    /* Step 3: Write restored active record (MSB cleared) back to .ebf file */
+    p_rec->_row_id &= 0x7FFFFFFFFFFFFFFFULL;
+    p_rec->_hash_key = ez_util_compute_hash(wa, &p_rec->_row_id, EZ_FINGERPRINT_SIZE_BY(wa));
+
+    s32 res = _platform_write_raw(wa->io.hFile, offset, rec_buf, wa->rec_size);
+    if (res == EZ_SUCCESS) {
+        wa->header.flags |= 0x01;
+        /* Atomically decrement delete_records counter */
+        if (EZ_ATOMIC_GET((u64*)(ez_addr)&wa->header.delete_records) > 0) {
+            EZ_ATOMIC_SUB((u64*)(ez_addr)&wa->header.delete_records, 1);
+        }
+        ez_io_poll();
+        return EZ_SUCCESS;
+    }
+
+    return EZ_ERR_IO_ERROR;
+}
+
+/**
+ * ez_dbzap (Thread-Safe Version)
+ * Physical truncation of database payload: Clears all records from physical storage,
+ * atomically resets metadata headers, and truncates attached EDX index nodes.
+ */
+EZ_API EZ_STATUS ez_dbzap(const u64 h) {
+    if (!h) return EZ_ERR_INVALID_HANDLE;
+
+    EZ_WORKAREA* wa = _ez_get_workarea(h);
+    if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
+
+    EZ_TAKE_GATE_LOCK_SAFE(wa, h);
+
+    /* 1. Atomically reset memory metadata & cursor state */
+    EZ_ATOMIC_SET((u64*)(ez_addr)&wa->header.total_records, 0);
+    EZ_ATOMIC_SET((u64*)(ez_addr)&wa->header.delete_records, 0);
+    EZ_ATOMIC_SET((u64*)(ez_addr)&wa->total_recs, 0);
+    EZ_ATOMIC_SET((u64*)(ez_addr)&wa->current_rec, 1);
+
+    wa->bof = ez_true;
+    wa->eof = ez_true;
+    wa->found = ez_false;
+
+    /* 2. Truncate physical payload file size back to data_start_ptr (Page 0) */
+    if (wa->io.hFile && wa->io.hFile != (ez_pvoid)INVALID_HANDLE_VALUE) {
+        #ifdef _WIN32
+            LARGE_INTEGER li;
+            li.QuadPart = (LONGLONG)wa->data_start_ptr;
+            if (SetFilePointerEx((HANDLE)wa->io.hFile, li, NULL, FILE_BEGIN)) {
+                SetEndOfFile((HANDLE)wa->io.hFile);
+            }
+        #else
+            ftruncate((int)(intptr_t)wa->io.hFile, (off_t)wa->data_start_ptr);
+        #endif
+    }
+
+    /* 3. Reset attached EDX index tag node counts and truncate index files */
+    ez_pvoid* h_pool = EZ_GET_H_POOL(wa);
+    for (int k = 0; k < EZ_MAX_TAGS; k++) {
+        EZ_TAG_INFO* tag = &wa->header.inline_tags[k];
+        if (tag->tag_name[0] != '\0') {
+            EZ_ATOMIC_SET((u64*)(ez_addr)&tag->node_count, 0);
+            EZ_ATOMIC_SET((u64*)(ez_addr)&tag->root_ptr, 0);
+
+            if (h_pool[k] && h_pool[k] != (ez_pvoid)INVALID_HANDLE_VALUE) {
+                #ifdef _WIN32
+                    LARGE_INTEGER li0 = {0};
+                    if (SetFilePointerEx((HANDLE)h_pool[k], li0, NULL, FILE_BEGIN)) {
+                        SetEndOfFile((HANDLE)h_pool[k]);
+                    }
+                #else
+                    ftruncate((int)(intptr_t)h_pool[k], 0);
+                #endif
+            }
+        }
+    }
+
+    /* 4. Flush updated header to disk */
+    wa->header.flags |= 0x01;
+    s32 res = _platform_write_raw(wa->io.hFile, 0, &wa->header, sizeof(EZ_HEADER));
+    ez_io_poll();
+    return res;
 }

@@ -56,6 +56,9 @@ typedef EZ_ALIGN64 struct {
         u8          m_uring_pad[24];
     #elif defined(__APPLE__)
         struct aiocb m_aio;        
+    #else
+        /* WASM / Emscripten fallback: 32-byte padding to preserve 128-byte cache alignment */    
+        u8          m_wasm_pad[32];
     #endif
     struct {
         /* 🌟 [8-11] Mode Branding: Identifies the driver used for this slot */
@@ -74,7 +77,8 @@ EZ_PACKED_END
 ez_static_assert(sizeof(EZ_IO_SLOT) == 128, "Physical Alignment Error: Structure size shifted!");
 
 EZ_API EZ_IO_SLOT* ez_io_get_ring();
-EZ_API s32 ez_io_init(s32 forced_mode);
+EZ_API s32 ez_io_init(s32 forced_mode, u32 slot_count, u32 block_size);
+//EZ_API s32 ez_io_init(s32 forced_mode);
 EZ_API s32 ez_io_submit_write(u32 slot_idx);
 EZ_API s32 ez_io_shutdown();
 EZ_API ez_void ez_io_poll();

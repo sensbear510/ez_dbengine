@@ -80,7 +80,11 @@
      * Maps Windows-style handles and atomics to GCC built-ins.
      */
     #define INVALID_HANDLE_VALUE ((ez_pvoid)-1)
-    #define ssize_t long     
+    
+    #if !defined(__EMSCRIPTEN__) && !defined(ssize_t)
+        #define ssize_t long     
+    #endif
+    
     
     #define EZ_ATOMIC_ADD(ptr, val)  __sync_fetch_and_add(ptr, val)
     #define EZ_ATOMIC_SUB(ptr, val)  __sync_fetch_and_sub(ptr, val)
