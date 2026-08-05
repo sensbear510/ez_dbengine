@@ -11,6 +11,7 @@ set(CMAKE_DEPENDS_DEPENDENCY_FILES
   "C:/Users/user/work/ez_dbengine/source/ez_engine_core.c" "CMakeFiles/ez_dbengine.dir/source/ez_engine_core.c.o" "gcc" "CMakeFiles/ez_dbengine.dir/source/ez_engine_core.c.o.d"
   "C:/Users/user/work/ez_dbengine/source/ez_engine_dba.c" "CMakeFiles/ez_dbengine.dir/source/ez_engine_dba.c.o" "gcc" "CMakeFiles/ez_dbengine.dir/source/ez_engine_dba.c.o.d"
   "C:/Users/user/work/ez_dbengine/source/ez_engine_io.c" "CMakeFiles/ez_dbengine.dir/source/ez_engine_io.c.o" "gcc" "CMakeFiles/ez_dbengine.dir/source/ez_engine_io.c.o.d"
+  "C:/Users/user/work/ez_dbengine/source/ez_relation_mgr.c" "CMakeFiles/ez_dbengine.dir/source/ez_relation_mgr.c.o" "gcc" "CMakeFiles/ez_dbengine.dir/source/ez_relation_mgr.c.o.d"
   "C:/Users/user/work/ez_dbengine/source/sha256.c" "CMakeFiles/ez_dbengine.dir/source/sha256.c.o" "gcc" "CMakeFiles/ez_dbengine.dir/source/sha256.c.o.d"
   "C:/Users/user/work/ez_dbengine/source/utility.c" "CMakeFiles/ez_dbengine.dir/source/utility.c.o" "gcc" "CMakeFiles/ez_dbengine.dir/source/utility.c.o.d"
   )

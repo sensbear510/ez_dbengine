@@ -1,7 +1,7 @@
 import ctypes
 import os
 import platform
-from typing import List, Dict, Union, Optional, Callable, Any
+from typing import List, Dict, Union, Optional, Callable, Any, Tuple
 
 # --- [1. Dynamic Library Loading and Cross-Platform Resolution] ---
 _current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -22,7 +22,7 @@ except Exception as e:
     raise RuntimeError(f"Failed to load engine dynamic library: {_lib_path}. Error: {e}")
 
 
-# --- [2. Low-Level C Structure Definitions (Aligned with ez_def.h & FDT geometry)] ---
+# --- [2. Low-Level C Structure Definitions (Aligned with ez_def.h & ez_relation_mgr.h)] ---
 class _EZ_FIELD_NODE(ctypes.Structure):
     """64-Byte Physical FDT Field Node"""
     _pack_ = 1
@@ -46,14 +46,65 @@ class _EZ_MIGRATE_REPORT(ctypes.Structure):
         ("message", ctypes.c_char * 128),
     ]
 
+
+class _EZ_RL_NODE_DESC(ctypes.Structure):
+    """Relation Projection Node Descriptor"""
+    _pack_ = 1
+    _fields_ = [
+        ("ebf_index", ctypes.c_uint16),
+        ("field_name", ctypes.c_char * 52),
+        ("alias_name", ctypes.c_char * 52),
+    ]
+
+
+class _EZ_RL_LINK_DESC(ctypes.Structure):
+    """Relation Foreign Key Link Descriptor"""
+    _pack_ = 1
+    _fields_ = [
+        ("parent_ebf_index", ctypes.c_uint16),
+        ("child_ebf_index", ctypes.c_uint16),
+        ("fk_field_count", ctypes.c_uint8),
+        ("parent_fk_offsets", ctypes.c_uint16 * 8),
+        ("parent_fk_lens", ctypes.c_uint16 * 8),
+        ("child_tag_name", ctypes.c_char * 48),
+    ]
+
+
+class _EZ_RL_VIEW_DESC(ctypes.Structure):
+    """Relation View Definition Descriptor"""
+    _pack_ = 1
+    _fields_ = [
+        ("relation_name", ctypes.c_char_p),
+        ("join_mode", ctypes.c_uint32),
+        ("h_ebf_array", ctypes.POINTER(ctypes.c_uint64)),
+        ("ebf_count", ctypes.c_uint16),
+        ("nodes", ctypes.POINTER(_EZ_RL_NODE_DESC)),
+        ("node_count", ctypes.c_uint16),
+        ("links", ctypes.POINTER(_EZ_RL_LINK_DESC)),
+        ("link_count", ctypes.c_uint16),
+    ]
+
+
+class _EZ_ERL_FILE_HEADER(ctypes.Structure):
+    """.ERL View Binary File Header Layout"""
+    _pack_ = 1
+    _fields_ = [
+        ("magic", ctypes.c_uint32),
+        ("version", ctypes.c_uint16),
+        ("join_mode", ctypes.c_uint16),
+        ("node_count", ctypes.c_uint16),
+        ("link_count", ctypes.c_uint16),
+        ("relation_name", ctypes.c_char * 64),
+    ]
+
+
 # Observer callback signature definition
-# typedef void (*EZ_STATE_OBSERVER)(u32 slot, u32 event, u64 offset, u32 len, ez_pcvoid buffer);
 OBSERVER_CALLBACK_TYPE = ctypes.CFUNCTYPE(
     None, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint64, ctypes.c_uint32, ctypes.c_void_p
 )
 
 
-# --- [3. C API Function Signatures (1:1 Binding with ez_engine.h)] ---
+# --- [3. C API Function Signatures (1:1 Binding with ez_engine.h & ez_relation_mgr.h)] ---
 
 # Group A: Creation & Schema Evolution
 _lib.ez_dbcreate.argtypes = [ctypes.c_char_p, ctypes.POINTER(_EZ_FIELD_NODE)]
@@ -148,13 +199,35 @@ _lib.ez_dbdeleted.restype = ctypes.c_bool
 _lib.ez_dbdelete.argtypes = [ctypes.c_uint64]
 _lib.ez_dbdelete.restype = ctypes.c_int32
 
+_lib.ez_dbrecall.argtypes = [ctypes.c_uint64]
+_lib.ez_dbrecall.restype = ctypes.c_int32
+
 _lib.ez_dbpack.argtypes = [ctypes.c_uint64, ctypes.c_char_p]
 _lib.ez_dbpack.restype = ctypes.c_int32
+
+_lib.ez_dbzap.argtypes = [ctypes.c_uint64]
+_lib.ez_dbzap.restype = ctypes.c_int32
 
 _lib.ez_dbcommit.argtypes = [ctypes.c_uint64]
 _lib.ez_dbcommit.restype = ctypes.c_int32
 
-# Group F: Index Management & Maintenance
+# Group E & F: Schema Reflection & Batch Reading
+_lib.ez_db_get_field_names.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p]
+_lib.ez_db_get_field_names.restype = ctypes.c_int32
+
+_lib.ez_dbgetfdt.argtypes = [ctypes.c_uint64]
+_lib.ez_dbgetfdt.restype = ctypes.POINTER(_EZ_FIELD_NODE)
+
+_lib.ez_dbget_delete_count.argtypes = [ctypes.c_uint64]
+_lib.ez_dbget_delete_count.restype = ctypes.c_uint64
+
+_lib.ez_db_get_record_vector.argtypes = [ctypes.c_uint64, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint32, ctypes.c_bool, ctypes.c_bool]
+_lib.ez_db_get_record_vector.restype = ctypes.c_int32
+
+_lib._platform_write_raw.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_uint32]
+_lib._platform_write_raw.restype = ctypes.c_int32
+
+# Group F-2: Index Management & Maintenance
 _lib.ez_db_mount_index.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_uint32]
 _lib.ez_db_mount_index.restype = ctypes.c_int32
 
@@ -176,6 +249,34 @@ _lib.ez_db_debug_dump_workarea.restype = None
 
 _lib.ez_db_dump_record.argtypes = [ctypes.c_uint64, ctypes.c_void_p]
 _lib.ez_db_dump_record.restype = None
+
+# Relation Studio Subsystem APIs (ez_relation_mgr.h)
+_lib.ez_rl_mgr_init.argtypes = []
+_lib.ez_rl_mgr_init.restype = ctypes.c_int32
+
+_lib.ez_rl_mgr_cleanup.argtypes = []
+_lib.ez_rl_mgr_cleanup.restype = ctypes.c_int32
+
+_lib.ez_rl_build_view.argtypes = [ctypes.POINTER(_EZ_RL_VIEW_DESC)]
+_lib.ez_rl_build_view.restype = ctypes.c_uint64
+
+_lib.ez_rl_destroy_view.argtypes = [ctypes.c_uint64]
+_lib.ez_rl_destroy_view.restype = ctypes.c_int32
+
+_lib.ez_rl_register.argtypes = [ctypes.c_void_p]
+_lib.ez_rl_register.restype = ctypes.c_uint64
+
+_lib._ez_get_relation_table.argtypes = [ctypes.c_uint64]
+_lib._ez_get_relation_table.restype = ctypes.c_void_p
+
+_lib.ez_rl_get_record_vector.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8), ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]
+_lib.ez_rl_get_record_vector.restype = ctypes.c_int32
+
+_lib.ez_rl_save_view_file.argtypes = [ctypes.POINTER(_EZ_RL_VIEW_DESC), ctypes.c_char_p]
+_lib.ez_rl_save_view_file.restype = ctypes.c_int32
+
+_lib.ez_rl_load_view_file.argtypes = [ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint64), ctypes.c_uint16]
+_lib.ez_rl_load_view_file.restype = ctypes.c_uint64
 
 
 # --- [4. High-Level Python Object-Oriented Interface] ---
@@ -210,10 +311,107 @@ class MigrateReport:
         return f"<MigrateReport status={self.status} err={self.error_code} total={self.total_recs} msg='{self.message}'>"
 
 
+class RlNode:
+    """High-level Relation Field Node Projection."""
+    def __init__(self, ebf_index: int, field_name: str, alias_name: str = ""):
+        self.ebf_index = ebf_index
+        self.field_name = field_name
+        self.alias_name = alias_name if alias_name else field_name
+
+    def _to_c_node(self) -> _EZ_RL_NODE_DESC:
+        node = _EZ_RL_NODE_DESC()
+        node.ebf_index = self.ebf_index
+        node.field_name = self.field_name.encode('utf-8')[:51]
+        node.alias_name = self.alias_name.encode('utf-8')[:51]
+        return node
+
+
+class RlLink:
+    """High-level Relation Link Descriptor (Key Geometry)."""
+    def __init__(
+        self,
+        parent_ebf_index: int,
+        child_ebf_index: int,
+        parent_fk_offsets: List[int],
+        parent_fk_lens: List[int],
+        child_tag_name: str
+    ):
+        self.parent_ebf_index = parent_ebf_index
+        self.child_ebf_index = child_ebf_index
+        self.parent_fk_offsets = parent_fk_offsets
+        self.parent_fk_lens = parent_fk_lens
+        self.child_tag_name = child_tag_name
+
+    def _to_c_link(self) -> _EZ_RL_LINK_DESC:
+        link = _EZ_RL_LINK_DESC()
+        link.parent_ebf_index = self.parent_ebf_index
+        link.child_ebf_index = self.child_ebf_index
+        link.fk_field_count = len(self.parent_fk_offsets)
+        for i in range(min(len(self.parent_fk_offsets), 8)):
+            link.parent_fk_offsets[i] = self.parent_fk_offsets[i]
+            link.parent_fk_lens[i] = self.parent_fk_lens[i]
+        link.child_tag_name = self.child_tag_name.encode('utf-8')[:47]
+        return link
+
+
+class RlViewDesc:
+    """High-level Relation View Descriptor."""
+    def __init__(
+        self,
+        relation_name: str,
+        join_mode: int,
+        ebf_handles: List[int],
+        nodes: List[RlNode],
+        links: List[RlLink]
+    ):
+        self.relation_name = relation_name
+        self.join_mode = join_mode  # 0: EZ_RL_JOIN_LEFT, 1: EZ_RL_JOIN_INNER
+        self.ebf_handles = ebf_handles
+        self.nodes = nodes
+        self.links = links
+
+    def _to_c_desc(self) -> Tuple[_EZ_RL_VIEW_DESC, Dict[str, Any]]:
+        keep_alive = {}
+        c_desc = _EZ_RL_VIEW_DESC()
+
+        # Relation Name
+        b_name = self.relation_name.encode('utf-8')
+        keep_alive['name'] = b_name
+        c_desc.relation_name = ctypes.c_char_p(b_name)
+        c_desc.join_mode = self.join_mode
+
+        # EBF Handles
+        ebf_arr_type = ctypes.c_uint64 * len(self.ebf_handles)
+        c_ebf_array = ebf_arr_type(*self.ebf_handles)
+        keep_alive['ebf_array'] = c_ebf_array
+        c_desc.h_ebf_array = c_ebf_array
+        c_desc.ebf_count = len(self.ebf_handles)
+
+        # Nodes
+        node_arr_type = _EZ_RL_NODE_DESC * len(self.nodes)
+        c_nodes = node_arr_type()
+        for i, n in enumerate(self.nodes):
+            c_nodes[i] = n._to_c_node()
+        keep_alive['nodes'] = c_nodes
+        c_desc.nodes = c_nodes
+        c_desc.node_count = len(self.nodes)
+
+        # Links
+        link_arr_type = _EZ_RL_LINK_DESC * len(self.links)
+        c_links = link_arr_type()
+        for i, l in enumerate(self.links):
+            c_links[i] = l._to_c_link()
+        keep_alive['links'] = c_links
+        c_desc.links = c_links
+        c_desc.link_count = len(self.links)
+
+        return c_desc, keep_alive
+
+
 class EzDBEngine:
     """
     EzDBEngine High-Level Pythonic Wrapper Class.
-    Fully aligned with ez_engine.h APIs, hiding C pointer manipulations completely.
+    Fully aligned with ez_engine.h & ez_relation_mgr.h APIs, hiding C pointer manipulations completely.
     """
 
     # --- Group A: Global and Static Creation Methods ---
@@ -243,6 +441,44 @@ class EzDBEngine:
         # Hold reference to prevent Python Garbage Collection
         cls._observer_ref = OBSERVER_CALLBACK_TYPE(_c_cb)
         _lib.ez_set_state_observer(cls._observer_ref)
+
+    # --- Relation Manager Subsystem Static APIs ---
+
+    @classmethod
+    def rl_mgr_init(cls) -> bool:
+        """Initialize global Relation Manager subsystem."""
+        return _lib.ez_rl_mgr_init() == 0
+
+    @classmethod
+    def rl_mgr_cleanup(cls) -> bool:
+        """Cleanup global Relation Manager subsystem."""
+        return _lib.ez_rl_mgr_cleanup() == 0
+
+    @classmethod
+    def build_view(cls, desc: RlViewDesc) -> int:
+        """One-shot declarative Relation View builder."""
+        c_desc, keep_alive = desc._to_c_desc()
+        return _lib.ez_rl_build_view(ctypes.byref(c_desc))
+
+    @classmethod
+    def destroy_view(cls, h_rel: int) -> bool:
+        """Destroy relation view handle."""
+        return _lib.ez_rl_destroy_view(h_rel) == 0
+
+    @classmethod
+    def save_view_file(cls, desc: RlViewDesc, erl_path: str) -> bool:
+        """Export view layout definition struct to an .ERL binary file."""
+        c_desc, keep_alive = desc._to_c_desc()
+        return _lib.ez_rl_save_view_file(ctypes.byref(c_desc), erl_path.encode('utf-8')) == 0
+
+    @classmethod
+    def load_view_file(cls, erl_path: str, ebf_handles: List[int]) -> int:
+        """Import .ERL file and spawn active relation handle dynamically."""
+        arr_type = ctypes.c_uint64 * len(ebf_handles)
+        c_ebf_array = arr_type(*ebf_handles)
+        return _lib.ez_rl_load_view_file(erl_path.encode('utf-8'), c_ebf_array, len(ebf_handles))
+
+    # --- Constructor & Destructor ---
 
     def __init__(self, path: str):
         """Open database and obtain WorkArea Handle."""
@@ -283,7 +519,7 @@ class EzDBEngine:
         """Configure auto-vacuum threshold and trigger parameters."""
         _lib.ez_db_set_vacumm(self._handle, ctypes.c_float(threshold), min_deleted)
 
-    # --- Group B: Navigation & State (Clipper Semantics) ---
+    # --- Group B: Navigation, State & Metrics (Clipper Semantics) ---
 
     def go_top(self) -> bool:
         """Move record pointer to top (first record)."""
@@ -327,9 +563,86 @@ class EzDBEngine:
         return _lib.ez_db_lastrec(self._handle)
 
     @property
+    def record_count(self) -> int:
+        """Get total record count."""
+        return _lib.get_record_count(self._handle)
+
+    @property
+    def current_rec(self) -> int:
+        """Get current record number."""
+        return _lib.get_current_rec(self._handle)
+
+    @property
     def record_size(self) -> int:
         """Get physical size of a single record in bytes."""
         return _lib.get_record_size(self._handle)
+
+    @property
+    def db_recsiz(self) -> int:
+        """Get record size via ez_db_recsiz."""
+        return _lib.ez_db_recsiz(self._handle)
+
+    @property
+    def delete_count(self) -> int:
+        """Get count of soft-deleted records."""
+        return _lib.ez_dbget_delete_count(self._handle)
+
+    def get_fdt(self) -> List[Field]:
+        """Reflect and fetch FDT Schema field array (Field[]) directly from internal C WorkArea."""
+        fdt_ptr = _lib.ez_dbgetfdt(self._handle)
+        if not fdt_ptr:
+            return []
+
+        fields = []
+        i = 0
+        while True:
+            node = fdt_ptr[i]
+            raw_name = node.name.split(b'\x00')[0].decode('utf-8', errors='ignore')
+            if not raw_name:
+                break
+
+            field_type = chr(ord(node.type)) if isinstance(node.type, int) else node.type.decode('ascii')
+            fields.append(Field(raw_name, field_type, node.len, node.dec))
+            i += 1
+            if i >= 94:  # EZ_MAX_FDT_NODES safeguard
+                break
+
+        return fields
+
+    def get_field_names(self, delimiter: str = ",") -> str:
+        """Formats FDT field names into a delimited string."""
+        buf = ctypes.create_string_buffer(2048)
+        res = _lib.ez_db_get_field_names(self._handle, buf, 2048, delimiter.encode('utf-8'))
+        if res == 0:
+            return buf.value.decode('utf-8', errors='ignore')
+        return ""
+
+    def get_record_vector(
+        self,
+        count: int,
+        struct_size: int,
+        strip_str: bool = True,
+        include_deleted: bool = False
+    ) -> List[bytes]:
+        """High-speed vectorized batch record payload extraction."""
+        buf = (ctypes.c_char * (count * struct_size))()
+        p_count = ctypes.c_uint32(count)
+
+        res = _lib.ez_db_get_record_vector(
+            self._handle,
+            buf,
+            ctypes.byref(p_count),
+            struct_size,
+            strip_str,
+            include_deleted
+        )
+
+        if res != 0 or p_count.value == 0:
+            return []
+
+        actual_count = p_count.value
+        raw_bytes = buf.raw[:actual_count * struct_size]
+        return [raw_bytes[i * struct_size : (i + 1) * struct_size] for i in range(actual_count)]
 
     # --- Group C: Data Manipulation & Updates ---
 
@@ -369,9 +682,8 @@ class EzDBEngine:
         buf = ctypes.create_string_buffer(buffer_size)
         res = _lib.ez_get_record(self._handle, buf, buffer_size, include_deleted)
         if res == 0:
-            # Return raw binary buffer slice
             return buf.raw[:buffer_size]
-        return b""    
+        return b""
 
     def is_deleted(self) -> bool:
         """Check if current record is marked as deleted."""
@@ -381,9 +693,17 @@ class EzDBEngine:
         """Mark current record as logically deleted."""
         return _lib.ez_dbdelete(self._handle) == 0
 
+    def recall(self) -> bool:
+        """Restore soft-deleted record at current WorkArea cursor position."""
+        return _lib.ez_dbrecall(self._handle) == 0
+
     def pack(self, temp_path: str = "") -> bool:
         """Physical purge (PACK) deleted records."""
         return _lib.ez_dbpack(self._handle, temp_path.encode('utf-8')) == 0
+
+    def zap(self) -> bool:
+        """Physical truncation of database payload (ZAP)."""
+        return _lib.ez_dbzap(self._handle) == 0
 
     def commit(self) -> bool:
         """Physical commit/flush data to storage."""

@@ -82,12 +82,12 @@ clean: CMakeFiles/ez_stress_master.dir/clean
 CMakeFiles/ez_dbengine.dir/all:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_dbengine.dir\build.make CMakeFiles/ez_dbengine.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_dbengine.dir\build.make CMakeFiles/ez_dbengine.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles --progress-num=1,2,3,4,5,6 "Built target ez_dbengine"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles --progress-num=1,2,3,4,5,6,7 "Built target ez_dbengine"
 .PHONY : CMakeFiles/ez_dbengine.dir/all
 
 # Build rule for subdir invocation for target.
 CMakeFiles/ez_dbengine.dir/rule: cmake_check_build_system
-	$(CMAKE_COMMAND) -E cmake_progress_start C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles 6
+	$(CMAKE_COMMAND) -E cmake_progress_start C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles 7
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\Makefile2 CMakeFiles/ez_dbengine.dir/all
 	$(CMAKE_COMMAND) -E cmake_progress_start C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles 0
 .PHONY : CMakeFiles/ez_dbengine.dir/rule
@@ -108,12 +108,12 @@ CMakeFiles/ez_dbengine.dir/clean:
 CMakeFiles/ez_stress_master.dir/all: CMakeFiles/ez_dbengine.dir/all
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master.dir\build.make CMakeFiles/ez_stress_master.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master.dir\build.make CMakeFiles/ez_stress_master.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles --progress-num=7,8 "Built target ez_stress_master"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles --progress-num=8,9 "Built target ez_stress_master"
 .PHONY : CMakeFiles/ez_stress_master.dir/all
 
 # Build rule for subdir invocation for target.
 CMakeFiles/ez_stress_master.dir/rule: cmake_check_build_system
-	$(CMAKE_COMMAND) -E cmake_progress_start C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles 8
+	$(CMAKE_COMMAND) -E cmake_progress_start C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles 9
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\Makefile2 CMakeFiles/ez_stress_master.dir/all
 	$(CMAKE_COMMAND) -E cmake_progress_start C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles 0
 .PHONY : CMakeFiles/ez_stress_master.dir/rule

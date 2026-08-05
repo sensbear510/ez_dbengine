@@ -118,6 +118,7 @@ extern void _ez_idx_bulk_insert(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, ez_pcvoid buf
 extern EZ_STATUS _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);       
 extern EZ_STATUS _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
 extern ez_void ez_io_poll(ez_void);
+extern u64 ez_util_compute_hash(EZ_WORKAREA* wa, ez_pcvoid data, u32 len);
 
 /* --- [Internal Private Prototypes] --- */
 EZ_WORKAREA* _ez_get_workarea(u64 h);
@@ -126,10 +127,10 @@ static s32 _ez_internal_verify(EZ_WORKAREA* wa);
 static u64 _platform_get_fsize(EZ_WORKAREA* wa);
 static s32 _platform_read_sync(EZ_WORKAREA* wa, u64 offset, ez_pvoid buf, u32 len);
 static s32 _platform_write_sync(EZ_WORKAREA* wa, u64 offset, ez_pcvoid buf, u32 len);
-static s32 _platform_open(EZ_WORKAREA* wa, ez_pcstr path, ez_bool mount_schema);
+EZ_API s32 _platform_open(EZ_WORKAREA* wa, ez_pcstr path, ez_bool mount_schema);
 EZ_API ez_pvoid _platform_open_raw(ez_pcstr path);
 static ez_void _platform_file_delete(ez_pcstr path);
-static ez_void _platform_close(EZ_WORKAREA* wa);
+EZ_API ez_void _platform_close(EZ_WORKAREA* wa);
 EZ_API s32 ez_util_file_replace(ez_pcstr path, ez_pcstr tmp_path);
 static ez_bool _platform_file_exists(ez_pcstr path);
 EZ_API ez_void _platform_close_raw(ez_pvoid hFile);
@@ -2158,7 +2159,7 @@ EZ_API EZ_STATUS ez_dbpack(const u64 h, ez_pcstr path) {
  * 🚀 FIXED: Binds the newly created file handle to the global IOCP queue instantly
  * to allow GetQueuedCompletionStatus to harvest overlapped transactions correctly.
  */
-static EZ_STATUS _platform_open(EZ_WORKAREA* wa, ez_pcstr path, ez_bool mount_schema) {
+EZ_API EZ_STATUS _platform_open(EZ_WORKAREA* wa, ez_pcstr path, ez_bool mount_schema) {
     if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
     
     #ifdef _WIN32
@@ -2244,7 +2245,7 @@ static EZ_STATUS _platform_open(EZ_WORKAREA* wa, ez_pcstr path, ez_bool mount_sc
     return EZ_SUCCESS;    
 }
 
-static ez_void _platform_close(EZ_WORKAREA* wa) {
+EZ_API ez_void _platform_close(EZ_WORKAREA* wa) {
     if (!wa) return;
     if (wa->io.hFile) {
         #ifdef _WIN32
@@ -2555,7 +2556,7 @@ EZ_API EZ_STATUS ez_get_blob_data(const u64 h, const EZ_BLOB_PTR* blob_ptr, ez_p
  * ez_db_get_record_vector
  * Populates structured array using direct unlocked physical reads to ensure zero deadlocks.
  */
-EZ_API EZ_STATUS ez_db_get_record_vector(const u64 h, ez_pvoid out_struct_array, u32* p_count, u32 struct_size, ez_bool strip_str) {
+EZ_API EZ_STATUS ez_db_get_record_vector(const u64 h, ez_pvoid out_struct_array, u32* p_count, u32 struct_size, ez_bool strip_str, ez_bool include_deleted) {
     if (!h || !out_struct_array || !p_count || *p_count == 0) return EZ_ERR_PARAM;
 
     EZ_WORKAREA* wa = _ez_get_workarea(h);
@@ -2586,7 +2587,8 @@ EZ_API EZ_STATUS ez_db_get_record_vector(const u64 h, ez_pvoid out_struct_array,
                 break;
             }
 
-            if (p_rec->_row_id & 0x8000000000000000ULL) {
+            /* Allow soft-deleted records if include_deleted is true */
+            if (!include_deleted && (p_rec->_row_id & 0x8000000000000000ULL)) {
                 wa->current_rec++;
                 continue;
             }
@@ -4161,4 +4163,75 @@ EZ_API EZ_STATUS ez_dbzap(const u64 h) {
     s32 res = _platform_write_raw(wa->io.hFile, 0, &wa->header, sizeof(EZ_HEADER));
     ez_io_poll();
     return res;
+}
+
+/**
+ * ez_db_get_field_names
+ * Formats FDT field names into a delimited string for Flutter/FFI DataGrid column generation.
+ * Returns physical table schema fields only.
+ */
+EZ_API EZ_STATUS ez_db_get_field_names(const u64 h, ez_pchar out_buf, u32 buf_size, ez_pcstr delim) {
+    if (!h || !out_buf || buf_size == 0) return EZ_ERR_PARAM;
+
+    EZ_WORKAREA* wa = _ez_get_workarea(h);
+    if (!wa) return EZ_ERR_INVALID_WA;
+
+    EZ_TAKE_GATE_LOCK_SAFE(wa, h);
+
+    /* Use comma as default delimiter if none provided */
+    ez_pcstr active_delim = (delim && delim[0] != '\0') ? delim : ",";
+    size_t delim_len = strlen(active_delim);
+
+    memset(out_buf, 0, buf_size);
+    size_t current_len = 0;
+
+    /* Iterate through FDT pool and append valid physical field names */
+    for (u32 i = 0; i < wa->header.field_count; i++) {
+        EZ_FIELD_NODE* f = &wa->header.fdt_pool[i];
+        if (f->name[0] == '\0') continue;
+
+        size_t name_len = strlen((const char*)f->name);
+        size_t required = current_len + (current_len > 0 ? delim_len : 0) + name_len + 1; // +1 for null terminator
+
+        if (required > buf_size) {
+            err_log("Field Names Buffer Overflow: Required %zu > %u bytes", required, buf_size);
+            return EZ_ERR_ROW_OVERFLOW;
+        }
+
+        /* Append delimiter before subsequent field names */
+        if (current_len > 0) {
+            strncat(out_buf, active_delim, buf_size - current_len - 1);
+            current_len += delim_len;
+        }
+
+        /* Append physical field name */
+        strncat(out_buf, (const char*)f->name, buf_size - current_len - 1);
+        current_len += name_len;
+    }
+
+    return EZ_SUCCESS;
+}
+
+/**
+ * ez_dbgetfdt
+ * Zero-copy reflection API returning direct pointer to internal FDT pool.
+ */
+EZ_API const EZ_FIELD_NODE* ez_dbgetfdt(const u64 h) {
+    if (!h) return NULL;
+    
+    EZ_WORKAREA* wa = _ez_get_workarea(h);
+    if (!wa) return NULL;
+    
+    /* Return pointer to fdt_pool in 4K header */
+    return (const EZ_FIELD_NODE*)wa->header.fdt_pool;
+}
+
+EZ_API u64 ez_dbget_delete_count(const u64 h) {
+    if (!h) return 0;
+    
+    EZ_WORKAREA* wa = _ez_get_workarea(h);
+    if (!wa) return 0;
+    
+    /* Return pointer to fdt_pool in 4K header */
+    return wa->header.delete_records;
 }

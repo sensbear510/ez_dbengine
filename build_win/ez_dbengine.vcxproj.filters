@@ -4,6 +4,9 @@
     <ClCompile Include="C:\Users\user\work\ez_dbengine\source\ez_engine_core.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="C:\Users\user\work\ez_dbengine\source\ez_relation_mgr.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="C:\Users\user\work\ez_dbengine\source\ez_engine_dba.c">
       <Filter>Source Files</Filter>
     </ClCompile>

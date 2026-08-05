@@ -85,7 +85,7 @@ for %%D in (ffi\cs ffi\node.js ffi\php ffi\python ffi\rust ffi\webassembly) do (
     if exist "build_linux\lib\libez_dbengine.so"     copy /y "build_linux\lib\libez_dbengine.so"     "%%D\" >nul
     if exist "daily_2026-03-19.csv"                 copy /y "daily_2026-03-19.csv"                 "%%D\" >nul
 )
-
+if exist "build_win\bin\Release\ez_dbengine.dll" copy /y "build_win\bin\Release\ez_dbengine.dll" "dbu\gui\windows" >nul
 echo -----------------------------------------------
 echo ✨ All files copied and overwrite completed!
 echo -----------------------------------------------

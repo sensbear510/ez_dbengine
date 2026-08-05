@@ -113,37 +113,39 @@ EZ_API EZ_STATUS ez_dbcommit(const u64 h);
 /**
  * Group D: Batch Data Delivery (dba.c Core)
  */
-EZ_API EZ_STATUS ez_dbget_batch_alloc(const u64 h, EZ_RESULT_SET* out_set, ez_pcvoid key);
-EZ_API ez_void   ez_free_result(EZ_RESULT_SET* set);
+//EZ_API EZ_STATUS ez_dbget_batch_alloc(const u64 h, EZ_RESULT_SET* out_set, ez_pcvoid key);
+//EZ_API ez_void   ez_free_result(EZ_RESULT_SET* set);
 
 /**
  * Group E: Utility and Security Defense
  */
 // EZ_API f64       ez_core_get_progress(ez_void);
 EZ_API EZ_STATUS ez_db_verify_schema(EZ_WORKAREA* wa, u32 expected_hash);
-
+EZ_API EZ_STATUS ez_db_get_field_names(const u64 h, ez_pchar out_buf, u32 buf_size, ez_pcstr delim);
+EZ_API const EZ_FIELD_NODE* ez_dbgetfdt(const u64 h);
+EZ_API u64 ez_dbget_delete_count(const u64 h);
 /**
  * Group F: Cross-Platform I/O and Tools
  */
 
 /* Platform Unity: Safe block-based reading */
-EZ_API EZ_STATUS _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buffer, u32 len);
+//EZ_API EZ_STATUS _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buffer, u32 len);
 
 /* Hash Utilities and FDT Mapping */
-EZ_API u64 ez_util_compute_hash(EZ_WORKAREA* wa, ez_pcvoid data, u32 len);
-EZ_API ez_void ez_util_pad_blank(u8* str, u32 len);
-EZ_API EZ_STATUS ez_util_file_replace(ez_pcstr path, ez_pcstr tmp_path);
+//EZ_API u64 ez_util_compute_hash(EZ_WORKAREA* wa, ez_pcvoid data, u32 len);
+//EZ_API ez_void ez_util_pad_blank(u8* str, u32 len);
+//EZ_API EZ_STATUS ez_util_file_replace(ez_pcstr path, ez_pcstr tmp_path);
 
 /* Low-level Raw Write Access */
 EZ_API EZ_STATUS _platform_write_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
 
 /* Indexing and Vectorized Access */
 EZ_API EZ_STATUS ez_db_mount_index(const u64 h, ez_pcstr edx_path, u32 slot_id);
-EZ_API EZ_STATUS ez_db_get_record_vector(const u64 h, ez_pvoid out_struct_array, u32* p_count, u32 struct_size, ez_bool strip_str);
+EZ_API EZ_STATUS ez_db_get_record_vector(const u64 h, ez_pvoid out_struct_array, u32* p_count, u32 struct_size, ez_bool strip_str, ez_bool include_deleted);
 
 /* Security Handshake (Metadata validation) */
-EZ_API EZ_STATUS ez_handshake_verify(ez_pcstr data_file);
-EZ_API EZ_STATUS ez_handshake_generate(ez_pcstr data_file);
+//EZ_API EZ_STATUS ez_handshake_verify(ez_pcstr data_file);
+//EZ_API EZ_STATUS ez_handshake_generate(ez_pcstr data_file);
 
 /* Index Management */
 EZ_API EZ_STATUS ez_dbcreate_index(const u64 h, ez_pcstr tag_name, ez_pcstr fields_str, ez_bool is_unique);

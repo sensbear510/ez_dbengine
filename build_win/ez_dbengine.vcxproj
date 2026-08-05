@@ -399,6 +399,7 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="C:\Users\user\work\ez_dbengine\source\ez_engine_core.c" />
+    <ClCompile Include="C:\Users\user\work\ez_dbengine\source\ez_relation_mgr.c" />
     <ClCompile Include="C:\Users\user\work\ez_dbengine\source\ez_engine_dba.c" />
     <ClCompile Include="C:\Users\user\work\ez_dbengine\source\ez_engine_io.c" />
     <ClCompile Include="C:\Users\user\work\ez_dbengine\source\sha256.c" />

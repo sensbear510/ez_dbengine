@@ -462,6 +462,7 @@ typedef int32_t EZ_STATUS;
 /** IO Engine Errors */
 #define EZ_ERR_IO_INIT      -105  /* Async engine initialization failed */
 #define EZ_ERR_IO_FATAL     -108 
+#define EZ_ERR_IO_OPEN      -119
 #define EZ_ERR_IO_WRITE     -109
 #define EZ_ERR_IO_SUBMIT    -102  /* Slot submission failed */
 #define EZ_ERR_IO_ERROR     -110  /* Physical disk IO error */
@@ -476,6 +477,8 @@ typedef int32_t EZ_STATUS;
 #define EZ_ERR_NOIOCP_HANDLE   -131   /* Invalid Global IOCP Handle*/
 #define EZ_ERR_NOEPOLL_HANDLE  -132   /* Invalid Global IOCP Handle*/
 #define EZ_ERR_NOKQUEUE_HANDLE -133   /* Invalid Global IOCP Handle*/
+
+#define EZ_ERR_OUT_OF_RANGE -140 /* table refence count full*/
 
 /**
  * Migration and Recovery Report
@@ -618,4 +621,93 @@ typedef enum {
                                 | ((((raw_len) + 24) - 1) >> 16)) + 1 \
     ) \
 )    
+
 */
+/* ===================================================================== */
+/* 🔗 RELATION SUBSYSTEM INTERNAL CONSTANTS & ENUMS                     */
+/* ===================================================================== */
+
+#define MAX_RELATION_VIEWS  16  /* Maximum concurrent active relation views */
+#define EZ_MAX_REL_EBF      8   /* Maximum bound EBF tables per relation view */
+#define EZ_MAX_REL_NODES    64  /* Maximum field projections per relation view */
+#define EZ_MAX_REL_LINKS    8   /* Maximum foreign key links per relation view */
+
+typedef enum {
+    EZ_RL_JOIN_LEFT  = 0,  /* Left Outer Join: Pad blanks on missing child */
+    EZ_RL_JOIN_INNER = 1   /* Inner Join: Skip row if any child seek fails */
+} EZ_RL_JOIN_MODE;
+
+/* ===================================================================== */
+/* 🔗 RELATION SUBSYSTEM INTERNAL STRUCTURES                            */
+/* ===================================================================== */
+
+/**
+ * EZ_REL_FIELD_NODE
+ * Internal field projection mapping node.
+ */
+typedef struct {
+    u16     ebf_index;                  /* Index of bound EBF table in ebf_handles array */
+    ez_char name[EZ_FILED_NAME_SIZE];   /* Original field name (52B) */
+    ez_char alias[EZ_FILED_NAME_SIZE];  /* Projected alias name (52B) */
+    u16     src_offset;                 /* Direct memory offset within source payload */
+    u16     len;                        /* Field byte length */
+    u8      type;                       /* Field data type */
+    u8      reserved[3];
+} EZ_REL_FIELD_NODE;
+
+/**
+ * EZ_RELATION_LINK
+ * Internal foreign key relation link supporting Single and Composite keys.
+ */
+typedef struct {
+    u16     parent_ebf_index;           /* Parent EBF handle index */
+    u16     child_ebf_index;            /* Child EBF handle index */
+    u8      fk_field_count;             /* Key field count (1 for Single, 2~8 for Composite) */
+    u8      reserved[3];
+    u16     parent_fk_offsets[8];       /* Offsets of FK fields in Parent payload */
+    u16     parent_fk_lens[8];          /* Byte lengths of FK fields in Parent payload */
+    ez_char child_tag_name[48];         /* Target Child EDX index tag name */
+} EZ_RELATION_LINK;
+
+/**
+ * EZ_REL_HEADER
+ * Control metadata for relation table instance.
+ */
+typedef struct {
+    u32     magic;                      /* Magic signature: 0x004C4552 ('REL\0') */
+    ez_char name[64];                   /* Logical relation view name */
+    u16     ebf_count;                  /* Count of bound EBF tables */
+    u16     node_count;                 /* Count of field projection nodes */
+    u16     link_count;                 /* Count of relation links */
+    u16     total_view_record_len;      /* Calculated output stitched payload byte size */
+    EZ_RL_JOIN_MODE join_mode;          /* EZ_RL_JOIN_LEFT or EZ_RL_JOIN_INNER */
+} EZ_REL_HEADER;
+
+/**
+ * EZ_RELATION_TABLE
+ * Runtime execution context for a relation view.
+ */
+typedef struct {
+    EZ_REL_HEADER    header;
+    u64              ebf_handles[EZ_MAX_REL_EBF];
+    EZ_REL_FIELD_NODE node_list[EZ_MAX_REL_NODES];
+    EZ_RELATION_LINK links[EZ_MAX_REL_LINKS];
+    volatile u32     is_frozen;         /* Schema lock status after verification */
+    void*            lock;              /* Thread synchronization mutex */
+} EZ_RELATION_TABLE;
+
+/* ===================================================================== */
+/* 🔗 GLOBAL HANDLE MAP ENTRY (PACKED 32-BYTE CACHE LINE ALIGNED)       */
+/* ===================================================================== */
+
+EZ_PACKED_START
+typedef struct EZ_ATTR_PACKED {
+    u64                 h_relation;     /* Digital DNA hash computed from relation header */
+    void*               p_rel;          /* Pointer to active EZ_RELATION_TABLE context */
+    u32                 ref_count;      /* Atomic reference count */
+    u32                 reserved;
+    u8                  padding[8];     /* Cache line alignment padding */
+} EZ_ATTR_PACKED EZ_RELATION_ENTRY;
+EZ_PACKED_END
+
+ez_static_assert(sizeof(EZ_RELATION_ENTRY) == 32, "RELATION_ENTRY_MUST_BE_32_BYTES");

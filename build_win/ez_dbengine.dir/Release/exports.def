@@ -8,13 +8,16 @@ EXPORTS
 	DllMain
 	__local_stdio_printf_options
 	__local_stdio_scanf_options
+	_ez_get_relation_table
 	_ez_get_workarea
 	_ez_idx_bulk_insert
 	_ez_internal_compute_fdt_hash
 	_ez_internal_compute_fdt_hash_from_header
 	_internal_build_node
 	_internal_find_first
+	_platform_close
 	_platform_close_raw
+	_platform_open
 	_platform_open_raw
 	_platform_read_raw
 	_platform_write_raw
@@ -24,6 +27,7 @@ EXPORTS
 	ez_db_dump_record
 	ez_db_eof
 	ez_db_found
+	ez_db_get_field_names
 	ez_db_get_record_vector
 	ez_db_lastrec
 	ez_db_mount_index
@@ -43,6 +47,8 @@ EXPORTS
 	ez_dbdeleted
 	ez_dbextract_duplicates
 	ez_dbget_batch_alloc
+	ez_dbget_delete_count
+	ez_dbgetfdt
 	ez_dbgobottom
 	ez_dbgoto
 	ez_dbgotop
@@ -73,6 +79,14 @@ EXPORTS
 	ez_io_shutdown
 	ez_io_submit_read
 	ez_io_submit_write
+	ez_rl_build_view
+	ez_rl_destroy_view
+	ez_rl_get_record_vector
+	ez_rl_load_view_file
+	ez_rl_mgr_cleanup
+	ez_rl_mgr_init
+	ez_rl_register
+	ez_rl_save_view_file
 	ez_set_state_observer
 	ez_sha256_final
 	ez_sha256_init

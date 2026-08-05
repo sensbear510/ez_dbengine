@@ -1,4 +1,12 @@
-#define EZ_ENGINE_EXPORTS 
+
+#ifndef _CRT_SECURE_NO_WARNINGS
+#define _CRT_SECURE_NO_WARNINGS
+#endif
+
+#ifndef EZ_ENGINE_EXPORTS
+#define EZ_ENGINE_EXPORTS
+#endif
+
 #include "ez_engine.h"
 #include <stdio.h>
 #include <string.h>

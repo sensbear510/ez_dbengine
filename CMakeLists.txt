@@ -28,6 +28,7 @@ include_directories(source)
 # --- [2. Search Core Source Code] ---
 set(SOURCES 
     source/ez_engine_core.c 
+    source/ez_relation_mgr.c
     source/ez_engine_dba.c 
     source/ez_engine_io.c 
     source/sha256.c 

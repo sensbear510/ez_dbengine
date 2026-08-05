@@ -1,4 +1,5 @@
 C:/Users/user/work/ez_dbengine/build_win/ez_dbengine.dir/MinSizeRel/ez_engine_core.obj
+C:/Users/user/work/ez_dbengine/build_win/ez_dbengine.dir/MinSizeRel/ez_relation_mgr.obj
 C:/Users/user/work/ez_dbengine/build_win/ez_dbengine.dir/MinSizeRel/ez_engine_dba.obj
 C:/Users/user/work/ez_dbengine/build_win/ez_dbengine.dir/MinSizeRel/ez_engine_io.obj
 C:/Users/user/work/ez_dbengine/build_win/ez_dbengine.dir/MinSizeRel/sha256.obj

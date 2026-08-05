@@ -724,11 +724,18 @@ static EZ_IO_SLOT *_get_io_slot(u32 *out_idx) {
         EZ_IO_SLOT *s = &g_io_ring[try_idx];
 
         if (EZ_ATOMIC_GET(&s->m_vu32_status) == EZ_IO_IDLE) {
-            if (EZ_ATOMIC_CAS(&s->m_vu32_status, EZ_IO_IDLE, EZ_IO_BUSY)) {
-                if (out_idx)
-                    *out_idx = try_idx;
+            #if defined(__EMSCRIPTEN__) || defined(__wasm__)
+                /* Single-threaded WASM bypasses CAS macro to prevent returning 0 (IDLE) 
+                 * which evaluates to false in if-statements */
+                s->m_vu32_status = EZ_IO_BUSY;
+                if (out_idx) *out_idx = try_idx;
                 return s;
-            }
+            #else
+                if (EZ_ATOMIC_CAS(&s->m_vu32_status, EZ_IO_IDLE, EZ_IO_BUSY)) {
+                    if (out_idx) *out_idx = try_idx;
+                    return s;
+                }
+            #endif
         }
     }
     return NULL; 
@@ -741,7 +748,7 @@ static EZ_IO_SLOT* _reacquire_io_slot_integrated(u32 *out_idx, s32 *out_status) 
 
     #ifdef _WIN32
         ULONGLONG start_tick = GetTickCount64();
-    #else
+    #elif !defined(__EMSCRIPTEN__)
         struct timespec ts;
         clock_gettime(CLOCK_MONOTONIC, &ts);
         u64 start_tick = (u64)ts.tv_sec * 1000 + (ts.tv_nsec / 1000000);
@@ -755,30 +762,44 @@ static EZ_IO_SLOT* _reacquire_io_slot_integrated(u32 *out_idx, s32 *out_status) 
             return s; 
         }
 
-        if (spin_budget < EZ_IO_SPIN_THRESHOLD) {
-            for (u32 i = 0; i < spin_budget; i++) {
-                EZ_CPU_RELAX(); 
-            }
-            spin_budget <<= 1; 
-        } else {
-            #ifdef _WIN32
-                SwitchToThread(); 
-                ULONGLONG current_tick = GetTickCount64();
-                total_waited_ms = (u32)(current_tick - start_tick);
+        #if defined(__EMSCRIPTEN__)
+            // 📌 WASM Single-Thread Specialization Logic:
+            // No background thread; if ez_io_poll() completes without finding a slot, there's no need for unnecessary spin busy-waiting.
+            #ifdef __EMSCRIPTEN_ASYNCIFY__
+                // If Asyncify is enabled, control is relinquished to the JS Event Loop to execute pending tasks.
+                emscripten_sleep(0);
             #else
-                sched_yield(); 
-                struct timespec curr_ts;
-                clock_gettime(CLOCK_MONOTONIC, &curr_ts);
-                u64 current_tick = (u64)curr_ts.tv_sec * 1000 + (curr_ts.tv_nsec / 1000000);
-                total_waited_ms = (u32)(current_tick - start_tick);
-            #endif
-            spin_budget = 1; 
-
-            if (total_waited_ms >= ARCHITECTURAL_TIMEOUT_MS) {
+                // If a postback fails without Asyncify enabled, immediately disable it to prevent deadlock and freeze Node.js for 5 seconds.
                 *out_status = EZ_ERR_IO_SUBMIT;
                 return NULL;
+            #endif
+        #else
+
+            if (spin_budget < EZ_IO_SPIN_THRESHOLD) {
+                for (u32 i = 0; i < spin_budget; i++) {
+                    EZ_CPU_RELAX(); 
+                }
+                spin_budget <<= 1; 
+            } else {
+                #ifdef _WIN32
+                    SwitchToThread(); 
+                    ULONGLONG current_tick = GetTickCount64();
+                    total_waited_ms = (u32)(current_tick - start_tick);
+                #else
+                    sched_yield(); 
+                    struct timespec curr_ts;
+                    clock_gettime(CLOCK_MONOTONIC, &curr_ts);
+                    u64 current_tick = (u64)curr_ts.tv_sec * 1000 + (curr_ts.tv_nsec / 1000000);
+                    total_waited_ms = (u32)(current_tick - start_tick);
+                #endif
+                spin_budget = 1; 
+
+                if (total_waited_ms >= ARCHITECTURAL_TIMEOUT_MS) {
+                    *out_status = EZ_ERR_IO_SUBMIT;
+                    return NULL;
+                }
             }
-        }
+        #endif
     }
 }
 

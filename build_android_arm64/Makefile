@@ -213,6 +213,30 @@ source/ez_engine_io.c.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_dbengine.dir\build.make CMakeFiles/ez_dbengine.dir/source/ez_engine_io.c.s
 .PHONY : source/ez_engine_io.c.s
 
+source/ez_relation_mgr.o: source/ez_relation_mgr.c.o
+.PHONY : source/ez_relation_mgr.o
+
+# target to build an object file
+source/ez_relation_mgr.c.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_dbengine.dir\build.make CMakeFiles/ez_dbengine.dir/source/ez_relation_mgr.c.o
+.PHONY : source/ez_relation_mgr.c.o
+
+source/ez_relation_mgr.i: source/ez_relation_mgr.c.i
+.PHONY : source/ez_relation_mgr.i
+
+# target to preprocess a source file
+source/ez_relation_mgr.c.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_dbengine.dir\build.make CMakeFiles/ez_dbengine.dir/source/ez_relation_mgr.c.i
+.PHONY : source/ez_relation_mgr.c.i
+
+source/ez_relation_mgr.s: source/ez_relation_mgr.c.s
+.PHONY : source/ez_relation_mgr.s
+
+# target to generate assembly for a file
+source/ez_relation_mgr.c.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_dbengine.dir\build.make CMakeFiles/ez_dbengine.dir/source/ez_relation_mgr.c.s
+.PHONY : source/ez_relation_mgr.c.s
+
 source/sha256.o: source/sha256.c.o
 .PHONY : source/sha256.o
 
@@ -304,6 +328,9 @@ help:
 	@echo ... source/ez_engine_io.o
 	@echo ... source/ez_engine_io.i
 	@echo ... source/ez_engine_io.s
+	@echo ... source/ez_relation_mgr.o
+	@echo ... source/ez_relation_mgr.i
+	@echo ... source/ez_relation_mgr.s
 	@echo ... source/sha256.o
 	@echo ... source/sha256.i
 	@echo ... source/sha256.s
