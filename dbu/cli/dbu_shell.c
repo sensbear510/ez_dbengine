@@ -29,7 +29,58 @@
     #define GETCWD(buf, size) getcwd(buf, size)
 #endif
 
+#ifndef _WIN32
+    #define strtok_s(str, delim, ctx) strtok_r(str, delim, ctx)
+#endif
+
 #include "ez_engine_loader.h"
+
+// --- ANSI 色彩定義 ---
+#define ANSI_RESET        "\033[0m"
+#define ANSI_BOLD         "\033[1m"
+#define ANSI_REVERSE      "\033[7m"
+
+#define ANSI_FG_GREEN     "\033[32m"
+#define ANSI_FG_CYAN      "\033[36m"
+#define ANSI_FG_RED       "\033[31m"
+#define ANSI_FG_WHITE     "\033[37m"
+
+#define ANSI_BG_RED       "\033[41m"
+
+// 開啟 Windows 終端機 VT100/ANSI 模式
+static void enable_ansi_support(void) {
+#ifdef _WIN32
+    HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD dwMode = 0;
+    if (GetConsoleMode(hOut, &dwMode)) {
+        SetConsoleMode(hOut, dwMode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    }
+#endif
+}
+
+// 輔助函式：計算字串在 Terminal 上的「視覺顯示寬度」（ASCII 算 1，繁體中文/UTF-8 算 2）
+static int get_display_width(const char *str) {
+    int width = 0;
+    while (*str) {
+        unsigned char c = (unsigned char)*str;
+        if (c < 0x80) {
+            width += 1;
+            str += 1;
+        } else if ((c & 0xE0) == 0xC0) {
+            width += 1;
+            str += 2;
+        } else if ((c & 0xF0) == 0xE0) {
+            width += 2;
+            str += 3;
+        } else if ((c & 0xF8) == 0xF0) {
+            width += 2;
+            str += 4;
+        } else {
+            str++;
+        }
+    }
+    return width;
+}
 
 // 定義全域的 ez 引擎 API 實例
 EzEngineAPI ez;
@@ -172,11 +223,12 @@ int cmd_use(int argc, char* argv[]) {
         g_current_slot = target_slot;
 
         printf("\n  [Success] Database opened successfully.\n");
-        printf("    +------------------------------------------+\n");
-        printf("    | Id       : [%-2d]                        |\n", g_work_areas[target_slot].index);
-        printf("    | Filename : %-29s|\n", g_work_areas[target_slot].filename);
-        printf("    | Handle   : 0x%016llX              |\n", (unsigned long long)h);
-        printf("    +------------------------------------------+\n\n");
+        printf("  +------------------------------------------+\n");
+        printf("  | Id       : [%-2d]                        |\n", g_work_areas[target_slot].index);
+        printf("  | Filename : %-29s |\n", g_work_areas[target_slot].filename);
+        printf("  | Handle   : 0x%016llX             |\n", (unsigned long long)h);
+        printf("  +------------------------------------------+\n\n");
+
     } else {
         printf("\n  [Error] Failed to open database '%s'\n\n", argv[1]);
     }
@@ -279,8 +331,6 @@ int cmd_close(int argc, char* argv[]) {
     return 0;
 }
 
-// --- 資料庫更新指令：REPLACE 與 ROWREPLACE ---
-
 int cmd_replace(int argc, char* argv[]) {
     if (argc < 3) {
         printf("\n  [Error] Missing arguments.\n");
@@ -348,8 +398,6 @@ int cmd_rowreplace(int argc, char* argv[]) {
     }
     return 0;
 }
-
-// --- MySQL 風格指令：CREATE TABLE, ALTER TABLE, CREATE INDEX ---
 
 int cmd_create_table(int argc, char* argv[]) {
     if (argc < 3) {
@@ -875,32 +923,49 @@ int cmd_list(int argc, char* argv[]) {
         return -1;
     }
 
-    printf("\n  +---------------------------------------------------+\n");
-    printf("  | Directory File Listing (*%-3s)                     |\n", ext + 1);
-    printf("  +---------------------------------------------------+\n");
+    int box_inner_width = 45;
+
+    printf("\n  +");
+    for (int i = 0; i < box_inner_width + 2; i++) printf("-");
+    printf("+\n");
+
+    char title_buf[128];
+    snprintf(title_buf, sizeof(title_buf), "Directory File Listing (*%s)", ext + 1);
+    int title_disp_len = get_display_width(title_buf);
+    int title_pad = box_inner_width - title_disp_len;
+    if (title_pad < 0) title_pad = 0;
+    printf("  | %s%*s |\n", title_buf, title_pad, "");
+
+    printf("  +");
+    for (int i = 0; i < box_inner_width + 2; i++) printf("-");
+    printf("+\n");
+
+    int count = 0;
 
 #ifdef _WIN32
     WIN32_FIND_DATAA findData;
     HANDLE hFind = FindFirstFileA("*.*", &findData);
-    int count = 0;
     if (hFind != INVALID_HANDLE_VALUE) {
         do {
             if (!(findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
                 size_t len = strlen(findData.cFileName);
                 if (len > 4 && _stricmp(findData.cFileName + len - 4, ext) == 0) {
-                    printf("  |   - %-41s |\n", findData.cFileName);
+                    char line_buf[256];
+                    snprintf(line_buf, sizeof(line_buf), "- %s", findData.cFileName);
+                    
+                    int disp_len = get_display_width(line_buf);
+                    int pad = box_inner_width - disp_len;
+                    if (pad < 0) pad = 0;
+
+                    printf("  | %s%*s |\n", line_buf, pad, "");
                     count++;
                 }
             }
         } while (FindNextFileA(hFind, &findData));
         FindClose(hFind);
     }
-    if (count == 0) {
-        printf("  |   (No *%s files found)                         |\n", ext);
-    }
 #else
     DIR* dir = opendir(".");
-    int count = 0;
     if (dir) {
         struct dirent* entry;
         while ((entry = readdir(dir)) != NULL) {
@@ -912,18 +977,35 @@ int cmd_list(int argc, char* argv[]) {
                 }
                 file_ext[4] = '\0';
                 if (strcmp(file_ext, ext) == 0) {
-                    printf("  |   - %-41s |\n", entry->d_name);
+                    char line_buf[256];
+                    snprintf(line_buf, sizeof(line_buf), "- %s", entry->d_name);
+
+                    int disp_len = get_display_width(line_buf);
+                    int pad = box_inner_width - disp_len;
+                    if (pad < 0) pad = 0;
+
+                    printf("  | %s%*s |\n", line_buf, pad, "");
                     count++;
                 }
             }
         }
         closedir(dir);
     }
-    if (count == 0) {
-        printf("  |   (No *%s files found)                         |\n", ext);
-    }
 #endif
-    printf("  +---------------------------------------------------+\n\n");
+
+    if (count == 0) {
+        char empty_buf[128];
+        snprintf(empty_buf, sizeof(empty_buf), "(No *%s files found)", ext);
+        int empty_disp_len = get_display_width(empty_buf);
+        int empty_pad = box_inner_width - empty_disp_len;
+        if (empty_pad < 0) empty_pad = 0;
+        printf("  | %s%*s |\n", empty_buf, empty_pad, "");
+    }
+
+    printf("  +");
+    for (int i = 0; i < box_inner_width + 2; i++) printf("-");
+    printf("+\n\n");
+
     return 0;
 }
 
@@ -1137,6 +1219,8 @@ int main(void) {
 
     memset(g_work_areas, 0, sizeof(g_work_areas));
 
+    enable_ansi_support();
+
     printf("Loading engine library [%s]...\n", lib_name);
     g_engine_lib = LOAD_LIB(lib_name);
     if (!g_engine_lib) {
@@ -1158,6 +1242,7 @@ int main(void) {
 
     char input_buffer[1024];
     while (1) {
+        // 1. 印出標準狀態外框
         if (g_current_slot != -1 && g_work_areas[g_current_slot].handle != 0) {
             unsigned long long h = g_work_areas[g_current_slot].handle;
             s64 cur_rec = ez.ez_db_recno ? ez.ez_db_recno(h) : 0;
@@ -1166,34 +1251,19 @@ int main(void) {
             int is_eof = ez.ez_db_eof ? ez.ez_db_eof(h) : 0;
             unsigned long long del_cnt = ez.ez_dbget_delete_count ? ez.ez_dbget_delete_count(h) : 0;
 
-            char inner_buf[128];
-            int target_width = 73;
-            int inner_len = 0;
-            int padding = 0;
+            // 印出帶顏色的 BOF / EOF
+            char bof_tag[32] = "   ";
+            char eof_tag[32] = "   ";
+            if (is_bof) snprintf(bof_tag, sizeof(bof_tag), "%s%sBOF%s", ANSI_BG_RED, ANSI_FG_WHITE, ANSI_RESET);
+            if (is_eof) snprintf(eof_tag, sizeof(eof_tag), "%s%sEOF%s", ANSI_BG_RED, ANSI_FG_WHITE, ANSI_RESET);
 
-            snprintf(inner_buf, sizeof(inner_buf), " REC: %lld / %lld | %s | %s | DEL: %llu ",
-                     (long long)cur_rec, (long long)tot_rec,
-                     is_bof ? "BOF" : "   ",
-                     is_eof ? "EOF" : "   ",
-                     (unsigned long long)del_cnt);
+            printf("  +---------------------------------------------------+\n");
+            printf("  | REC: %-8lld / %-8lld | %-3s | %-3s | DEL: %-5llu |\n",
+                   (long long)cur_rec, (long long)tot_rec,
+                   bof_tag, eof_tag, (unsigned long long)del_cnt);
+            printf("  +---------------------------------------------------+\n");
 
-            inner_len = (int)strlen(inner_buf);
-            padding = target_width - inner_len;
-            if (padding < 0) padding = 0;
-
-            printf("  +");
-            for (int i = 0; i < target_width; i++) printf("-");
-            printf("+\n");
-
-            printf("  |%s", inner_buf);
-            for (int i = 0; i < padding; i++) printf(" ");
-            printf("|\n");
-
-            printf("  +");
-            for (int i = 0; i < target_width; i++) printf("-");
-            printf("+\n");
-
-            printf("ezdb [%s]>> ", g_work_areas[g_current_slot].filename);
+            printf("\033[36mezdb [%s]>>\033[0m ", g_work_areas[g_current_slot].filename);
         } else {
             printf("ezdb [none]>> ");
         }

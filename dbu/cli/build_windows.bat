@@ -14,8 +14,8 @@ cmake --build . --config Debug
 if %errorlevel% neq 0 goto :error
 
 echo [4/4] Moving executable binaries to project root...
-move /y "Debug\ez_shell.exe" "..\..\"
-move /y "Debug\ez_test_agent.exe" "..\..\"
+copy /y "Debug\ez_shell.exe" "..\"
+copy /y "Debug\ez_test_agent.exe" "..\"
 
 cd ..
 echo -----------------------------------------------
