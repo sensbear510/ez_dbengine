@@ -123,6 +123,7 @@ EZ_API EZ_STATUS ez_dbcommit(const u64 h);
 EZ_API EZ_STATUS ez_db_verify_schema(EZ_WORKAREA* wa, u32 expected_hash);
 EZ_API EZ_STATUS ez_db_get_field_names(const u64 h, ez_pchar out_buf, u32 buf_size, ez_pcstr delim);
 EZ_API const EZ_FIELD_NODE* ez_dbgetfdt(const u64 h);
+EZ_API const EZ_TAG_INFO* ez_dbget_tags(const u64 h);
 EZ_API u64 ez_dbget_delete_count(const u64 h);
 /**
  * Group F: Cross-Platform I/O and Tools

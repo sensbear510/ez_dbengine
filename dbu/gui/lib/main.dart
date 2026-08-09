@@ -22,6 +22,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
+import 'package:window_manager/window_manager.dart';
 import 'services/db_service.dart';
 import 'toolbox/ez_output.dart';
 import 'toolbox/language.dart';
@@ -39,6 +40,20 @@ void main(List<String> args) {
   runZonedGuarded(() async {
     // 1. Ensure Flutter binding initialization happens INSIDE the active Zone
     WidgetsFlutterBinding.ensureInitialized();
+    await windowManager.ensureInitialized();
+    WindowOptions windowOptions = const WindowOptions(
+      size: Size(1280, 800), // Main window default size
+      center: true,
+      backgroundColor: Colors.transparent,
+      skipTaskbar: false,
+      titleBarStyle: TitleBarStyle.hidden, // Standard OS frame from the very beginning
+    );
+
+    windowManager.waitUntilReadyToShow(windowOptions, () async {
+      await windowManager.setResizable(true); // Ensure window is resizable right away
+      await windowManager.show();
+      await windowManager.focus();
+    });
 
     if (_reentry) {
       ezOutput("[訊息] 重進入忽略");

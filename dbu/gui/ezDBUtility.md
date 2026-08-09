@@ -7,7 +7,7 @@
 ## 🏛️ 1. 專案邊界與 API 依賴 (API Boundary)
 
 1. **應用程式邊界 (Client-Only Scope)**：
-  * `dbu/gui` 不包含、不延伸、也不維護 C Engine (`source/`) 的內部實現。
+  * `dbu/gui` 不包含、不延伸、也不維護 ez_dbengine (`source/`) 的內部實現。
   * **單一對接點**：所有資料庫讀寫、Seek 尋找、`ez_dbrowreplace` 原子覆蓋與 `ez_dbzap` 軟刪除操作，**100% 透過引入 `/ffi/flutter/lib/ez_dbengine.dart` 完成**。
   * **需可完全達成 xBase DBU 的操作功能**。
   * **引擎名稱 : ezDBEngine**。
@@ -18,21 +18,19 @@
   * 套件引用版本固定 不使用 ^ 做版本號。
 
 3. **程式開發規則 (Implement develop rules)**：
-  * AI 需根據 `/ffi/flutter/lib/ez_dbengine.dart` 所封裝的API 來操作資料庫引情 ez_dbengine
+  * AI 需根據 `/dbu/gui/lib/service/ez_dbengine.dart` 所封裝的API 來操作資料庫引情 ez_dbengine
   * AI 所有的code 註解 使用 專業英文 溝通用中文
   * AI 須依據現有程式邏輯 進行調整 無必要不得刪除 或自行腦補 無端猜測 創立毫無根據的方法  
   * 編碼規範 成員變數 需有 m_+type+變數名稱 
   * 規範好 Widget 的 Key 值 和 上下關係
   * 對於 deprecreated 的 function 不可使用
   * 結構性邏輯+物件導向 思考 
-  * 需提供 擴增模組機制 ( 載入, 登記, 除登記, 卸崽) 
-  * 程式啟動需要進行環境檢測 包括 作業系統 網路 語系 天氣 時間 埋入背景執行類似 IPC 機制操作(如會無法通過審核則要考律其它方法) 載入設定檔 
-  * 提供會員登入機制 （ 類似 token 的方式 不是僅 account / password ) 基本資訊 如 FB/Line/Google/X/Instagram 等登入 並可記住登入資訊
-  * 主機端是用 php 搭 nginx 使用 web services 的方式 操作 ez_dbengine 處理 
-  * splash 需提攻進度條 和 信度文字 把 環境檢測的動作做完 
-  * APP 架構採用統一通知 與 統一 問題 Modal Dialog （ 如 一般 警告 錯誤 三類 )  
-  * Web API 的 https 處理 需要封裝 Json post 通知給 host 端 
+  * 產生程式碼 註解使用英文 且不的刪除原有代碼的 註解
+  * AI 提供修正建議 不要使用行號導航 因編輯環境不同 導製無效
+  * 因為是多國語言 所有的 flutter 輸出文字階用 m_language.getValue()替代 並提工 zh_TW, en_US .json 增補KEY 
+  * 不要盲目猜測 腦補 可以提示提供原始碼供參考 
 
+  
 ---
 
 ## 🎨 2. UI/UX 視覺主題與色彩系統 (Theme & Palette System)
@@ -180,3 +178,23 @@
 ```
 
  **跨平台遵從約束**：未來所有接入的外掛必須宣告支援的平台集合 (`Set<TargetPlatform>`)，且介面自動對不支援當前 Runtime 的外掛進行優雅隱藏，確保 6 大平台 UX 體驗連貫一致。
+
+ 
+/* ====================================================================================== */
+/*           PROTOCOL ENFORCEMENT CHECKLIST (100% VERIFIED)                               */
+/* -------------------------------------------------------------------------------------- */
+/* 1. LANGUAGE ISOLATION : Internal Comments [100% EN] | Chat or Communication  [100% ZH] */
+/* 2. ABI LAYOUT AUDIT   : Checked with target mode's official kernel spec?               */
+/* 3. HARDWARE ALIGNMENT : Vectorized Stride & Byte-granular calculation?                 */
+/* 4. BASIC CODE LOGIC   : Inference protocol                                             */
+/* 5. SOURCE INTEGRITY   : Refactor/Patch strictly based on existing code; NEVER          */
+/*                         hallucinate non-existent symbols. NO unauthorized omission or  */
+/*                         deletion of code/original comments. Any deprecation MUST be    */
+/*                         commented out and explicitly marked.                           */
+/* 6. CODE COWORK        : Provide correction suggestions. Do not use line number         */
+/*                         navigation. Due to different editing environments,             */ 
+/*                         this may not work.                                             */
+/* 7. OUTPUT TEXT        : Because it's multilingual, all Flutter output text is replaced */
+/*                         with `m_language.getValue()`, and the `zh_TW` and `en_US`.json */
+/*                         files are supplemented with keys.                              */
+/* ====================================================================================== */

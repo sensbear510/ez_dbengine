@@ -36,6 +36,13 @@ class _SplashScreenState extends State<SplashScreen> {
     m_fnStartSystemDiagnosis();
   }
 
+  //Future<void> _initSplashWindow() async {
+  //  await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
+  //  await windowManager.setResizable(false);
+  //  await windowManager.setSize(const Size(1000, 600));
+  //  await windowManager.center();
+  //}
+
   /// System startup diagnosis pipeline covering OS, Network, INI config and Engine
   Future<void> m_fnStartSystemDiagnosis() async {
     try {
@@ -94,11 +101,11 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-
+    //final ThemeData theme = Theme.of(context);
     return Scaffold(
       key: const Key('ez_db_splash_scaffold'),
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: Colors.black,
+      //backgroundColor: theme.scaffoldBackgroundColor,
       body: _buildSplashContent(context),
     );
   }
@@ -133,7 +140,7 @@ class _SplashScreenState extends State<SplashScreen> {
 
   /// Sub-Block: Subtle Dark Gradient Vignette Overlay
   Widget _buildVignetteOverlay(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
+    //final ThemeData theme = Theme.of(context);
 
     return Container(
       key: const Key('ez_db_splash_overlay_vignette'),
@@ -142,11 +149,11 @@ class _SplashScreenState extends State<SplashScreen> {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: <Color>[
-            theme.scaffoldBackgroundColor.withValues(alpha: 0.8),
+            Colors.black.withValues(alpha: 0.75), // fixed top black
             Colors.transparent,
-            theme.scaffoldBackgroundColor.withValues(alpha: 0.6),
+            Colors.black.withValues(alpha: 0.85), // fixed bottom black
           ],
-          stops: const <double>[0.0, 0.4, 1.0],
+          stops: const <double>[0.0, 0.35, 1.0],
         ),
       ),
     );

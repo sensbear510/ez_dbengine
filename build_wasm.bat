@@ -3,7 +3,7 @@
 call "C:\Users\user\work\emsdk\emsdk_env.bat" >nul 2>&1
 
 echo Building WebAssembly (wasm64) target with Modularize...
-emcc source/ez_engine_core.c source/ez_engine_io.c source/ez_engine_dba.c source/sha256.c source/utility.c -Isource ^
+emcc source/ez_engine_core.c source/ez_engine_io.c source/ez_relation_mgr.c source/ez_engine_dba.c source/sha256.c source/utility.c -Isource ^
   -O3 ^
   --target=wasm64-unknown-emscripten ^
   -s WASM=1 ^

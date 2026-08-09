@@ -1,4 +1,5 @@
 C:/Users/user/work/ez_dbengine/build_win/CMakeFiles/ez_dbengine.dir
 C:/Users/user/work/ez_dbengine/build_win/CMakeFiles/ez_stress_master.dir
+C:/Users/user/work/ez_dbengine/build_win/CMakeFiles/ez_stress_master_cpp.dir
 C:/Users/user/work/ez_dbengine/build_win/CMakeFiles/ALL_BUILD.dir
 C:/Users/user/work/ez_dbengine/build_win/CMakeFiles/ZERO_CHECK.dir

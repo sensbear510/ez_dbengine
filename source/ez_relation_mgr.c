@@ -136,6 +136,7 @@ extern EZ_API ez_void _platform_close(EZ_WORKAREA* wa);
 extern EZ_API ez_pvoid _platform_open_raw(ez_pcstr path);
 extern EZ_API ez_void _platform_close_raw(ez_pvoid hFile);
 extern EZ_API EZ_STATUS _platform_read_raw(ez_pvoid hFile, u64 offset, ez_pcvoid buffer, u32 len);
+extern EZ_API EZ_STATUS ez_dbgotop(const u64 h);
 
 /* ===================================================================== */
 /* GLOBAL SUBSYSTEM STATE & LOCKS                                       */
@@ -610,6 +611,7 @@ EZ_API EZ_STATUS ez_rl_get_record_vector(EZ_RELATION_TABLE* rel, u8* out_buffer,
         return EZ_ERR_SCHEMA;
     }
 
+    ez_dbgotop(rel->ebf_handles[0]);
     u8 temp_payloads[EZ_MAX_REL_EBF][EZ_MAX_RECORD_SIZE];
     ez_bool ebf_fetched[EZ_MAX_REL_EBF] = { ez_false };
 

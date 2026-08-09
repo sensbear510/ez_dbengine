@@ -154,7 +154,7 @@ namespace EzDbEngineBenchmark
             ulong handle = NativeEngine.ez_dbuse(TEST_DB, ref mRep);
             if (handle == 0)
             {
-                Console.WriteLine("🚨 [ERROR] Cannot open DB handle via Native C Engine.");
+                Console.WriteLine("🚨 [ERROR] Cannot open DB handle via Native ez_dbengine.");
                 return;
             }
 

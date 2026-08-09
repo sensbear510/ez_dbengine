@@ -756,6 +756,9 @@ EZ_API u64 ez_dbuse(ez_pcstr path, EZ_MIGRATE_REPORT* report) {
                             wa->header.inline_tags[i].h_slot = i + 1;
                         }
                     #endif
+                } else {
+                    err_log("Warning: Index tag [%s] is defined in header, but physical EDX file [%s] is missing. Database opened successfully without index.",
+                            wa->header.inline_tags[i].tag_name, edx_path);
                 }
             }
         }
@@ -2902,6 +2905,24 @@ static void ez_internal_heapsort(ez_pchar base, u64 n, u32 node_size, u32 key_le
     }
 }
 
+/**
+ * verify_taginfo_for_duplicatied_key
+ * 🛡️ Guard: Scans inline_tags pool to verify if tag_name already exists.
+ * Returns ez_true if duplicate tag_name is found, ez_false otherwise.
+ */
+static ez_bool _verify_taginfo_for_duplicatied_key(EZ_WORKAREA* wa, ez_pcstr tag_name) {
+    if (!wa || !tag_name) return ez_false;
+
+    for (s32 i = 0; i < EZ_MAX_TAGS; i++) {
+        if (wa->header.inline_tags[i].tag_name[0] != '\0') {
+            if (strcmp(wa->header.inline_tags[i].tag_name, tag_name) == 0) {
+                return ez_true; /* Duplicate Tag Name detected */
+            }
+        }
+    }
+    return ez_false;
+}
+
  /**
  * ez_dbcreate_index
  * Generates an EDX index file via K-Way Merge with O(1) unique key validation.
@@ -2914,6 +2935,12 @@ EZ_API EZ_STATUS ez_dbcreate_index(const u64 h, ez_pcstr tag_name, ez_pcstr fiel
     if (!wa) return EZ_ERR_INVALID_WA;
 
     EZ_TAKE_GATE_LOCK_SAFE(wa, h);
+
+    /* 🛡️ STEP 1: Verify Tag Name duplicate before proceeding */
+    if (_verify_taginfo_for_duplicatied_key(wa, tag_name)) {
+        err_log("Index Error: Duplicate Tag Name [%s] already exists in WorkArea!", tag_name);
+        return EZ_ERR_PARAM; 
+    }
 
     s32 slot_idx = -1;
     for (s32 i = 0; i < EZ_MAX_TAGS; i++) {
@@ -4234,4 +4261,19 @@ EZ_API u64 ez_dbget_delete_count(const u64 h) {
     
     /* Return pointer to fdt_pool in 4K header */
     return wa->header.delete_records;
+}
+
+/**
+ * ez_dbget_tags
+ * Zero-copy reflection API returning direct pointer to internal inline_tags pool.
+ * Returns pointer to the 8-slot EZ_TAG_INFO array inside 4K header.
+ */
+EZ_API const EZ_TAG_INFO* ez_dbget_tags(const u64 h) {
+    if (!h) return NULL;
+    
+    EZ_WORKAREA* wa = _ez_get_workarea(h);
+    if (!wa) return NULL;
+    
+    /* Return pointer to inline_tags array in 4K Page 0 Header */
+    return (const EZ_TAG_INFO*)wa->header.inline_tags;
 }

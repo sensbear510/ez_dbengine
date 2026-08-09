@@ -64,6 +64,7 @@ CMAKE_BINARY_DIR = C:\Users\user\work\ez_dbengine\build_android_arm64
 # The main recursive "all" target.
 all: CMakeFiles/ez_dbengine.dir/all
 all: CMakeFiles/ez_stress_master.dir/all
+all: CMakeFiles/ez_stress_master_cpp.dir/all
 .PHONY : all
 
 # The main recursive "preinstall" target.
@@ -73,6 +74,7 @@ preinstall:
 # The main recursive "clean" target.
 clean: CMakeFiles/ez_dbengine.dir/clean
 clean: CMakeFiles/ez_stress_master.dir/clean
+clean: CMakeFiles/ez_stress_master_cpp.dir/clean
 .PHONY : clean
 
 #=============================================================================
@@ -126,6 +128,32 @@ ez_stress_master: CMakeFiles/ez_stress_master.dir/rule
 CMakeFiles/ez_stress_master.dir/clean:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master.dir\build.make CMakeFiles/ez_stress_master.dir/clean
 .PHONY : CMakeFiles/ez_stress_master.dir/clean
+
+#=============================================================================
+# Target rules for target CMakeFiles/ez_stress_master_cpp.dir
+
+# All Build rule for target.
+CMakeFiles/ez_stress_master_cpp.dir/all: CMakeFiles/ez_dbengine.dir/all
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master_cpp.dir\build.make CMakeFiles/ez_stress_master_cpp.dir/depend
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master_cpp.dir\build.make CMakeFiles/ez_stress_master_cpp.dir/build
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles --progress-num=10,11,12 "Built target ez_stress_master_cpp"
+.PHONY : CMakeFiles/ez_stress_master_cpp.dir/all
+
+# Build rule for subdir invocation for target.
+CMakeFiles/ez_stress_master_cpp.dir/rule: cmake_check_build_system
+	$(CMAKE_COMMAND) -E cmake_progress_start C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles 10
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\Makefile2 CMakeFiles/ez_stress_master_cpp.dir/all
+	$(CMAKE_COMMAND) -E cmake_progress_start C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles 0
+.PHONY : CMakeFiles/ez_stress_master_cpp.dir/rule
+
+# Convenience name for target.
+ez_stress_master_cpp: CMakeFiles/ez_stress_master_cpp.dir/rule
+.PHONY : ez_stress_master_cpp
+
+# clean rule for target.
+CMakeFiles/ez_stress_master_cpp.dir/clean:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master_cpp.dir\build.make CMakeFiles/ez_stress_master_cpp.dir/clean
+.PHONY : CMakeFiles/ez_stress_master_cpp.dir/clean
 
 #=============================================================================
 # Special targets to cleanup operation of make.

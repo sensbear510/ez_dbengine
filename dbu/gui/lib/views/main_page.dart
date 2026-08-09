@@ -1,30 +1,46 @@
-/*
+/* =================================================================================
+ * 📁 FILE: main_page.dart
+ * ---------------------------------------------------------------------------------
  * Copyrights (c) 2026 ezLink.io All rights reserved.
- * This source code may not be redistributed without the copyright owner's
- * written consent.
- *
  * @ Author : CHI-HSIUNG YANG
- * @ File   : main_page.dart
+ * ---------------------------------------------------------------------------------
+ * Master Workplace Page for ezDBUtility with Tab-Scoped Isolated Toolchains.
+ * =================================================================================
  */
 
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:desktop_drop/desktop_drop.dart';
+import 'package:window_manager/window_manager.dart';
 
-import '../services/ez_dbengine.dart';
 import '../services/db_service.dart';
+import '../services/ez_dbengine.dart';
 import '../theme/app_theme.dart';
 import '../toolbox/ez_notification.dart';
 import '../toolbox/ez_output.dart';
 import '../toolbox/language.dart';
 import '../toolbox/toolbox.dart';
-import 'widgets/create_db_dialog.dart';
 import 'widgets/about_dialog_panel.dart';
 import 'widgets/build_relation_view.dart';
+import 'widgets/schema_designer_view.dart';
+
+/// Field geometry descriptor for C vector output struct
+class VectorFieldInfo {
+  final EzField field;
+  final int vectorOffset;
+  final int vectorLen;
+
+  VectorFieldInfo({
+    required this.field,
+    required this.vectorOffset,
+    required this.vectorLen,
+  });
+}
 
 /// Model class encapsulating context state for an opened EBF file tab
 class EbfTabContext {
@@ -33,7 +49,10 @@ class EbfTabContext {
   final String strFilePath;
   final int iHandle;
   int iActiveSlotIndex;
-  final List<String> listEdxKeys;
+  List<String> listEdxKeys;
+
+  /// Tab-scoped active bottom tool state ('relation', 'schema', or null)
+  String? strActiveBottomTool;
 
   EbfTabContext({
     required this.strId,
@@ -42,13 +61,83 @@ class EbfTabContext {
     required this.iHandle,
     this.iActiveSlotIndex = 0,
     this.listEdxKeys = const <String>[],
+    this.strActiveBottomTool,
   });
+}
+
+/// Tab-Scoped Toolchain Panel Wrapper Widget
+class TabToolchainWrapper extends StatefulWidget {
+  final EbfTabContext tab;
+  final List<EbfTabContext> openedTabs;
+  final VoidCallback onLoadEbfRequested;
+  final ValueChanged<String> onTableCreated;
+  final VoidCallback onCollapse;
+
+  const TabToolchainWrapper({
+    super.key,
+    required this.tab,
+    required this.openedTabs,
+    required this.onLoadEbfRequested,
+    required this.onTableCreated,
+    required this.onCollapse,
+  });
+
+  @override
+  State<TabToolchainWrapper> createState() => _TabToolchainWrapperState();
+}
+
+class _TabToolchainWrapperState extends State<TabToolchainWrapper> {
+  final GlobalKey<SchemaDesignerViewState> m_tabSchemaKey = GlobalKey<SchemaDesignerViewState>();
+
+  @override
+  Widget build(BuildContext context) {
+    final String? strActiveTool = widget.tab.strActiveBottomTool;
+
+    return Stack(
+      children: <Widget>[
+        // 1. Relation View Studio Panel
+        Offstage(
+          offstage: strActiveTool != 'relation',
+          child: BuildRelationView(
+            key: ValueKey('RELATION_STUDIO_${widget.tab.strId}'),
+            openedTabs: widget.openedTabs,
+            tab: widget.tab,
+            onCollapse: () {
+              setState(() {
+                widget.tab.strActiveBottomTool = null;
+              });
+              widget.onCollapse();
+            },
+          ),
+        ),
+
+        // 2. Schema Designer Panel
+        Offstage(
+          offstage: strActiveTool != 'schema',
+          child: SchemaDesignerView(
+            key: m_tabSchemaKey,
+            strEditFilePath: widget.tab.strFilePath.isNotEmpty ? widget.tab.strFilePath : null,
+            openedTabs: widget.openedTabs,
+            onLoadEbfRequested: widget.onLoadEbfRequested,
+            onCollapse: () {
+              setState(() {
+                widget.tab.strActiveBottomTool = null;
+              });
+              widget.onCollapse();
+            },
+            onTableCreated: widget.onTableCreated,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// Master Workplace Page for ezDBUtility with Craftsman Precision Visual Polish
 class MainPage extends StatefulWidget {
   static const String routeName = '/main';
   final String? strInitialFilePath;
+
   const MainPage({
     super.key,
     this.strInitialFilePath,
@@ -59,45 +148,39 @@ class MainPage extends StatefulWidget {
 }
 
 class _MainPageState extends State<MainPage> {
-  // App lifecycle listener to catch OS window close ('X') events
+  final ScrollController m_scrollControllerVerticalFrozen = ScrollController();
   late final AppLifecycleListener m_lifecycleListener;
-  // Status column and search pattern state variables
-  String m_strCurrentSearchMode = 'Locate'; // Preset 'Locate' or 'Seek [1]'
+
+  String m_strCurrentSearchMode = 'Locate';
   int m_iCurrentRecNo = 0;
   int m_iTotalRecs = 0;
   int m_iDeletedCount = 0;
   bool m_bIsDirty = false;
+  bool m_bIsBof = false;
+  bool m_bIsEof = false;
 
-  // Core services and states
   final DbService m_dbService = DbService.instance;
   final ToolBox m_toolBox = ToolBox.instance;
   final Language m_language = Language.instance;
 
-  // File explorer tree sidebar states
-  bool m_bShowSidebar = false;
   bool m_bIsDragging = false;
-  String m_strCurrentDirectory = Directory.current.path;
-  List<FileSystemEntity> m_listExplorerFiles = <FileSystemEntity>[];
 
-  // Multi-tab (WorkArea) management states
   String m_strActiveEbfPath = '';
   final List<EbfTabContext> m_listTabs = <EbfTabContext>[];
   String? m_strActiveTabId;
 
-  int m_iActiveSlotIndex = 0; // Current active EDX index slot (0~7)
-  int m_iSelectedRowIndex = 0; // Currently selected DataGrid row index (0-based)
+  int m_iActiveSlotIndex = 0;
+  int m_iSelectedRowIndex = 0;
+  int m_iSelectedColIndex = 0;
 
-  // Controllers & FocusNodes
   final TextEditingController m_controllerSeekInput = TextEditingController();
   final FocusNode m_focusNodeSeekInput = FocusNode();
   final ScrollController m_scrollControllerHorizontalHeader = ScrollController();
   final ScrollController m_scrollControllerHorizontalBody = ScrollController();
   final ScrollController m_scrollControllerVertical = ScrollController();
 
-  // Inline cell editor controller cache map[ColumnName -> Controller]
   final Map<String, TextEditingController> m_mapCellControllers = {};
 
-  /// Helper getter to retrieve the currently active tab context
   EbfTabContext? get m_activeTab {
     if (m_strActiveTabId == null || m_listTabs.isEmpty) return null;
     return m_listTabs.firstWhere(
@@ -106,14 +189,141 @@ class _MainPageState extends State<MainPage> {
     );
   }
 
+  int get m_iActiveTabIndex {
+    if (m_strActiveTabId == null) return -1;
+    return m_listTabs.indexWhere((tab) => tab.strId == m_strActiveTabId);
+  }
+
+  Future<void> _handleOpenEbfDialog() async {
+    try {
+      final FilePickerResult? result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: <String>['ebf'],
+      );
+
+      if (result != null && result.files.isNotEmpty && result.files.single.path != null) {
+        final String strPath = result.files.single.path!;
+        await _openEbfFile(strPath);
+      }
+    } catch (e) {
+      ezOutput('[ERROR] FilePicker failed: $e');
+    }
+  }
+
+  /// Opens Schema Designer in "New Mode" (Create Mode) with isolated draft tab
+  void _handleOpenNewSchema() {
+    // 🛡️ Check if an empty Untitled draft tab already exists to prevent duplicates
+    final int iExistingDraftIndex = m_listTabs.indexWhere(
+      (EbfTabContext tab) => tab.iHandle == 0 && tab.strFilePath.isEmpty && tab.strFileName == 'Untitled.ebf',
+    );
+
+    if (iExistingDraftIndex != -1) {
+      final EbfTabContext existingDraft = m_listTabs[iExistingDraftIndex];
+      setState(() {
+        m_strActiveTabId = existingDraft.strId;
+        m_strActiveEbfPath = '';
+        existingDraft.strActiveBottomTool = 'schema';
+        _clearDataBuffer();
+        _clearCellControllers();
+        m_iSelectedRowIndex = 0;
+        _updateStatusBarMetrics();
+      });
+      return;
+    }
+    setState(() {
+      final String strDraftId = 'draft_${DateTime.now().millisecondsSinceEpoch}';
+      final newTab = EbfTabContext(
+        strId: strDraftId,
+        strFileName: 'Untitled.ebf',
+        strFilePath: '',
+        iHandle: 0,
+        strActiveBottomTool: 'schema',
+      );
+
+      m_listTabs.add(newTab);
+      m_strActiveTabId = strDraftId;
+      _clearDataBuffer();
+      _clearCellControllers();
+      m_iSelectedRowIndex = 0;
+      _updateStatusBarMetrics();
+    });
+  }
+
+  /// Converts an active draft tab directly into a physical opened EBF tab upon table creation
+  void _convertDraftToOpenedEbf(String strDraftTabId, String strFilePath) {
+    final File file = File(strFilePath);
+    final String strNormalizedPath = file.absolute.path;
+    Directory.current = file.parent.path;
+    ezOutput('[INFO] Working directory synchronized to: ${Directory.current.path}');
+
+    final int iIndex = m_listTabs.indexWhere((t) => t.strId == strDraftTabId);
+    final int iHandle = m_dbService.use(strNormalizedPath, nullptr);
+    if (iHandle == 0) return;
+
+    final String strFileName = strNormalizedPath.split(RegExp(r'[/\\]')).last;
+    final List<EzTag> lstTags = m_dbService.getTags(iHandle: iHandle);
+    final List<String> lstEdxKeys = lstTags.map((EzTag t) => '${t.name} (${t.expression})').toList();
+
+    final newTab = EbfTabContext(
+      strId: 'tab_${iHandle}_${DateTime.now().millisecondsSinceEpoch}',
+      strFileName: strFileName,
+      strFilePath: strNormalizedPath,
+      iHandle: iHandle,
+      listEdxKeys: lstEdxKeys,
+      strActiveBottomTool: null, // Collapse toolchain automatically to show DataGrid
+    );
+
+    setState(() {
+      if (iIndex != -1) {
+        m_listTabs[iIndex] = newTab;
+      } else {
+        m_listTabs.add(newTab);
+      }
+      m_strActiveTabId = newTab.strId;
+      m_strActiveEbfPath = strNormalizedPath;
+      _clearDataBuffer();
+      _clearCellControllers();
+      m_iSelectedRowIndex = 0;
+      _updateStatusBarMetrics();
+    });
+
+    EzNotification.showTopPanel(
+      context,
+      title: m_language.getValue('NOTIF_EBF_LOADED_TITLE'),
+      message: '${m_language.getValue('NOTIF_EBF_LOADED_MSG')} #$iHandle ($strFileName)',
+      icon: Icons.check_circle_outline_rounded,
+      accentColor: context.craftsmanColors.m_colorInSync,
+    );
+  }
+
+  void _toggleBottomTool(String? strToolName) {
+    if (m_activeTab == null) return;
+
+    setState(() {
+      if (m_activeTab!.strActiveBottomTool == strToolName) {
+        m_activeTab!.strActiveBottomTool = null;
+      } else {
+        m_activeTab!.strActiveBottomTool = strToolName;
+      }
+    });
+  }
+
   @override
   void initState() {
     super.initState();
-    // Register OS window close signal handler
+    windowManager.setTitleBarStyle(TitleBarStyle.normal);
     m_lifecycleListener = AppLifecycleListener(
       onExitRequested: _handleAppExit,
     );
-    _refreshExplorerDirectory();
+
+    // 🛡️ BINDING: Register hardware-level keyboard interceptor
+    HardwareKeyboard.instance.addHandler(_handleGlobalHotkeys);
+
+    if (widget.strInitialFilePath != null && widget.strInitialFilePath!.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _openEbfFile(widget.strInitialFilePath!);
+      });
+    }
 
     if (widget.strInitialFilePath != null && widget.strInitialFilePath!.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -125,14 +335,20 @@ class _MainPageState extends State<MainPage> {
 
   @override
   void dispose() {
+    // 🛡️ UNBINDING: Remove hardware-level keyboard interceptor to prevent memory leaks
+    HardwareKeyboard.instance.removeHandler(_handleGlobalHotkeys);
+
     m_lifecycleListener.dispose();
     for (final EbfTabContext tab in m_listTabs) {
-      try {
-        m_dbService.close(iHandle: tab.iHandle);
-      } catch (e) {
-        ezOutput('[ERROR] Failed releasing handle ${tab.iHandle}: $e');
+      if (tab.iHandle != 0) {
+        try {
+          m_dbService.close(iHandle: tab.iHandle);
+        } catch (e) {
+          ezOutput('[ERROR] Failed releasing handle ${tab.iHandle}: $e');
+        }
       }
     }
+    m_scrollControllerVerticalFrozen.dispose();
     m_controllerSeekInput.dispose();
     m_focusNodeSeekInput.dispose();
     m_scrollControllerHorizontalHeader.dispose();
@@ -142,7 +358,6 @@ class _MainPageState extends State<MainPage> {
     super.dispose();
   }
 
-  /// Centralized exit handler triggered by OS window 'X', Alt+F4, or Menu Exit
   Future<ui.AppExitResponse> _handleAppExit() async {
     ezOutput('[INFO] App exit requested. Gracefully closing all WorkArea handles.');
     _closeAllTabs();
@@ -157,81 +372,212 @@ class _MainPageState extends State<MainPage> {
   }
 
   // =========================================================================
-  // 🌲 File Explorer Sidebar Logic
-  // =========================================================================
-
-  void _refreshExplorerDirectory() {
-    try {
-      final Directory dir = Directory(m_strCurrentDirectory);
-      if (dir.existsSync()) {
-        final List<FileSystemEntity> rawEntities = dir.listSync();
-
-        final List<FileSystemEntity> filteredEntities = rawEntities.where((FileSystemEntity entity) {
-          final String strName = entity.path.split(RegExp(r'[/\\]')).last;
-          if (strName.startsWith('.')) return false;
-          if (entity is Directory) return true;
-          return strName.toLowerCase().endsWith('.ebf') || strName.toLowerCase().endsWith('.erl');
-        }).toList();
-
-        filteredEntities.sort((FileSystemEntity a, FileSystemEntity b) {
-          final bool aIsDir = a is Directory;
-          final bool bIsDir = b is Directory;
-          if (aIsDir && !bIsDir) return -1;
-          if (!aIsDir && bIsDir) return 1;
-          return a.path.toLowerCase().compareTo(b.path.toLowerCase());
-        });
-
-        setState(() {
-          m_listExplorerFiles = filteredEntities;
-        });
-      }
-    } catch (e) {
-      ezOutput('[ERROR] Failed listing directory contents: $e');
-    }
-  }
-
-  void _navigateDirectoryUp() {
-    final Directory parentDir = Directory(m_strCurrentDirectory).parent;
-    if (parentDir.existsSync() && parentDir.path != m_strCurrentDirectory) {
-      setState(() {
-        m_strCurrentDirectory = parentDir.path;
-      });
-      _refreshExplorerDirectory();
-    }
-  }
-
-  // =========================================================================
   // 📑 Multi-WorkArea Tab & Save / Flush Commands
   // =========================================================================
 
-  Future<void> _openEbfFile(String strFilePath) async {
-    try {
-      final int iHandle = m_dbService.use(strFilePath, nullptr);
+  // =========================================================================
+  // ⌨️ Hardware-Level Global Hotkey Interceptor
+  // =========================================================================
+  bool _handleGlobalHotkeys(KeyEvent event) {
+    // Only process KeyDown events to avoid duplicate triggers
+    if (event is! KeyDownEvent) return false;
 
-      if (iHandle <= 0) {
-        ezOutput('[ERROR] Failed to open database via use(), error handle = $iHandle');
-        return;
+    // 🛡️ GUARD: If any bottom workbench tool (Relation Studio or Schema Designer) is active,
+    // bypass global navigation/grid hotkeys so sub-grids and input fields can handle events natively.
+    if (m_activeTab?.strActiveBottomTool != null) {
+      return false;
+    }
+
+    final bool bIsCtrl = HardwareKeyboard.instance.isControlPressed;
+    final bool bIsAlt = HardwareKeyboard.instance.isAltPressed;
+    final bool bIsShift = HardwareKeyboard.instance.isShiftPressed;
+    final LogicalKeyboardKey key = event.logicalKey;
+
+    // [Home] Jump to First Row
+    if (!bIsCtrl && !bIsAlt && !bIsShift && key == LogicalKeyboardKey.home) {
+      if (m_activeTab != null && m_activeTab!.iHandle != 0) {
+        setState(() {
+          m_iSelectedRowIndex = 0;
+          m_iCurrentRecNo = 1;
+        });
+        m_dbService.goTo(1, iHandle: m_activeTab!.iHandle);
+        _ensureCellInView(0, m_iSelectedColIndex);
+        _updateStatusBarMetrics();
+      }
+      return true;
+    }
+
+    // [End] Jump to Last Row
+    if (!bIsCtrl && !bIsAlt && !bIsShift && key == LogicalKeyboardKey.end) {
+      if (m_activeTab != null && m_activeTab!.iHandle != 0) {
+        final int iTotal = m_dbService.getRecordCount(iHandle: m_activeTab!.iHandle);
+        if (iTotal > 0) {
+          setState(() {
+            m_iSelectedRowIndex = iTotal - 1;
+            m_iCurrentRecNo = iTotal;
+          });
+          m_dbService.goTo(iTotal, iHandle: m_activeTab!.iHandle);
+          _ensureCellInView(iTotal - 1, m_iSelectedColIndex);
+          _updateStatusBarMetrics();
+        }
+      }
+      return true;
+    }
+
+    // [Ctrl + N] New Schema
+    if (bIsCtrl && !bIsAlt && !bIsShift && key == LogicalKeyboardKey.keyN) {
+      _handleOpenNewSchema();
+      return true;
+    }
+
+    // [Ctrl + O] Open EBF
+    if (bIsCtrl && !bIsAlt && !bIsShift && key == LogicalKeyboardKey.keyO) {
+      _handleOpenEbfDialog();
+      return true;
+    }
+
+    // [Ctrl + S] Save Current
+    if (bIsCtrl && !bIsAlt && !bIsShift && key == LogicalKeyboardKey.keyS) {
+      _saveCurrentActiveTab();
+      return true;
+    }
+
+    // [Ctrl + Alt + S] Save All
+    if (bIsCtrl && bIsAlt && !bIsShift && key == LogicalKeyboardKey.keyS) {
+      _saveAllTabs();
+      return true;
+    }
+
+    // [Ctrl + F] Locate Focus
+    if (bIsCtrl && !bIsAlt && !bIsShift && key == LogicalKeyboardKey.keyF) {
+      _activateLocateMode();
+      return true;
+    }
+
+    // [Ctrl + G] Go To Row
+    if (bIsCtrl && !bIsAlt && !bIsShift && key == LogicalKeyboardKey.keyG) {
+      _showGoToRowDialog();
+      return true;
+    }
+
+    // [F3] Seek Next
+    if (!bIsCtrl && !bIsAlt && !bIsShift && key == LogicalKeyboardKey.f3) {
+      _executeSeek(bSeekNext: true);
+      return true;
+    }
+
+    // [Shift + F3] Seek Previous
+    if (!bIsCtrl && !bIsAlt && bIsShift && key == LogicalKeyboardKey.f3) {
+      _executeSeek(bSeekNext: false);
+      return true;
+    }
+
+    // [Alt + 1 ~ 8] Switch EDX Slot
+    if (!bIsCtrl && bIsAlt && !bIsShift) {
+      if (key == LogicalKeyboardKey.digit1) {
+        _switchEdxSlot(1);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.digit2) {
+        _switchEdxSlot(2);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.digit3) {
+        _switchEdxSlot(3);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.digit4) {
+        _switchEdxSlot(4);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.digit5) {
+        _switchEdxSlot(5);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.digit6) {
+        _switchEdxSlot(6);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.digit7) {
+        _switchEdxSlot(7);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.digit8) {
+        _switchEdxSlot(8);
+        return true;
+      }
+    }
+
+    // Return false to let unhandled events bubble down to the Focus Tree (e.g., normal typing)
+    return false;
+  }
+
+  Future<bool> _openEbfFile(String strFilePath) async {
+    try {
+      final String strNormalizedPath = File(strFilePath).absolute.path;
+      final File file = File(strFilePath);
+      Directory.current = file.parent.path;
+      ezOutput('[INFO] Working directory synchronized to: ${Directory.current}');
+
+      final String strFileNameOnly = strNormalizedPath.split(RegExp(r'[/\\]')).last;
+
+      final int iExistingIndex = m_listTabs.indexWhere(
+        (EbfTabContext tab) =>
+            tab.strFilePath.isNotEmpty && File(tab.strFilePath).absolute.path.toLowerCase() == strNormalizedPath.toLowerCase(),
+      );
+
+      if (iExistingIndex != -1) {
+        final EbfTabContext existingTab = m_listTabs[iExistingIndex];
+
+        setState(() {
+          m_strActiveTabId = existingTab.strId;
+          m_strActiveEbfPath = strNormalizedPath;
+          m_iSelectedRowIndex = 0;
+          _clearDataBuffer();
+          _clearCellControllers();
+          _updateStatusBarMetrics();
+        });
+
+        EzNotification.showTopPanel(
+          context,
+          title: m_language.getValue('NOTIF_TAB_EXISTS_TITLE'),
+          message: '[$strFileNameOnly] ${m_language.getValue('NOTIF_TAB_EXISTS_MSG')}',
+          icon: Icons.tab_rounded,
+          accentColor: Colors.amber.shade800,
+        );
+        return true;
       }
 
-      final int iExistingIndex = m_listTabs.indexWhere((EbfTabContext tab) => tab.iHandle == iHandle);
-      final String strFileName = strFilePath.split(RegExp(r'[/\\]')).last;
+      final int iHandle = m_dbService.use(strNormalizedPath, nullptr);
+      if (iHandle == 0) {
+        final String strMsg = m_language.getValue('NOTIF_MSG_OPEN_FAIL').replaceAll('{filename}', strFileNameOnly);
+
+        EzNotification.showTopPanel(
+          context,
+          title: m_language.getValue('NOTIF_TITLE_OPEN_FAIL'),
+          message: strMsg,
+          icon: Icons.error_outline_rounded,
+          accentColor: Colors.red,
+        );
+        return false;
+      }
+
+      final List<EzTag> lstTags = m_dbService.getTags(iHandle: iHandle);
+      final List<String> lstEdxKeys = lstTags.map((EzTag t) => '${t.name} (${t.expression})').toList();
 
       setState(() {
-        m_strActiveEbfPath = strFilePath;
+        m_strActiveEbfPath = strNormalizedPath;
 
-        if (iExistingIndex != -1) {
-          m_strActiveTabId = m_listTabs[iExistingIndex].strId;
-        } else {
-          final EbfTabContext newTab = EbfTabContext(
-            strId: 'tab_${iHandle}_${DateTime.now().millisecondsSinceEpoch}',
-            strFileName: strFileName.isNotEmpty ? strFileName : 'Untitled.ebf',
-            strFilePath: strFilePath,
-            iHandle: iHandle,
-          );
+        final EbfTabContext newTab = EbfTabContext(
+          strId: 'tab_${iHandle}_${DateTime.now().millisecondsSinceEpoch}',
+          strFileName: strFileNameOnly.isNotEmpty ? strFileNameOnly : 'Untitled.ebf',
+          strFilePath: strNormalizedPath,
+          iHandle: iHandle,
+          listEdxKeys: lstEdxKeys,
+        );
 
-          m_listTabs.add(newTab);
-          m_strActiveTabId = newTab.strId;
-        }
+        m_listTabs.add(newTab);
+        m_strActiveTabId = newTab.strId;
 
         _clearDataBuffer();
         _clearCellControllers();
@@ -242,12 +588,14 @@ class _MainPageState extends State<MainPage> {
       EzNotification.showTopPanel(
         context,
         title: m_language.getValue('NOTIF_EBF_LOADED_TITLE'),
-        message: '${m_language.getValue('NOTIF_EBF_LOADED_MSG')} #$iHandle ($strFileName)',
+        message: '${m_language.getValue('NOTIF_EBF_LOADED_MSG')} #$iHandle ($strFileNameOnly)',
         icon: Icons.check_circle_outline_rounded,
         accentColor: context.craftsmanColors.m_colorInSync,
       );
+      return true;
     } catch (e) {
       ezOutput('[EXCEPTION] Error opening EBF file via use(): $e');
+      return false;
     }
   }
 
@@ -257,10 +605,12 @@ class _MainPageState extends State<MainPage> {
       if (iIndex != -1) {
         final EbfTabContext removedTab = m_listTabs.removeAt(iIndex);
 
-        try {
-          m_dbService.close(iHandle: removedTab.iHandle);
-        } catch (e) {
-          ezOutput('[ERROR] Exception while executing close: $e');
+        if (removedTab.iHandle != 0) {
+          try {
+            m_dbService.close(iHandle: removedTab.iHandle);
+          } catch (e) {
+            ezOutput('[ERROR] Exception while executing close: $e');
+          }
         }
 
         if (m_listTabs.isNotEmpty) {
@@ -278,9 +628,8 @@ class _MainPageState extends State<MainPage> {
     });
   }
 
-  /// Save current active tab dataset
   void _saveCurrentActiveTab() {
-    if (m_activeTab == null) return;
+    if (m_activeTab == null || m_activeTab!.iHandle == 0) return;
     _commitRowChanges(m_iSelectedRowIndex);
     m_dbService.commit(iHandle: m_activeTab!.iHandle);
 
@@ -296,13 +645,14 @@ class _MainPageState extends State<MainPage> {
     );
   }
 
-  /// Save all opened active tab datasets
   void _saveAllTabs() {
     if (m_listTabs.isEmpty) return;
 
     _commitRowChanges(m_iSelectedRowIndex);
     for (final tab in m_listTabs) {
-      m_dbService.commit(iHandle: tab.iHandle);
+      if (tab.iHandle != 0) {
+        m_dbService.commit(iHandle: tab.iHandle);
+      }
     }
 
     setState(() {
@@ -317,18 +667,12 @@ class _MainPageState extends State<MainPage> {
     );
   }
 
-  /// Menu handler: Navigates to Relation Studio and triggers save
   void _saveRelation() {
-    setState(() {
-      m_strActiveTabId = 'RELATION_STUDIO_TAB';
-    });
+    _toggleBottomTool('relation');
   }
 
-  /// Menu handler: Switches to Relation Studio for loading .ERL files
   void _loadRelation() {
-    setState(() {
-      m_strActiveTabId = 'RELATION_STUDIO_TAB';
-    });
+    _toggleBottomTool('relation');
     EzNotification.showTopPanel(
       context,
       title: m_language.getValue('NOTIF_LOAD_ERL_TITLE'),
@@ -338,7 +682,7 @@ class _MainPageState extends State<MainPage> {
   }
 
   void _packActiveDatabase() {
-    if (m_activeTab == null) return;
+    if (m_activeTab == null || m_activeTab!.iHandle == 0) return;
     _clearDataBuffer();
     _clearCellControllers();
 
@@ -356,27 +700,23 @@ class _MainPageState extends State<MainPage> {
     }
   }
 
-  Future<void> _openCreateDbDialog() async {
-    final bool? bCreated = await CreateDbDialog.show(context);
-    if (bCreated == true) {
-      _refreshExplorerDirectory();
-    }
-  }
-
-  // =========================================================================
-  // ⚡ Index Slot & Search Mode Handlers (Locate vs Seek [1~8])
-  // =========================================================================
-
   void _switchEdxSlot(int iSlotNum) {
     if (iSlotNum < 1 || iSlotNum > 8) return;
     final int iSlotIndex = iSlotNum - 1;
 
     setState(() {
-      if (m_activeTab != null) {
-        m_activeTab!.iActiveSlotIndex = iSlotIndex;
+      final int iCurrentActive = m_activeTab?.iActiveSlotIndex ?? m_iActiveSlotIndex;
+      final bool bIsCurrentlyActive = (iCurrentActive == iSlotIndex) && m_strCurrentSearchMode.startsWith('Seek');
+
+      if (bIsCurrentlyActive) {
+        m_strCurrentSearchMode = 'Locate';
+      } else {
+        if (m_activeTab != null) {
+          m_activeTab!.iActiveSlotIndex = iSlotIndex;
+        }
+        m_iActiveSlotIndex = iSlotIndex;
+        m_strCurrentSearchMode = 'Seek [$iSlotNum]';
       }
-      m_iActiveSlotIndex = iSlotIndex;
-      m_strCurrentSearchMode = 'Seek [$iSlotNum]';
     });
   }
 
@@ -387,22 +727,236 @@ class _MainPageState extends State<MainPage> {
     m_focusNodeSeekInput.requestFocus();
   }
 
+  void _jumpToRowId(int iRowId) {
+    if (m_activeTab == null || m_activeTab!.iHandle == 0) return;
+    final int iTotalRecords = m_dbService.getRecordCount(iHandle: m_activeTab!.iHandle);
+    if (iRowId < 1 || iRowId > iTotalRecords) return;
+
+    setState(() {
+      m_iSelectedRowIndex = iRowId - 1;
+      m_iCurrentRecNo = iRowId;
+      // 🛡️ FIX: Ensure column index doesn't go out of bounds or trigger strange horizontal shifts after jump
+      if (m_iSelectedColIndex < 0) {
+        m_iSelectedColIndex = 0;
+      }
+    });
+    m_dbService.goTo(m_iCurrentRecNo, iHandle: m_activeTab!.iHandle);
+    _ensureCellInView(m_iSelectedRowIndex, m_iSelectedColIndex);
+    _updateStatusBarMetrics();
+  }
+
+  void _showGoToRowDialog() {
+    if (m_activeTab == null || m_activeTab!.iHandle == 0) return;
+    final int iTotalRecords = m_dbService.getRecordCount(iHandle: m_activeTab!.iHandle);
+    if (iTotalRecords <= 0) return;
+
+    final TextEditingController controllerRowId = TextEditingController(
+      text: '${m_iSelectedRowIndex + 1}',
+    );
+
+    showGeneralDialog<int>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'GoToRowDialog',
+      transitionDuration: const Duration(milliseconds: 250),
+      pageBuilder: (context, anim1, anim2) => const SizedBox.shrink(),
+      transitionBuilder: (context, anim1, anim2, child) {
+        final CurvedAnimation curved = CurvedAnimation(parent: anim1, curve: Curves.easeOutCubic);
+        return SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.0, -1.0),
+            end: Offset.zero,
+          ).animate(curved),
+          child: SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 40.0),
+                child: Material(
+                  color: Colors.transparent,
+                  child: Container(
+                    width: 340.0,
+                    padding: const EdgeInsets.all(16.0),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).cardColor,
+                      borderRadius: BorderRadius.circular(8.0),
+                      boxShadow: <BoxShadow>[
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          blurRadius: 16.0,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.primary,
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: <Widget>[
+                            Text(
+                              m_language.getValue('MENU_GO_TO'),
+                              style: context.uiBoldStyle.copyWith(fontSize: 13.0),
+                            ),
+                            Text(
+                              '(1 - $iTotalRecords)',
+                              style: context.monoCaptionStyle,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12.0),
+                        TextField(
+                          controller: controllerRowId,
+                          autofocus: true,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
+                          style: context.monoStyle,
+                          decoration: InputDecoration(
+                            labelText: m_language.getValue('LABEL_ROW_ID'),
+                            isDense: true,
+                            border: const OutlineInputBorder(),
+                          ),
+                          onSubmitted: (String strVal) {
+                            final int? iTarget = int.tryParse(strVal);
+                            if (iTarget != null && iTarget >= 1 && iTarget <= iTotalRecords) {
+                              Navigator.of(context).pop(iTarget);
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 12.0),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: <Widget>[
+                            TextButton(
+                              onPressed: () => Navigator.of(context).pop(),
+                              child: Text(m_language.getValue('BTN_CANCEL'), style: context.uiStyle),
+                            ),
+                            const SizedBox(width: 8.0),
+                            ElevatedButton(
+                              onPressed: () {
+                                final int? iTarget = int.tryParse(controllerRowId.text);
+                                if (iTarget != null && iTarget >= 1 && iTarget <= iTotalRecords) {
+                                  Navigator.of(context).pop(iTarget);
+                                }
+                              },
+                              child: Text('OK', style: context.uiBoldStyle),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    ).then((int? iResultRowId) {
+      if (iResultRowId != null) {
+        _jumpToRowId(iResultRowId);
+      }
+    });
+  }
+
   void _executeSeek({bool bSeekNext = true}) {
     final String strSeekKey = m_controllerSeekInput.text.trim();
     if (strSeekKey.isEmpty) return;
 
-    final int iSlot = (m_activeTab?.iActiveSlotIndex ?? m_iActiveSlotIndex) + 1;
+    final int? iHandle = m_activeTab?.iHandle;
+    if (iHandle == null || iHandle == 0) return;
+
+    // 🛡️ Double protection: Before performing an I/O search, ensure again that the underlying C engine's working directory is under the current tab.
+    if (m_activeTab?.strFilePath != null && m_activeTab!.strFilePath.isNotEmpty) {
+      Directory.current = File(m_activeTab!.strFilePath).parent.path;
+    }
 
     if (m_strCurrentSearchMode == 'Locate') {
-      ezOutput('[Locate] ez_dbLocate: $strSeekKey (Next: $bSeekNext)');
+      final List<EzField> lstFdt = m_dbService.getFdt(iHandle: iHandle);
+      if (lstFdt.isEmpty) return;
+
+      final int iColIdx = (m_iSelectedColIndex >= 0 && m_iSelectedColIndex < lstFdt.length) ? m_iSelectedColIndex : 0;
+      final String strTargetField = lstFdt[iColIdx].name;
+
+      // Synchronous physical cursor
+      // Because DataGrid's readRecordVector will move the C engine cursor to the end of the buffer (e.g., the 200th record).
+      // Therefore, before Locate, the C engine cursor must be forcibly pulled back to the currently selected point in the UI (m_iCurrentRecNo).
+      int iTargetSyncRec = m_iCurrentRecNo > 0 ? m_iCurrentRecNo : 1;
+
+      // If the command is "bSeekNext", move the cursor down one stroke to avoid repeatedly finding the same stroke.
+      if (bSeekNext && m_iCurrentRecNo > 0) {
+        iTargetSyncRec++;
+      }
+      m_dbService.goTo(iTargetSyncRec, iHandle: iHandle);
+
+      final int iLocateStatus = m_dbService.locate(
+        strTargetField,
+        strSeekKey,
+        bPartialMatch: false,
+        iHandle: iHandle,
+      );
+
+      if (iLocateStatus == 0) {
+        final int iFoundRecNo = m_dbService.getRecNo(iHandle: iHandle);
+        if (iFoundRecNo > 0) {
+          m_focusNodeSeekInput.unfocus();
+          _jumpToRowId(iFoundRecNo);
+        }
+      } else {
+        EzNotification.showTopPanel(
+          context,
+          title: m_language.getValue('NOTIF_SEARCH_NOT_FOUND_TITLE'),
+          message:
+              '${m_language.getValue('NOTIF_SEARCH_NOT_FOUND_MSG')} [$strSeekKey] (${m_language.getValue('GRID_COL')}: $strTargetField)',
+          icon: Icons.search_off_rounded,
+          accentColor: Colors.orange,
+        );
+      }
     } else {
-      ezOutput('[Seek] Seek (Slot #$iSlot): $strSeekKey');
+      final List<EzTag> lstTags = m_dbService.getTags(iHandle: iHandle);
+      final int iSlotIndex = m_activeTab?.iActiveSlotIndex ?? m_iActiveSlotIndex;
+
+      if (iSlotIndex < 0 || iSlotIndex >= lstTags.length) {
+        EzNotification.showTopPanel(
+          context,
+          title: m_language.getValue('NOTIF_INVALID_TAG_TITLE'),
+          message: m_language.getValue('NOTIF_INVALID_TAG_MSG'),
+          icon: Icons.warning_amber_rounded,
+          accentColor: Colors.redAccent,
+        );
+        return;
+      }
+
+      final String strTagName = lstTags[iSlotIndex].name;
+      final bool bFound = m_dbService.seekByName(strTagName, <String>[strSeekKey], iHandle: iHandle);
+
+      if (bFound) {
+        final int iFoundRecNo = m_dbService.getRecNo(iHandle: iHandle);
+        if (iFoundRecNo > 0) {
+          m_focusNodeSeekInput.unfocus();
+          _jumpToRowId(iFoundRecNo);
+        }
+      } else {
+        EzNotification.showTopPanel(
+          context,
+          title: m_language.getValue('NOTIF_SEARCH_NOT_FOUND_TITLE'),
+          message: '${m_language.getValue('NOTIF_SEARCH_NOT_FOUND_MSG')} [$strSeekKey] (Tag: $strTagName)',
+          icon: Icons.search_off_rounded,
+          accentColor: Colors.orange,
+        );
+      }
     }
     _updateStatusBarMetrics();
   }
 
   void _navigateRowSelection({required bool bMoveDown}) {
-    final int iTotalRecords = m_dbService.getRecordCount(iHandle: m_activeTab?.iHandle);
+    if (m_activeTab == null || m_activeTab!.iHandle == 0) return;
+    final int iTotalRecords = m_dbService.getRecordCount(iHandle: m_activeTab!.iHandle);
     if (iTotalRecords <= 0) return;
 
     setState(() {
@@ -417,13 +971,40 @@ class _MainPageState extends State<MainPage> {
       }
       m_iCurrentRecNo = m_iSelectedRowIndex + 1;
     });
+
+    m_dbService.goTo(m_iCurrentRecNo, iHandle: m_activeTab!.iHandle);
+    _updateStatusBarMetrics();
+
+    // 🛡️ Ensure both row and column are cleanly in view without forcing horizontal jumps
+    _ensureCellInView(m_iSelectedRowIndex, m_iSelectedColIndex);
+  }
+
+  void _navigateColSelection({required bool bMoveRight}) {
+    final int? iHandle = m_activeTab?.iHandle;
+    if (iHandle == null || iHandle == 0) return;
+    final List<EzField> lstFdt = m_dbService.getFdt(iHandle: iHandle);
+    if (lstFdt.isEmpty) return;
+
+    setState(() {
+      if (bMoveRight) {
+        if (m_iSelectedColIndex < lstFdt.length - 1) {
+          m_iSelectedColIndex++;
+        }
+      } else {
+        if (m_iSelectedColIndex > 0) {
+          m_iSelectedColIndex--;
+        }
+      }
+    });
+
+    _ensureCellInView(m_iSelectedRowIndex, m_iSelectedColIndex);
   }
 
   void _copySelectedRowToClipboard() {
-    if (!m_dbService.m_bIsOpen && m_activeTab == null) return;
+    if (m_activeTab == null || m_activeTab!.iHandle == 0) return;
 
     final int iRecNo = m_iSelectedRowIndex + 1;
-    final int? iHandle = m_activeTab?.iHandle;
+    final int iHandle = m_activeTab!.iHandle;
 
     m_dbService.goTo(iRecNo, iHandle: iHandle);
     final EzRecordReader? reader = m_dbService.readRecord();
@@ -448,8 +1029,9 @@ class _MainPageState extends State<MainPage> {
   }
 
   void _toggleDeleteSelectedRow(int iRowIndex) {
+    if (m_activeTab == null || m_activeTab!.iHandle == 0) return;
     final int iRecNo = iRowIndex + 1;
-    final int? iHandle = m_activeTab?.iHandle;
+    final int iHandle = m_activeTab!.iHandle;
     m_dbService.goTo(iRecNo);
     m_dbService.deleteRecord(iHandle: iHandle);
     _clearDataBuffer();
@@ -461,41 +1043,64 @@ class _MainPageState extends State<MainPage> {
   }
 
   void _commitRowChanges(int iRowIndex) {
-    if (m_activeTab == null) return;
+    final EbfTabContext? activeTab = m_activeTab;
+    if (activeTab == null || activeTab.iHandle == 0) return;
+
     final int iRecNo = iRowIndex + 1;
-    final int iHandle = m_activeTab!.iHandle;
+    final List<EzField> lstFdt = m_dbService.getFdt(iHandle: activeTab.iHandle);
+    final List<String> lstUpdatedValues = <String>[];
 
-    m_dbService.goTo(iRecNo, iHandle: iHandle);
+    for (final EzField field in lstFdt) {
+      final String strKey = '${iRowIndex}_${field.name}';
+      final controller = m_mapCellControllers[strKey];
 
-    m_mapCellControllers.forEach((strFieldName, controller) {
-      m_dbService.replace(strFieldName, controller.text, iHandle: iHandle);
-    });
+      if (controller != null) {
+        lstUpdatedValues.add(controller.text.trim());
+      } else {
+        final Map<String, dynamic>? mapRow = m_mapRowCache[iRowIndex];
+        final List<String> lstOld = mapRow != null ? (mapRow['values'] as List<String>) : <String>[];
+        final int iIdx = lstFdt.indexOf(field);
+        lstUpdatedValues.add((iIdx >= 0 && iIdx < lstOld.length) ? lstOld[iIdx].trim() : '');
+      }
+    }
 
-    _clearDataBuffer();
-    setState(() {
-      m_bIsDirty = true;
-    });
+    final String strCommaDelimitedData = lstUpdatedValues.join(',');
 
-    EzNotification.showTopPanel(
-      context,
-      title: m_language.getValue('NOTIF_ROW_COMMITTED_TITLE'),
-      message: '${m_language.getValue('NOTIF_ROW_COMMITTED_MSG')} #$iRecNo',
-      icon: Icons.check_circle_outline_rounded,
-    );
+    m_dbService.goTo(iRecNo, iHandle: activeTab.iHandle);
+    m_dbService.rowReplace(strCommaDelimitedData, strDelimiter: ',', iHandle: activeTab.iHandle);
+    m_dbService.commit(iHandle: activeTab.iHandle);
+
+    m_mapRowCache[iRowIndex] = <String, dynamic>{
+      'iRecNo': iRecNo,
+      'bIsZap': m_dbService.isDeleted(iRecNo, activeTab.iHandle),
+      'values': lstUpdatedValues,
+    };
+
+    m_bIsDirty = false;
+    m_notifierBufferUpdate.value++;
   }
 
   void _updateStatusBarMetrics() {
     final int? iHandle = m_activeTab?.iHandle;
+    if (iHandle == null || iHandle == 0) {
+      setState(() {
+        m_iTotalRecs = 0;
+        m_iCurrentRecNo = 0;
+        m_iDeletedCount = 0;
+        m_bIsBof = false;
+        m_bIsEof = false;
+      });
+      return;
+    }
     setState(() {
       m_iTotalRecs = m_dbService.getRecordCount(iHandle: iHandle);
       m_iCurrentRecNo = (m_iTotalRecs > 0) ? (m_iSelectedRowIndex + 1) : 0;
       m_iDeletedCount = m_dbService.getDeleteCount(iHandle: iHandle);
+      // 🎯 Precision BOF / EOF boundary evaluation based on current row index
+      m_bIsBof = (m_iSelectedRowIndex <= 0);
+      m_bIsEof = (m_iTotalRecs > 0 && m_iSelectedRowIndex >= m_iTotalRecs - 1);
     });
   }
-
-  // =========================================================================
-  // 🖥️ Primary Workspace UI Build Process
-  // =========================================================================
 
   @override
   Widget build(BuildContext context) {
@@ -509,29 +1114,24 @@ class _MainPageState extends State<MainPage> {
         _closeAllTabs();
         exit(0);
       },
-      const SingleActivator(LogicalKeyboardKey.keyN, control: true): _openCreateDbDialog,
-      const SingleActivator(LogicalKeyboardKey.keyO, control: true): () => setState(() => m_bShowSidebar = true),
-      const SingleActivator(LogicalKeyboardKey.keyS, control: true): _saveCurrentActiveTab,
-      const SingleActivator(LogicalKeyboardKey.keyS, control: true, alt: true): _saveAllTabs,
       const SingleActivator(LogicalKeyboardKey.f4, control: true): () {
         if (m_strActiveTabId != null) _closeTab(m_strActiveTabId!);
       },
-      const SingleActivator(LogicalKeyboardKey.keyF, control: true): _activateLocateMode,
-      const SingleActivator(LogicalKeyboardKey.f3): () => _executeSeek(bSeekNext: true),
-      const SingleActivator(LogicalKeyboardKey.f3, shift: true): () => _executeSeek(bSeekNext: false),
+      // 🎯 Restore directional navigation hotkeys to CallbackShortcuts where they worked flawlessly
       const SingleActivator(LogicalKeyboardKey.arrowDown): () => _navigateRowSelection(bMoveDown: true),
       const SingleActivator(LogicalKeyboardKey.arrowUp): () => _navigateRowSelection(bMoveDown: false),
+      const SingleActivator(LogicalKeyboardKey.arrowRight): () => _navigateColSelection(bMoveRight: true),
+      const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _navigateColSelection(bMoveRight: false),
+
       const SingleActivator(LogicalKeyboardKey.keyC, control: true): _copySelectedRowToClipboard,
       const SingleActivator(LogicalKeyboardKey.delete): () => _toggleDeleteSelectedRow(m_iSelectedRowIndex),
-      const SingleActivator(LogicalKeyboardKey.digit1, alt: true): () => _switchEdxSlot(1),
-      const SingleActivator(LogicalKeyboardKey.digit2, alt: true): () => _switchEdxSlot(2),
-      const SingleActivator(LogicalKeyboardKey.digit3, alt: true): () => _switchEdxSlot(3),
-      const SingleActivator(LogicalKeyboardKey.digit4, alt: true): () => _switchEdxSlot(4),
-      const SingleActivator(LogicalKeyboardKey.digit5, alt: true): () => _switchEdxSlot(5),
-      const SingleActivator(LogicalKeyboardKey.digit6, alt: true): () => _switchEdxSlot(6),
-      const SingleActivator(LogicalKeyboardKey.digit7, alt: true): () => _switchEdxSlot(7),
-      const SingleActivator(LogicalKeyboardKey.digit8, alt: true): () => _switchEdxSlot(8),
+      const SingleActivator(LogicalKeyboardKey.tab, control: true): _switchToNextTab,
+      const SingleActivator(LogicalKeyboardKey.tab, control: true, shift: true): _switchToPreviousTab,
+      const SingleActivator(LogicalKeyboardKey.pageDown, control: true): _switchToNextTab,
+      const SingleActivator(LogicalKeyboardKey.pageUp, control: true): _switchToPreviousTab,
     };
+
+    final bool bHasActiveTool = m_activeTab?.strActiveBottomTool != null;
 
     return CallbackShortcuts(
       bindings: mapHotkeys,
@@ -563,79 +1163,21 @@ class _MainPageState extends State<MainPage> {
                       children: <Widget>[
                         _buildTopMenuBar(context, theme, craftsmanColors),
                         Expanded(
-                          child: Row(
+                          child: Column(
                             children: <Widget>[
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 250),
-                                curve: Curves.easeInOut,
-                                width: m_bShowSidebar ? 240.0 : 0.0,
-                                child: ClipRect(
-                                  child: OverflowBox(
-                                    minWidth: 240.0,
-                                    maxWidth: 240.0,
-                                    alignment: Alignment.centerLeft,
-                                    child: _buildSidebarFileExplorer(context, theme, craftsmanColors),
-                                  ),
-                                ),
-                              ),
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 250),
-                                width: m_bShowSidebar ? 1.0 : 0.0,
-                                color: craftsmanColors.m_colorBorder ?? theme.dividerColor,
-                              ),
+                              _buildWorkAreaTabBar(context, theme, craftsmanColors),
                               Expanded(
                                 child: Column(
+                                  key: ValueKey('DATAGRID_WORKPLACE_${m_strActiveTabId ?? "EMPTY"}'),
                                   children: <Widget>[
-                                    _buildWorkAreaTabBar(context, theme, craftsmanColors),
-
-                                    // implement AnimatedSwitcher with slide fade in/out effect
+                                    _buildHeaderShell(context, theme, craftsmanColors),
+                                    Divider(
+                                        height: 1.0, thickness: 1.0, color: craftsmanColors.m_colorBorder ?? theme.dividerColor),
+                                    _buildSmartSeekBar(context, theme, craftsmanColors),
+                                    Divider(
+                                        height: 1.0, thickness: 1.0, color: craftsmanColors.m_colorBorder ?? theme.dividerColor),
                                     Expanded(
-                                      child: AnimatedSwitcher(
-                                        duration: const Duration(milliseconds: 280),
-                                        switchInCurve: Curves.easeOutCubic,
-                                        switchOutCurve: Curves.easeInCubic,
-                                        transitionBuilder: (Widget child, Animation<double> animation) {
-                                          return FadeTransition(
-                                            opacity: animation,
-                                            child: SlideTransition(
-                                              position: Tween<Offset>(
-                                                begin: const Offset(0.0, 0.03), // up slide to down
-                                                end: Offset.zero,
-                                              ).animate(animation),
-                                              child: child,
-                                            ),
-                                          );
-                                        },
-                                        child: (m_strActiveTabId == 'RELATION_STUDIO_TAB')
-                                            ? BuildRelationView(
-                                                key: const ValueKey('RELATION_STUDIO_VIEW_PANEL'),
-                                                openedTabs: m_listTabs,
-                                                onClose: () {
-                                                  setState(() {
-                                                    m_strActiveTabId = m_listTabs.isNotEmpty ? m_listTabs.last.strId : null;
-                                                  });
-                                                },
-                                              )
-                                            : Column(
-                                                key: ValueKey('DATAGRID_WORKPLACE_${m_strActiveTabId ?? "EMPTY"}'),
-                                                children: <Widget>[
-                                                  _buildHeaderShell(context, theme, craftsmanColors),
-                                                  Divider(
-                                                      height: 1.0,
-                                                      thickness: 1.0,
-                                                      color: craftsmanColors.m_colorBorder ?? theme.dividerColor),
-                                                  _buildSmartSeekBar(context, theme, craftsmanColors),
-                                                  Divider(
-                                                      height: 1.0,
-                                                      thickness: 1.0,
-                                                      color: craftsmanColors.m_colorBorder ?? theme.dividerColor),
-                                                  Expanded(
-                                                    child:
-                                                        _buildDataGridWorkplace(context, theme, craftsmanColors, bUseDesktopMode),
-                                                  ),
-                                                ],
-                                              ),
-                                      ),
+                                      child: _buildDataGridWorkplace(context, theme, craftsmanColors, bUseDesktopMode),
                                     ),
                                   ],
                                 ),
@@ -646,17 +1188,47 @@ class _MainPageState extends State<MainPage> {
                       ],
                     ),
                   ),
-                  bottomNavigationBar: bUseDesktopMode
-                      ? _buildStatusBar(
-                          activeTab: m_activeTab,
-                          strSearchMode: m_strCurrentSearchMode,
-                          iCurrentRecNo: m_iCurrentRecNo,
-                          iTotalRecs: m_iTotalRecs,
-                          iDeletedCount: m_iDeletedCount,
-                          bIsDirty: m_bIsDirty,
-                          theme: theme,
-                        )
-                      : _buildMobileBottomDock(context, theme, craftsmanColors),
+                  bottomNavigationBar: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      // 🎯 Hide TOOLBOX completely when no EBF tabs exist
+                      if (m_listTabs.isNotEmpty) ...<Widget>[
+                        _buildBottomToolNavigationBar(context, theme, craftsmanColors),
+                        Divider(height: 1.0, thickness: 1.0, color: craftsmanColors.m_colorBorder ?? theme.dividerColor),
+                      ],
+                      bUseDesktopMode
+                          ? _buildStatusBar(
+                              activeTab: m_activeTab,
+                              strSearchMode: m_strCurrentSearchMode,
+                              iCurrentRecNo: m_iCurrentRecNo,
+                              iTotalRecs: m_iTotalRecs,
+                              iDeletedCount: m_iDeletedCount,
+                              bIsDirty: m_bIsDirty,
+                              theme: theme,
+                            )
+                          : _buildMobileBottomDock(context, theme, craftsmanColors),
+                    ],
+                  ),
+                ),
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeInOutCubic,
+                  top: bHasActiveTool ? 36.0 : MediaQuery.of(context).size.height,
+                  bottom: bHasActiveTool ? 24.0 : -MediaQuery.of(context).size.height,
+                  left: 0.0,
+                  right: 0.0,
+                  child: Material(
+                    elevation: 16.0,
+                    color: theme.cardColor,
+                    child: Visibility(
+                      visible: bHasActiveTool,
+                      maintainState: true,
+                      child: SizedBox(
+                        height: 380.0,
+                        child: _buildActiveBottomToolView(),
+                      ),
+                    ),
+                  ),
                 ),
                 if (m_bIsDragging)
                   Positioned.fill(
@@ -707,15 +1279,6 @@ class _MainPageState extends State<MainPage> {
       color: craftsmanColors.m_colorHeaderBg ?? theme.cardColor,
       child: Row(
         children: <Widget>[
-          IconButton(
-            icon: Icon(
-              m_bShowSidebar ? Icons.view_sidebar_rounded : Icons.view_sidebar_outlined,
-              size: 16.0,
-              color: theme.colorScheme.primary,
-            ),
-            tooltip: m_language.getValue('TOOLTIP_TOGGLE_EXPLORER'),
-            onPressed: () => setState(() => m_bShowSidebar = !m_bShowSidebar),
-          ),
           Expanded(
             child: MenuBar(
               style: MenuStyle(
@@ -723,17 +1286,16 @@ class _MainPageState extends State<MainPage> {
                 elevation: WidgetStateProperty.all(0),
               ),
               children: <Widget>[
-                // 1. File Menu
                 SubmenuButton(
                   menuChildren: <Widget>[
                     MenuItemButton(
                       shortcut: const SingleActivator(LogicalKeyboardKey.keyN, control: true),
-                      onPressed: _openCreateDbDialog,
+                      onPressed: _handleOpenNewSchema,
                       child: Text(m_language.getValue('MENU_NEW_TABLE'), style: context.uiStyle),
                     ),
                     MenuItemButton(
                       shortcut: const SingleActivator(LogicalKeyboardKey.keyO, control: true),
-                      onPressed: () => setState(() => m_bShowSidebar = true),
+                      onPressed: _handleOpenEbfDialog,
                       child: Text(m_language.getValue('MENU_OPEN_EXPLORER'), style: context.uiStyle),
                     ),
                     MenuItemButton(
@@ -781,8 +1343,6 @@ class _MainPageState extends State<MainPage> {
                   ],
                   child: Text(m_language.getValue('MENU_FILE'), style: context.uiStyle),
                 ),
-
-                // 2. Edit Menu
                 SubmenuButton(
                   menuChildren: <Widget>[
                     MenuItemButton(
@@ -794,16 +1354,6 @@ class _MainPageState extends State<MainPage> {
                       shortcut: const SingleActivator(LogicalKeyboardKey.keyG, control: true),
                       onPressed: () {},
                       child: Text(m_language.getValue('MENU_GO_TO'), style: context.uiStyle),
-                    ),
-                    MenuItemButton(
-                      shortcut: const SingleActivator(LogicalKeyboardKey.f3, shift: true),
-                      onPressed: () => _executeSeek(bSeekNext: false),
-                      child: Text(m_language.getValue('MENU_SEEK_PREV'), style: context.uiStyle),
-                    ),
-                    MenuItemButton(
-                      shortcut: const SingleActivator(LogicalKeyboardKey.f3),
-                      onPressed: () => _executeSeek(bSeekNext: true),
-                      child: Text(m_language.getValue('MENU_SEEK_NEXT'), style: context.uiStyle),
                     ),
                     SubmenuButton(
                       menuChildren: List.generate(8, (i) {
@@ -823,8 +1373,6 @@ class _MainPageState extends State<MainPage> {
                   ],
                   child: Text(m_language.getValue('MENU_EDIT'), style: context.uiStyle),
                 ),
-
-                // 3. Tools Menu
                 SubmenuButton(
                   menuChildren: <Widget>[
                     MenuItemButton(onPressed: () {}, child: Text(m_language.getValue('MENU_CLEAR_DATA'), style: context.uiStyle)),
@@ -883,6 +1431,21 @@ class _MainPageState extends State<MainPage> {
           _buildDivider(),
           _buildStatusItem(Icons.format_list_numbered, 'REC: $iCurrentRecNo / $iTotalRecs'),
           _buildDivider(),
+          // 🎯 BOF / EOF Status Indicator Badges
+          _buildStatusItem(
+            Icons.vertical_align_top,
+            'BOF',
+            color: m_bIsBof ? Colors.amber.shade800 : Colors.grey.shade500,
+            isBold: m_bIsBof,
+          ),
+          const SizedBox(width: 4.0),
+          _buildStatusItem(
+            Icons.vertical_align_bottom,
+            'EOF',
+            color: m_bIsEof ? Colors.red.shade700 : Colors.grey.shade500,
+            isBold: m_bIsEof,
+          ),
+          _buildDivider(),
           _buildStatusItem(
             Icons.search,
             'MODE: $strSearchMode',
@@ -926,114 +1489,15 @@ class _MainPageState extends State<MainPage> {
   }
 
   // =========================================================================
-  // 🌲 Sidebar File Explorer Component
-  // =========================================================================
-
-  Widget _buildSidebarFileExplorer(BuildContext context, ThemeData theme, CraftsmanColors craftsmanColors) {
-    return Container(
-      width: 240.0,
-      color: craftsmanColors.m_colorSidebarBg ?? theme.scaffoldBackgroundColor,
-      child: Column(
-        children: <Widget>[
-          Container(
-            height: 36.0,
-            padding: const EdgeInsets.symmetric(horizontal: 8.0),
-            color: craftsmanColors.m_colorHeaderBg ?? theme.cardColor,
-            child: Row(
-              children: <Widget>[
-                Icon(Icons.account_tree_outlined, size: 16.0, color: theme.colorScheme.primary),
-                const SizedBox(width: 6.0),
-                Expanded(
-                  child: Text(m_language.getValue('EXPLORER_TITLE'), style: context.uiBoldStyle.copyWith(fontSize: 11.0)),
-                ),
-                IconButton(
-                  icon: Icon(Icons.arrow_upward_rounded, size: 14.0, color: theme.colorScheme.onSurface.withValues(alpha: 0.6)),
-                  tooltip: m_language.getValue('TOOLTIP_PARENT_DIR'),
-                  onPressed: _navigateDirectoryUp,
-                ),
-                IconButton(
-                  icon: Icon(Icons.refresh_rounded, size: 14.0, color: theme.colorScheme.onSurface.withValues(alpha: 0.6)),
-                  tooltip: m_language.getValue('TOOLTIP_REFRESH'),
-                  onPressed: _refreshExplorerDirectory,
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-            color: theme.scaffoldBackgroundColor,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              m_strCurrentDirectory,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: context.monoCaptionStyle,
-            ),
-          ),
-          Divider(height: 1.0, color: craftsmanColors.m_colorBorder ?? theme.dividerColor),
-          Expanded(
-            child: ListView.builder(
-              itemCount: m_listExplorerFiles.length,
-              itemBuilder: (BuildContext context, int index) {
-                final FileSystemEntity entity = m_listExplorerFiles[index];
-                final String name = entity.path.split(RegExp(r'[/\\]')).last;
-                final bool isDir = entity is Directory;
-                final bool isEbf = name.toLowerCase().endsWith('.ebf');
-                final bool isErl = name.toLowerCase().endsWith('.erl');
-
-                return InkWell(
-                  onTap: () {
-                    if (isDir) {
-                      setState(() => m_strCurrentDirectory = entity.path);
-                      _refreshExplorerDirectory();
-                    } else if (isEbf) {
-                      _openEbfFile(entity.path);
-                    } else if (isErl) {
-                      _loadRelation();
-                    }
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
-                    child: Row(
-                      children: <Widget>[
-                        Icon(isDir ? Icons.folder_rounded : (isErl ? Icons.hub_rounded : Icons.table_chart_rounded),
-                            size: 16.0, color: isErl ? Colors.amber.shade800 : theme.colorScheme.primary),
-                        const SizedBox(width: 8.0),
-                        Expanded(
-                          child: Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: (isEbf || isErl)
-                                ? context.uiBoldStyle.copyWith(fontSize: 11.0)
-                                : context.uiStyle.copyWith(fontSize: 11.0),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // =========================================================================
-  // 📑 Multi-Tab Ribbon Component with Pinned Relation Studio Tab
+  // 📑 Multi-Tab Ribbon Component
   // =========================================================================
 
   Widget _buildWorkAreaTabBar(BuildContext context, ThemeData theme, CraftsmanColors craftsmanColors) {
-    final bool bIsRelationActive = (m_strActiveTabId == 'RELATION_STUDIO_TAB');
-
     return Container(
       height: 32.0,
       color: theme.scaffoldBackgroundColor,
       child: Row(
         children: <Widget>[
-          // 1. Dynamic Active EBF File Tabs List
           Expanded(
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
@@ -1046,6 +1510,17 @@ class _MainPageState extends State<MainPage> {
                   onTap: () {
                     setState(() {
                       m_strActiveTabId = tab.strId;
+                      m_strActiveEbfPath = tab.strFilePath;
+                      // When switching tabs, you must force the C engine's "working directory" to switch back to the folder where the file is located.
+                      // Otherwise, the C engine's EDX Index Tree will not be able to find the corresponding entity file!
+                      if (tab.strFilePath.isNotEmpty) {
+                        try {
+                          Directory.current = File(tab.strFilePath).parent.path;
+                          ezOutput('[INFO] Switched Context CWD to: ${Directory.current.path}');
+                        } catch (e) {
+                          ezOutput('[ERROR] Failed to switch CWD: $e');
+                        }
+                      }
                       _updateStatusBarMetrics();
                     });
                   },
@@ -1081,66 +1556,6 @@ class _MainPageState extends State<MainPage> {
                   ),
                 );
               },
-            ),
-          ),
-
-          // 2. 📌 Closeable Relation Studio Tab on Far Right
-          InkWell(
-            onTap: () {
-              setState(() {
-                if (bIsRelationActive) {
-                  m_strActiveTabId = m_listTabs.isNotEmpty ? m_listTabs.last.strId : null;
-                } else {
-                  m_strActiveTabId = 'RELATION_STUDIO_TAB';
-                }
-              });
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14.0),
-              decoration: BoxDecoration(
-                color: bIsRelationActive
-                    ? (craftsmanColors.m_colorWarmAmber?.withValues(alpha: 0.15) ?? theme.cardColor)
-                    : theme.scaffoldBackgroundColor,
-                border: Border(
-                  top: BorderSide(
-                      color:
-                          bIsRelationActive ? (craftsmanColors.m_colorWarmAmber ?? theme.colorScheme.primary) : Colors.transparent,
-                      width: 2.0),
-                  left: BorderSide(color: craftsmanColors.m_colorBorder ?? theme.dividerColor, width: 1.0),
-                  right: BorderSide(color: craftsmanColors.m_colorBorder ?? theme.dividerColor, width: 1.0),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Icon(Icons.hub_rounded,
-                      size: 14.0,
-                      color: bIsRelationActive
-                          ? (craftsmanColors.m_colorWarmAmber ?? theme.colorScheme.primary)
-                          : theme.colorScheme.onSurface.withValues(alpha: 0.6)),
-                  const SizedBox(width: 6.0),
-                  Text(
-                    m_language.getValue('TAB_RELATION_BUILDER'),
-                    style: context.uiBoldStyle.copyWith(
-                      fontSize: 11.0,
-                      color: bIsRelationActive
-                          ? (craftsmanColors.m_colorWarmAmber ?? theme.colorScheme.primary)
-                          : theme.colorScheme.onSurface.withValues(alpha: 0.7),
-                    ),
-                  ),
-                  if (bIsRelationActive) ...<Widget>[
-                    const SizedBox(width: 8.0),
-                    GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          m_strActiveTabId = m_listTabs.isNotEmpty ? m_listTabs.last.strId : null;
-                        });
-                      },
-                      child: Icon(Icons.arrow_right_rounded, size: 12.0, color: theme.colorScheme.onSurface.withValues(alpha: 0.6)),
-                    ),
-                  ],
-                ],
-              ),
             ),
           ),
         ],
@@ -1227,8 +1642,8 @@ class _MainPageState extends State<MainPage> {
 
   Widget _buildEdxSlotCard(BuildContext context, int iIndex, String strKeyExpr, ThemeData theme, CraftsmanColors craftsmanColors) {
     final int iCurrentActive = m_activeTab?.iActiveSlotIndex ?? m_iActiveSlotIndex;
-    final bool bIsActiveSlot = (iIndex == iCurrentActive);
-    final bool bHasYellowFocus = bIsActiveSlot && m_strCurrentSearchMode.startsWith('Seek');
+    final bool bIsActiveSlot = (iIndex == iCurrentActive) && m_strCurrentSearchMode.startsWith('Seek');
+    final bool bHasYellowFocus = bIsActiveSlot;
 
     return InkWell(
       onTap: () => _switchEdxSlot(iIndex + 1),
@@ -1238,15 +1653,11 @@ class _MainPageState extends State<MainPage> {
         decoration: BoxDecoration(
           color: bHasYellowFocus
               ? Colors.amber.withValues(alpha: 0.15)
-              : (bIsActiveSlot
-                  ? (craftsmanColors.m_colorCardActiveBg ?? theme.cardColor)
-                  : (craftsmanColors.m_colorCardBg ?? theme.scaffoldBackgroundColor)),
+              : (craftsmanColors.m_colorCardBg ?? theme.scaffoldBackgroundColor),
           borderRadius: BorderRadius.circular(6.0),
           border: Border.all(
-            color: bHasYellowFocus
-                ? Colors.amber.shade700
-                : (bIsActiveSlot ? theme.colorScheme.primary : (craftsmanColors.m_colorBorder ?? theme.dividerColor)),
-            width: bHasYellowFocus ? 2.0 : (bIsActiveSlot ? 1.5 : 1.0),
+            color: bHasYellowFocus ? Colors.amber.shade700 : (craftsmanColors.m_colorBorder ?? theme.dividerColor),
+            width: bHasYellowFocus ? 2.0 : 1.0,
           ),
         ),
         child: Column(
@@ -1257,18 +1668,14 @@ class _MainPageState extends State<MainPage> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: <Widget>[
                 Text(
-                  'Alt+F${iIndex + 1}',
+                  'Alt+${iIndex + 1}',
                   style: context.uiBoldStyle.copyWith(
                       fontSize: 11.0,
-                      color: bHasYellowFocus
-                          ? Colors.amber.shade900
-                          : (bIsActiveSlot ? theme.colorScheme.primary : theme.colorScheme.onSurface.withValues(alpha: 0.5))),
+                      color: bHasYellowFocus ? Colors.amber.shade900 : theme.colorScheme.onSurface.withValues(alpha: 0.5)),
                 ),
                 Icon(Icons.vpn_key_rounded,
                     size: 12.0,
-                    color: bHasYellowFocus
-                        ? Colors.amber.shade900
-                        : (bIsActiveSlot ? theme.colorScheme.primary : theme.colorScheme.onSurface.withValues(alpha: 0.3))),
+                    color: bHasYellowFocus ? Colors.amber.shade900 : theme.colorScheme.onSurface.withValues(alpha: 0.3)),
               ],
             ),
             const SizedBox(height: 4.0),
@@ -1289,6 +1696,7 @@ class _MainPageState extends State<MainPage> {
   // =========================================================================
 
   Widget _buildSmartSeekBar(BuildContext context, ThemeData theme, CraftsmanColors craftsmanColors) {
+    final bool bHasActiveTab = m_activeTab != null && m_activeTab!.iHandle != 0;
     final int iActiveSlot = (m_activeTab?.iActiveSlotIndex ?? m_iActiveSlotIndex) + 1;
     final bool bIsLocate = m_strCurrentSearchMode == 'Locate';
 
@@ -1314,6 +1722,7 @@ class _MainPageState extends State<MainPage> {
               key: const Key('ez_db_seek_input_field'),
               controller: m_controllerSeekInput,
               focusNode: m_focusNodeSeekInput,
+              enabled: bHasActiveTab,
               style: context.uiStyle,
               onSubmitted: (_) => _executeSeek(),
               decoration: InputDecoration(
@@ -1336,7 +1745,7 @@ class _MainPageState extends State<MainPage> {
               padding: const EdgeInsets.symmetric(horizontal: 16.0),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4.0)),
             ),
-            onPressed: () => _executeSeek(),
+            onPressed: bHasActiveTab ? () => _executeSeek() : null,
             icon: const Icon(Icons.arrow_forward, size: 14.0),
             label: Text(
               bIsLocate ? 'Locate (F3)' : m_language.getValue('BTN_SEEK_F3'),
@@ -1349,11 +1758,11 @@ class _MainPageState extends State<MainPage> {
   }
 
   // =========================================================================
-  // 📊 Part B: Dynamic DataGrid Workplace Architecture
+  // 📊 Dynamic DataGrid Workplace Architecture
   // =========================================================================
 
   Widget _buildDataGridWorkplace(BuildContext context, ThemeData theme, CraftsmanColors craftsmanColors, bool bUseDesktopMode) {
-    if (!m_dbService.m_bIsOpen && m_activeTab == null) {
+    if (m_activeTab == null || m_activeTab!.iHandle == 0) {
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -1367,98 +1776,249 @@ class _MainPageState extends State<MainPage> {
       );
     }
 
-    final int? iHandle = m_activeTab?.iHandle;
+    final int iHandle = m_activeTab!.iHandle;
     final List<EzField> lstFdt = m_dbService.getFdt(iHandle: iHandle);
     final List<String> lstHeaders = lstFdt.map((EzField f) => f.name).toList();
     final int iTotalRecords = m_dbService.getRecordCount(iHandle: iHandle);
+
     final double dScrollableWidth = lstHeaders.length * 150.0;
+    final double dFrozenWidth = bUseDesktopMode ? 160.0 : 72.0;
 
     return RepaintBoundary(
-      child: Column(
-        children: <Widget>[
-          _buildGridHeaderRow(lstHeaders, dScrollableWidth, theme, craftsmanColors, bUseDesktopMode),
-          Divider(height: 1.0, thickness: 1.0, color: craftsmanColors.m_colorBorder ?? theme.dividerColor),
-          Expanded(
-            child: ValueListenableBuilder<int>(
-              valueListenable: m_notifierBufferUpdate,
-              builder: (BuildContext context, int iUpdateSignal, Widget? child) {
-                return Scrollbar(
-                  controller: m_scrollControllerVertical,
-                  child: ListView.builder(
-                    controller: m_scrollControllerVertical,
-                    itemExtent: 36.0,
-                    // ignore: deprecated_member_use
-                    cacheExtent: 600.0, // Pre-render buffer for smooth DataGrid scrolling
-                    itemCount: iTotalRecords,
-                    itemBuilder: (BuildContext context, int iRowIndex) {
-                      return _buildResponsiveDataRow(
-                          context, iRowIndex, lstHeaders, dScrollableWidth, theme, craftsmanColors, bUseDesktopMode);
+      child: ValueListenableBuilder<int>(
+        valueListenable: m_notifierBufferUpdate,
+        builder: (BuildContext context, int iUpdateSignal, Widget? child) {
+          return Stack(
+            children: <Widget>[
+              Positioned.fill(
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(context).copyWith(
+                    dragDevices: <ui.PointerDeviceKind>{
+                      ui.PointerDeviceKind.touch,
+                      ui.PointerDeviceKind.mouse,
+                      ui.PointerDeviceKind.trackpad,
+                      ui.PointerDeviceKind.stylus,
                     },
                   ),
-                );
-              },
-            ),
-          ),
-        ],
+                  child: Scrollbar(
+                    controller: m_scrollControllerHorizontalBody,
+                    thumbVisibility: true,
+                    trackVisibility: true,
+                    thickness: 10.0,
+                    child: SingleChildScrollView(
+                      controller: m_scrollControllerHorizontalBody,
+                      scrollDirection: Axis.horizontal,
+                      child: Container(
+                        padding: EdgeInsets.only(left: dFrozenWidth),
+                        width: dScrollableWidth + dFrozenWidth,
+                        child: Column(
+                          children: <Widget>[
+                            _buildDataColumnsHeader(lstHeaders, dScrollableWidth, theme, craftsmanColors),
+                            Divider(height: 1.0, thickness: 1.0, color: craftsmanColors.m_colorBorder ?? theme.dividerColor),
+                            Expanded(
+                              child: NotificationListener<ScrollNotification>(
+                                onNotification: (ScrollNotification notif) {
+                                  if (notif is ScrollUpdateNotification && m_scrollControllerVerticalFrozen.hasClients) {
+                                    m_scrollControllerVerticalFrozen.jumpTo(m_scrollControllerVertical.offset);
+                                  }
+                                  return false;
+                                },
+                                child: ListView.builder(
+                                  controller: m_scrollControllerVertical,
+                                  itemExtent: 36.0,
+                                  // ignore: deprecated_member_use
+                                  cacheExtent: 600.0,
+                                  itemCount: iTotalRecords,
+                                  itemBuilder: (BuildContext context, int iRowIndex) {
+                                    return _buildRowDataCellsOnly(
+                                        context, iRowIndex, lstHeaders, dScrollableWidth, theme, craftsmanColors);
+                                  },
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 0.0,
+                top: 0.0,
+                bottom: 10.0,
+                width: dFrozenWidth,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: theme.cardColor,
+                    border: Border(right: BorderSide(color: craftsmanColors.m_colorBorder ?? theme.dividerColor, width: 1.5)),
+                  ),
+                  child: Column(
+                    children: <Widget>[
+                      _buildFrozenHeaderPane(theme, craftsmanColors, bUseDesktopMode, dFrozenWidth),
+                      Divider(height: 1.0, thickness: 1.0, color: craftsmanColors.m_colorBorder ?? theme.dividerColor),
+                      Expanded(
+                        child: ListView.builder(
+                          controller: m_scrollControllerVerticalFrozen,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemExtent: 36.0,
+                          itemCount: iTotalRecords,
+                          itemBuilder: (BuildContext context, int iRowIndex) {
+                            return _buildRowFrozenPaneOnly(
+                                context, iRowIndex, theme, craftsmanColors, bUseDesktopMode, dFrozenWidth);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  Widget _buildGridHeaderRow(
-      List<String> lstHeaders, double dScrollableWidth, ThemeData theme, CraftsmanColors craftsmanColors, bool bUseDesktopMode) {
+  int? m_iEditingRowIndex;
+
+  Widget _buildCellDisplayOrInput({
+    required int iRowIndex,
+    required String strFieldName,
+    required String strCellValue,
+    required bool bIsSelected,
+    required bool bIsCellFocused,
+    required bool bIsEditing,
+    required bool bIsZap,
+    required ThemeData theme,
+  }) {
+    // 🎨 1. Non-Editing Display Mode with Crystal Clear Focus Borders
+    if (!bIsEditing) {
+      return Container(
+        width: 150.0,
+        height: 32.0,
+        padding: const EdgeInsets.symmetric(horizontal: 8.0),
+        alignment: Alignment.centerLeft,
+        decoration: BoxDecoration(
+          // Distinct background fill when this specific cell is focused
+          color: bIsCellFocused
+              ? Colors.amber.withValues(alpha: 0.30)
+              : (bIsSelected ? Colors.blue.withValues(alpha: 0.15) : Colors.transparent),
+          // High-visibility amber border for cell focus, subtle divider otherwise
+          border: bIsCellFocused
+              ? Border.all(color: Colors.amber.shade400, width: 2.0)
+              : Border(
+                  right: BorderSide(color: theme.dividerColor.withValues(alpha: 0.3)),
+                ),
+        ),
+        child: Text(
+          strCellValue,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: context.monoStyle.copyWith(
+            color: bIsZap ? Colors.redAccent : (bIsCellFocused ? Colors.amber.shade200 : theme.colorScheme.onSurface),
+            decoration: bIsZap ? TextDecoration.lineThrough : TextDecoration.none,
+            fontWeight: (bIsSelected || bIsCellFocused) ? FontWeight.bold : FontWeight.normal,
+          ),
+        ),
+      );
+    }
+
+    // ✏️ 2. Active Editing Mode (Text Input Active)
+    final String strKey = '${iRowIndex}_$strFieldName';
+    final controller = m_mapCellControllers.putIfAbsent(
+      strKey,
+      () => TextEditingController(text: strCellValue),
+    );
+
+    if (controller.text != strCellValue && !m_bIsDirty) {
+      controller.text = strCellValue;
+    }
+
+    return Container(
+      width: 150.0,
+      height: 32.0,
+      padding: const EdgeInsets.symmetric(horizontal: 2.0),
+      alignment: Alignment.centerLeft,
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.4),
+        border: Border.all(color: Colors.cyanAccent, width: 2.0), // Distinct cyan frame for editing
+      ),
+      child: TextField(
+        controller: controller,
+        enabled: !bIsZap,
+        autofocus: true,
+        style: context.monoStyle.copyWith(
+          color: bIsZap ? Colors.redAccent : Colors.cyanAccent,
+          decoration: bIsZap ? TextDecoration.lineThrough : TextDecoration.none,
+          fontWeight: FontWeight.bold,
+        ),
+        decoration: const InputDecoration(
+          isDense: true,
+          contentPadding: EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0),
+          fillColor: Colors.transparent,
+          filled: true,
+          border: InputBorder.none,
+        ),
+        onChanged: (_) {
+          if (!m_bIsDirty) {
+            setState(() => m_bIsDirty = true);
+          }
+        },
+        onSubmitted: (_) {
+          _commitRowChanges(iRowIndex);
+          setState(() {
+            m_iEditingRowIndex = null;
+          });
+        },
+      ),
+    );
+  }
+
+  Widget _buildDataColumnsHeader(
+      List<String> lstHeaders, double dScrollableWidth, ThemeData theme, CraftsmanColors craftsmanColors) {
+    return SizedBox(
+      height: 36.0,
+      child: Row(
+        children: lstHeaders.map((strColName) {
+          return Container(
+            width: 150.0,
+            padding: const EdgeInsets.symmetric(horizontal: 8.0),
+            alignment: Alignment.centerLeft,
+            decoration: BoxDecoration(
+              border: Border(right: BorderSide(color: craftsmanColors.m_colorBorder ?? theme.dividerColor, width: 0.5)),
+            ),
+            child: Text(strColName, style: context.monoBoldStyle.copyWith(color: theme.colorScheme.primary)),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildFrozenHeaderPane(ThemeData theme, CraftsmanColors craftsmanColors, bool bUseDesktopMode, double dFrozenWidth) {
     return SizedBox(
       height: 36.0,
       child: Row(
         children: <Widget>[
-          Container(
-            color: theme.cardColor,
-            child: Row(
-              children: <Widget>[
-                if (bUseDesktopMode)
-                  Container(
-                    width: 64.0,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(border: Border(right: BorderSide(color: theme.dividerColor, width: 0.5))),
-                    child: Text(m_language.getValue('GRID_ACTIONS'),
-                        style: context.monoBoldStyle.copyWith(color: theme.colorScheme.primary)),
-                  ),
-                Container(
-                  width: 48.0,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(border: Border(right: BorderSide(color: theme.dividerColor, width: 0.5))),
-                  child: Text('#', style: context.monoBoldStyle.copyWith(color: theme.colorScheme.primary)),
-                ),
-                Container(
-                  width: 24.0,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(border: Border(right: BorderSide(color: theme.dividerColor, width: 1.0))),
-                  child: Text('*',
-                      style: context.monoBoldStyle.copyWith(color: craftsmanColors.m_colorZapRed ?? Colors.red, fontSize: 12.0)),
-                ),
-              ],
+          if (bUseDesktopMode)
+            Container(
+              width: 88.0,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(border: Border(right: BorderSide(color: theme.dividerColor, width: 0.5))),
+              child: Text(m_language.getValue('GRID_ACTIONS'),
+                  style: context.monoBoldStyle.copyWith(color: theme.colorScheme.primary)),
             ),
+          Container(
+            width: 48.0,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(border: Border(right: BorderSide(color: theme.dividerColor, width: 0.5))),
+            child: Text('#', style: context.monoBoldStyle.copyWith(color: theme.colorScheme.primary)),
           ),
           Expanded(
-            child: SingleChildScrollView(
-              controller: m_scrollControllerHorizontalHeader,
-              scrollDirection: Axis.horizontal,
-              physics: const NeverScrollableScrollPhysics(),
-              child: SizedBox(
-                width: dScrollableWidth,
-                child: Row(
-                  children: lstHeaders.map((strColName) {
-                    return Container(
-                      width: 150.0,
-                      padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                      alignment: Alignment.centerLeft,
-                      decoration: BoxDecoration(
-                          border:
-                              Border(right: BorderSide(color: craftsmanColors.m_colorBorder ?? theme.dividerColor, width: 0.5))),
-                      child: Text(strColName, style: context.monoBoldStyle.copyWith(color: theme.colorScheme.primary)),
-                    );
-                  }).toList(),
-                ),
-              ),
+            child: Container(
+              alignment: Alignment.center,
+              child: Text('*',
+                  style: context.monoBoldStyle.copyWith(color: craftsmanColors.m_colorZapRed ?? Colors.red, fontSize: 12.0)),
             ),
           ),
         ],
@@ -1466,30 +2026,115 @@ class _MainPageState extends State<MainPage> {
     );
   }
 
-  Widget _buildResponsiveDataRow(BuildContext context, int iRowIndex, List<String> lstHeaders, double dScrollableWidth,
-      ThemeData theme, CraftsmanColors craftsmanColors, bool bUseDesktopMode) {
+  Widget _buildRowDataCellsOnly(BuildContext context, int iRowIndex, List<String> lstHeaders, double dScrollableWidth,
+      ThemeData theme, CraftsmanColors craftsmanColors) {
     _ensureRowBufferedOptimized(iRowIndex);
 
     final Map<String, dynamic>? mapRow = m_mapRowCache[iRowIndex];
     final bool bIsLoaded = mapRow != null;
-    final int iRecNo = iRowIndex + 1;
     final bool bIsZap = bIsLoaded ? (mapRow['bIsZap'] as bool) : false;
     final List<String> lstValues = bIsLoaded ? (mapRow['values'] as List<String>) : <String>[];
+
     final bool bIsSelected = (iRowIndex == m_iSelectedRowIndex);
+    final bool bIsEditing = (iRowIndex == m_iEditingRowIndex);
+
+    final Color colorRowBackground = bIsEditing
+        ? Colors.amber.withValues(alpha: 0.22)
+        : (bIsSelected
+            ? Colors.blue.withValues(alpha: 0.30)
+            : (iRowIndex.isEven ? theme.cardColor : theme.scaffoldBackgroundColor));
+
+    return InkWell(
+      onTap: () {
+        setState(() {
+          m_iSelectedRowIndex = iRowIndex;
+          m_iCurrentRecNo = iRowIndex + 1;
+          m_iEditingRowIndex = null;
+        });
+      },
+      onDoubleTap: () {
+        setState(() {
+          m_iSelectedRowIndex = iRowIndex;
+          m_iCurrentRecNo = iRowIndex + 1;
+          m_iEditingRowIndex = iRowIndex;
+        });
+      },
+      child: Container(
+        height: 36.0,
+        decoration: BoxDecoration(
+          color: colorRowBackground,
+          border: bIsEditing
+              ? Border.all(color: Colors.amber.shade700, width: 2.0)
+              : Border(bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.2))),
+        ),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const NeverScrollableScrollPhysics(),
+          child: Row(
+            children: List<Widget>.generate(lstHeaders.length, (int iColIdx) {
+              final String strColName = lstHeaders[iColIdx];
+              final String strCellValue = (bIsLoaded && iColIdx < lstValues.length) ? lstValues[iColIdx] : '';
+              final bool bIsCellFocused = bIsSelected && (iColIdx == m_iSelectedColIndex);
+
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  setState(() {
+                    m_iSelectedRowIndex = iRowIndex;
+                    m_iSelectedColIndex = iColIdx;
+                    m_iCurrentRecNo = iRowIndex + 1;
+                    m_iEditingRowIndex = null;
+                  });
+                },
+                child: _buildCellDisplayOrInput(
+                  iRowIndex: iRowIndex,
+                  strFieldName: strColName,
+                  strCellValue: strCellValue,
+                  bIsSelected: bIsSelected,
+                  bIsCellFocused: bIsCellFocused,
+                  bIsEditing: bIsEditing,
+                  bIsZap: bIsZap,
+                  theme: theme,
+                ),
+              );
+            }),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRowFrozenPaneOnly(BuildContext context, int iRowIndex, ThemeData theme, CraftsmanColors craftsmanColors,
+      bool bUseDesktopMode, double dFrozenWidth) {
+    final Map<String, dynamic>? mapRow = m_mapRowCache[iRowIndex];
+    final bool bIsLoaded = mapRow != null;
+    final int iRecNo = iRowIndex + 1;
+    final bool bIsZap = bIsLoaded ? (mapRow['bIsZap'] as bool) : false;
+
+    final bool bIsSelected = (iRowIndex == m_iSelectedRowIndex);
+    final bool bIsEditing = (iRowIndex == m_iEditingRowIndex);
 
     final Widget widgetActionButtons = Row(
       mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
       children: <Widget>[
         IconButton(
-          icon: const Icon(Icons.check_circle, color: Colors.green, size: 18.0),
+          icon: const Icon(Icons.check_circle, color: Colors.green, size: 20.0),
           tooltip: m_language.getValue('TOOLTIP_COMMIT_ROW'),
-          onPressed: () => _commitRowChanges(iRowIndex),
+          onPressed: () {
+            _commitRowChanges(iRowIndex);
+            setState(() {
+              m_iEditingRowIndex = null;
+            });
+          },
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(),
         ),
         const SizedBox(width: 6.0),
+        const SizedBox(height: 16.0, child: VerticalDivider(width: 1.0, thickness: 1.0, color: Colors.grey)),
+        const SizedBox(width: 6.0),
         IconButton(
-          icon: Icon(bIsZap ? Icons.restore : Icons.delete_forever, color: Colors.redAccent, size: 18.0),
+          icon: Icon(bIsZap ? Icons.restore : Icons.delete_forever, color: Colors.redAccent, size: 20.0),
           tooltip: bIsZap ? m_language.getValue('TOOLTIP_RESTORE_ROW') : m_language.getValue('TOOLTIP_DELETE_ROW'),
           onPressed: () => _toggleDeleteSelectedRow(iRowIndex),
           padding: EdgeInsets.zero,
@@ -1498,159 +2143,93 @@ class _MainPageState extends State<MainPage> {
       ],
     );
 
-    final Widget widgetFrozenPane = Container(
-      color: bIsSelected
-          ? theme.colorScheme.primary.withValues(alpha: 0.12)
-          : (iRowIndex.isEven ? theme.cardColor : theme.scaffoldBackgroundColor),
-      child: Row(
-        children: <Widget>[
-          if (bUseDesktopMode)
-            Container(
-              width: 64.0,
-              alignment: Alignment.center,
-              decoration:
-                  BoxDecoration(border: Border(right: BorderSide(color: theme.dividerColor.withValues(alpha: 0.5), width: 0.5))),
-              child: widgetActionButtons,
-            ),
-          Container(
-            width: 48.0,
-            alignment: Alignment.center,
-            decoration:
-                BoxDecoration(border: Border(right: BorderSide(color: theme.dividerColor.withValues(alpha: 0.5), width: 0.5))),
-            child: Text('$iRecNo', style: context.monoStyle.copyWith(color: theme.colorScheme.onSurface.withValues(alpha: 0.6))),
-          ),
-          Container(
-            width: 24.0,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(border: Border(right: BorderSide(color: theme.dividerColor, width: 1.5))),
-            child: Text(bIsZap ? '*' : '', style: context.monoBoldStyle.copyWith(color: Colors.red, fontSize: 12.0)),
-          ),
-        ],
-      ),
-    );
+    final Color colorRowBackground = bIsEditing
+        ? Colors.amber.withValues(alpha: 0.22)
+        : (bIsSelected
+            ? Colors.blue.withValues(alpha: 0.30)
+            : (iRowIndex.isEven ? theme.cardColor : theme.scaffoldBackgroundColor));
 
-    final Widget widgetScrollableData = Expanded(
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (ScrollNotification notification) {
-          if (notification is ScrollUpdateNotification) {
-            m_scrollControllerHorizontalHeader.jumpTo(m_scrollControllerHorizontalBody.offset);
-          }
-          return true;
-        },
-        child: SingleChildScrollView(
-          controller: m_scrollControllerHorizontalBody,
-          scrollDirection: Axis.horizontal,
-          child: SizedBox(
-            width: dScrollableWidth,
-            child: Row(
-              children: List<Widget>.generate(lstHeaders.length, (int iColIdx) {
-                final String strColName = lstHeaders[iColIdx];
-                final String strCellValue = (bIsLoaded && iColIdx < lstValues.length) ? lstValues[iColIdx] : '';
-
-                return _buildInlineCellInput(
-                  iRowIndex: iRowIndex,
-                  strFieldName: strColName,
-                  strInitialValue: strCellValue,
-                  bIsSelected: bIsSelected,
-                  bIsZap: bIsZap,
-                  theme: theme,
-                );
-              }),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    final Widget widgetFullRow = InkWell(
+    return InkWell(
       onTap: () {
         setState(() {
           m_iSelectedRowIndex = iRowIndex;
           m_iCurrentRecNo = iRecNo;
+          m_iEditingRowIndex = null;
         });
       },
       child: Container(
         height: 36.0,
-        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.2)))),
+        color: colorRowBackground,
         child: Row(
           children: <Widget>[
-            widgetFrozenPane,
-            widgetScrollableData,
+            if (bUseDesktopMode)
+              Container(
+                width: 88.0,
+                alignment: Alignment.center,
+                decoration:
+                    BoxDecoration(border: Border(right: BorderSide(color: theme.dividerColor.withValues(alpha: 0.5), width: 0.5))),
+                child: widgetActionButtons,
+              ),
+            Container(
+              width: 48.0,
+              alignment: Alignment.center,
+              decoration:
+                  BoxDecoration(border: Border(right: BorderSide(color: theme.dividerColor.withValues(alpha: 0.5), width: 0.5))),
+              child: Text(
+                '$iRecNo',
+                style: context.monoStyle.copyWith(
+                  color: bIsSelected ? Colors.amberAccent : theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                  fontWeight: bIsSelected ? FontWeight.bold : FontWeight.normal,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Container(
+                alignment: Alignment.center,
+                child: Text(bIsZap ? '*' : '', style: context.monoBoldStyle.copyWith(color: Colors.redAccent, fontSize: 12.0)),
+              ),
+            ),
           ],
         ),
       ),
     );
-
-    if (!bUseDesktopMode) {
-      return Dismissible(
-        key: ValueKey('row_$iRowIndex'),
-        direction: DismissDirection.endToStart,
-        confirmDismiss: (_) async => false,
-        background: Container(
-          color: Colors.amber.shade100,
-          alignment: Alignment.centerRight,
-          padding: const EdgeInsets.symmetric(horizontal: 16.0),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text('${m_language.getValue('GRID_ACTIONS')}:', style: context.uiBoldStyle),
-              const SizedBox(width: 8.0),
-              widgetActionButtons,
-            ],
-          ),
-        ),
-        child: widgetFullRow,
-      );
-    }
-
-    return widgetFullRow;
   }
 
-  Widget _buildInlineCellInput({
-    required int iRowIndex,
-    required String strFieldName,
-    required String strInitialValue,
-    required bool bIsSelected,
-    required bool bIsZap,
-    required ThemeData theme,
-  }) {
-    final String strKey = '${iRowIndex}_$strFieldName';
-    final controller = m_mapCellControllers.putIfAbsent(
-      strKey,
-      () => TextEditingController(text: strInitialValue),
-    );
+  void _ensureCellInView(int iRowIndex, int iColIndex) {
+    const double dRowHeight = 36.0;
+    const double dColWidth = 150.0;
 
-    return Container(
-      width: 150.0,
-      height: 32.0,
-      padding: const EdgeInsets.symmetric(horizontal: 4.0),
-      alignment: Alignment.centerLeft,
-      decoration: BoxDecoration(border: Border(right: BorderSide(color: theme.dividerColor.withValues(alpha: 0.3)))),
-      child: TextField(
-        controller: controller,
-        enabled: !bIsZap,
-        style: context.monoStyle.copyWith(
-          color: bIsZap ? Colors.red : (bIsSelected ? theme.colorScheme.primary : theme.colorScheme.onSurface),
-          decoration: bIsZap ? TextDecoration.lineThrough : TextDecoration.none,
-        ),
-        decoration: InputDecoration(
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 6.0),
-          fillColor: bIsSelected ? theme.cardColor : Colors.transparent,
-          filled: bIsSelected,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(2.0),
-            borderSide: BorderSide(color: bIsSelected ? theme.colorScheme.primary.withValues(alpha: 0.4) : Colors.transparent),
-          ),
-        ),
-        onChanged: (_) {
-          if (!m_bIsDirty) {
-            setState(() => m_bIsDirty = true);
-          }
-        },
-        onSubmitted: (_) => _commitRowChanges(iRowIndex),
-      ),
-    );
+    // 1. Vertical view adjustment
+    if (m_scrollControllerVertical.hasClients) {
+      final double dTargetY = iRowIndex * dRowHeight;
+      final double dMinY = m_scrollControllerVertical.offset;
+      final double dViewportHeight = m_scrollControllerVertical.position.viewportDimension;
+      final double dMaxY = dMinY + dViewportHeight - dRowHeight - 40.0;
+
+      if (dTargetY < dMinY) {
+        m_scrollControllerVertical.jumpTo(dTargetY.clamp(0.0, m_scrollControllerVertical.position.maxScrollExtent));
+      } else if (dTargetY > dMaxY) {
+        m_scrollControllerVertical.jumpTo(
+            (dTargetY - dViewportHeight + dRowHeight + 60.0).clamp(0.0, m_scrollControllerVertical.position.maxScrollExtent));
+      }
+    }
+
+    // 2. Horizontal view adjustment (Smooth boundary check)
+    if (m_scrollControllerHorizontalBody.positions.isNotEmpty) {
+      final double dTargetX = iColIndex * dColWidth;
+      for (final ScrollPosition pos in m_scrollControllerHorizontalBody.positions) {
+        final double dMinX = pos.pixels;
+        final double dViewportWidth = pos.viewportDimension;
+        final double dMaxX = dMinX + dViewportWidth - dColWidth - 50.0;
+
+        if (dTargetX < dMinX) {
+          pos.jumpTo(dTargetX.clamp(0.0, pos.maxScrollExtent));
+        } else if (dTargetX > dMaxX) {
+          final double dNewOffset = (dTargetX - dViewportWidth + dColWidth + 100.0).clamp(0.0, pos.maxScrollExtent);
+          pos.jumpTo(dNewOffset);
+        }
+      }
+    }
   }
 
   // =========================================================================
@@ -1670,28 +2249,74 @@ class _MainPageState extends State<MainPage> {
     m_notifierBufferUpdate.value++;
   }
 
-  void _ensureRowBufferedOptimized(int iRowIndex) {
-    final int iChunkIndex = iRowIndex ~/ kChunkSize;
-    if (m_mapRowCache.containsKey(iRowIndex) || m_setLoadingChunks.contains(iChunkIndex)) {
-      return;
-    }
+  List<VectorFieldInfo> _computeVectorLayout(List<EzField> lstFdt) {
+    final List<VectorFieldInfo> listInfo = <VectorFieldInfo>[];
+    int currentOffset = 0;
 
-    m_setLoadingChunks.add(iChunkIndex);
-
-    Future<void>.microtask(() {
-      final int? iHandle = m_activeTab?.iHandle;
-      final int iTotalRecords = m_dbService.getRecordCount(iHandle: iHandle);
-
-      if (iTotalRecords <= 0) {
-        m_setLoadingChunks.remove(iChunkIndex);
-        return;
+    for (final EzField f in lstFdt) {
+      int vLen = f.len;
+      if (f.type == 'N') {
+        vLen = 8;
+      } else if (f.type == 'L') {
+        vLen = 1;
       }
 
-      final int iStartRec = (iChunkIndex * kChunkSize) + 1;
-      final int iEndRec = (iStartRec + kChunkSize - 1).clamp(1, iTotalRecords);
-      final int iCountToFetch = iEndRec - iStartRec + 1;
+      listInfo.add(VectorFieldInfo(
+        field: f,
+        vectorOffset: currentOffset,
+        vectorLen: vLen,
+      ));
+
+      currentOffset += vLen;
+    }
+
+    return listInfo;
+  }
+
+  String _extractVectorFieldValue(EzRecordReader reader, VectorFieldInfo info) {
+    final EzField field = info.field;
+
+    if (field.type == 'N') {
+      final double dVal = reader.doubleAt(info.vectorOffset, 8);
+      return field.dec > 0 ? dVal.toStringAsFixed(field.dec) : dVal.toInt().toString();
+    } else if (field.type == 'L') {
+      final int bVal = reader.intAt(info.vectorOffset, 1);
+      return bVal == 1 ? 'T' : 'F';
+    } else if (field.type == 'B') {
+      final Uint8List rawBytes = reader.bytesAt(info.vectorOffset, info.vectorLen);
+      if (rawBytes.isEmpty || rawBytes.every((int b) => b == 0)) return '';
+      return '[BLOB ${field.len}B]';
+    }
+
+    return reader.stringAt(info.vectorOffset, info.vectorLen);
+  }
+
+  void _ensureRowBufferedOptimized(int iTargetRowIndex) {
+    final EbfTabContext? activeTab = m_activeTab;
+    if (activeTab == null || activeTab.iHandle == 0) return;
+
+    final int iRecNo = iTargetRowIndex + 1;
+    if (m_mapRowCache.containsKey(iTargetRowIndex)) return;
+
+    Future.microtask(() {
+      if (m_mapRowCache.containsKey(iTargetRowIndex)) return;
+
+      final int iHandle = activeTab.iHandle;
+      final int iTotalRecs = m_dbService.getRecordCount(iHandle: iHandle);
+      if (iRecNo > iTotalRecs) return;
 
       final List<EzField> lstFdt = m_dbService.getFdt(iHandle: iHandle);
+      if (lstFdt.isEmpty) return;
+
+      if (m_mapRowCache.length > kChunkSize * kMaxCacheChunks) {
+        m_mapRowCache.clear();
+      }
+
+      final int iStartRec = iRecNo;
+      final int iCountToFetch = (iStartRec + kChunkSize - 1 > iTotalRecs) ? (iTotalRecs - iStartRec + 1) : kChunkSize;
+
+      if (iCountToFetch <= 0) return;
+
       m_dbService.goTo(iStartRec, iHandle: iHandle);
 
       final List<EzRecordReader> lstReaders = m_dbService.readRecordVector(
@@ -1699,33 +2324,56 @@ class _MainPageState extends State<MainPage> {
         iHandle: iHandle,
       );
 
-      for (int iIdx = 0; iIdx < lstReaders.length; iIdx++) {
-        final int iRecNo = iStartRec + iIdx;
-        final int iRowIdx = iRecNo - 1;
-        final EzRecordReader reader = lstReaders[iIdx];
-        final bool bIsZap = m_dbService.isDeleted(iRecNo);
+      final List<VectorFieldInfo> lstLayout = _computeVectorLayout(lstFdt);
 
-        final List<String> lstValues = lstFdt.map((field) {
-          return reader.stringAt(field.offset, field.len);
+      for (int iIdx = 0; iIdx < lstReaders.length; iIdx++) {
+        final int iCurrentRecNo = iStartRec + iIdx;
+        final int iRowIdx = iCurrentRecNo - 1;
+        final EzRecordReader reader = lstReaders[iIdx];
+        final bool bIsZap = m_dbService.isDeleted(iCurrentRecNo, iHandle);
+
+        final List<String> lstValues = lstLayout.map((VectorFieldInfo info) {
+          return _extractVectorFieldValue(reader, info);
         }).toList();
 
         m_mapRowCache[iRowIdx] = <String, dynamic>{
-          'iRecNo': iRecNo,
+          'iRecNo': iCurrentRecNo,
           'bIsZap': bIsZap,
           'values': lstValues,
         };
       }
 
-      if (m_mapRowCache.length > (kChunkSize * kMaxCacheChunks)) {
-        final List<int> lstKeys = m_mapRowCache.keys.toList()..sort();
-        final int iRemoveCount = lstKeys.length - (kChunkSize * kMaxCacheChunks);
-        for (int i = 0; i < iRemoveCount; i++) {
-          m_mapRowCache.remove(lstKeys[i]);
-        }
-      }
-
-      m_setLoadingChunks.remove(iChunkIndex);
       m_notifierBufferUpdate.value++;
+    });
+  }
+
+  void _switchToNextTab() {
+    if (m_listTabs.length <= 1) return;
+    final int iCurrentIndex = m_iActiveTabIndex;
+    if (iCurrentIndex == -1) return;
+
+    final int iNextIndex = (iCurrentIndex + 1) % m_listTabs.length;
+    final EbfTabContext nextTab = m_listTabs[iNextIndex];
+
+    setState(() {
+      m_strActiveTabId = nextTab.strId;
+      m_strActiveEbfPath = nextTab.strFilePath;
+      _updateStatusBarMetrics();
+    });
+  }
+
+  void _switchToPreviousTab() {
+    if (m_listTabs.length <= 1) return;
+    final int iCurrentIndex = m_iActiveTabIndex;
+    if (iCurrentIndex == -1) return;
+
+    final int iPrevIndex = (iCurrentIndex - 1 + m_listTabs.length) % m_listTabs.length;
+    final EbfTabContext prevTab = m_listTabs[iPrevIndex];
+
+    setState(() {
+      m_strActiveTabId = prevTab.strId;
+      m_strActiveEbfPath = prevTab.strFilePath;
+      _updateStatusBarMetrics();
     });
   }
 
@@ -1749,6 +2397,127 @@ class _MainPageState extends State<MainPage> {
         BottomNavigationBarItem(icon: const Icon(Icons.add_box), label: m_language.getValue('NVBAR_ADD')),
         BottomNavigationBarItem(icon: const Icon(Icons.settings), label: m_language.getValue('NVBAR_SETTINGS')),
       ],
+    );
+  }
+
+  // =========================================================================
+  // 🧰 Bottom Tool Navigation Bar & Panel View Builder Methods
+  // =========================================================================
+
+  Widget _buildBottomToolNavigationBar(BuildContext context, ThemeData theme, CraftsmanColors craftsmanColors) {
+    final String? strActiveTool = m_activeTab?.strActiveBottomTool;
+    final bool bIsRelationActive = (strActiveTool == 'relation');
+    final bool bIsSchemaActive = (strActiveTool == 'schema');
+
+    return Container(
+      height: 36.0,
+      color: craftsmanColors.m_colorHeaderBg ?? theme.cardColor,
+      padding: const EdgeInsets.symmetric(horizontal: 12.0),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.construction_rounded, size: 14.0, color: craftsmanColors.m_colorWarmAmber ?? theme.colorScheme.primary),
+          const SizedBox(width: 8.0),
+          Text('TOOLBOX:', style: context.uiBoldStyle.copyWith(fontSize: 10.0)),
+          const SizedBox(width: 12.0),
+
+          // Tool 1: Relation Studio
+          _buildToolNavButton(
+            context: context,
+            theme: theme,
+            icon: Icons.hub_rounded,
+            label: m_language.getValue('TAB_RELATION_BUILDER'),
+            isActive: bIsRelationActive,
+            onTap: () => _toggleBottomTool('relation'),
+          ),
+          const SizedBox(width: 8.0),
+
+          // Tool 2: Schema Designer
+          _buildToolNavButton(
+            context: context,
+            theme: theme,
+            icon: Icons.design_services_rounded,
+            label: m_language.getValue('TOOLBOX_MAINTAIN_SCHEMA'),
+            isActive: bIsSchemaActive,
+            onTap: () => _toggleBottomTool('schema'),
+          ),
+
+          const Spacer(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildToolNavButton({
+    required BuildContext context,
+    required ThemeData theme,
+    required IconData icon,
+    required String label,
+    required bool isActive,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(4.0),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0),
+        decoration: BoxDecoration(
+          color: isActive ? Colors.amber.withValues(alpha: 0.2) : Colors.transparent,
+          borderRadius: BorderRadius.circular(4.0),
+          border: Border.all(
+            color: isActive ? Colors.amber.shade700 : Colors.transparent,
+            width: 1.0,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 14.0, color: isActive ? Colors.amber.shade900 : theme.colorScheme.onSurface.withValues(alpha: 0.7)),
+            const SizedBox(width: 6.0),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.0,
+                fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
+                color: isActive ? Colors.amber.shade900 : null,
+              ),
+            ),
+            const SizedBox(width: 4.0),
+            Icon(
+              isActive ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_up_rounded,
+              size: 14.0,
+              color: isActive ? Colors.amber.shade900 : Colors.grey,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Renders persistent bottom workbench tools using IndexedStack for tab isolation
+  Widget _buildActiveBottomToolView() {
+    if (m_listTabs.isEmpty || m_iActiveTabIndex < 0) {
+      return const SizedBox.shrink();
+    }
+
+    return IndexedStack(
+      index: m_iActiveTabIndex,
+      children: m_listTabs.map((tab) {
+        return TabToolchainWrapper(
+          key: ValueKey('TOOLCHAIN_WRAPPER_${tab.strId}'),
+          tab: tab,
+          openedTabs: m_listTabs,
+          onLoadEbfRequested: _handleOpenEbfDialog,
+          onCollapse: () => _toggleBottomTool(null),
+          onTableCreated: (String strFilePath) {
+            // 🎯 Convert draft tab directly if currently in draft state
+            if (tab.iHandle == 0 || tab.strFilePath.isEmpty) {
+              _convertDraftToOpenedEbf(tab.strId, strFilePath);
+            } else {
+              _openEbfFile(strFilePath);
+            }
+          },
+        );
+      }).toList(),
     );
   }
 }

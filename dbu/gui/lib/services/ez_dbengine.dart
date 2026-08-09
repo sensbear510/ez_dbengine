@@ -6,10 +6,25 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
+import '../toolbox/ez_output.dart';
 
 // =====================================================================
 // 🚀 [1. High-Level Schema Builder & Reflector (Pure Dart)]
 // =====================================================================
+
+class EzTag {
+  final String name;
+  final String expression;
+  final bool isUnique;
+  final int fieldCount;
+
+  const EzTag({
+    required this.name,
+    required this.expression,
+    required this.isUnique,
+    this.fieldCount = 1,
+  });
+}
 
 class EzField {
   final String name;
@@ -136,6 +151,46 @@ class RlViewDesc {
 // 🚀 [2. Physical Struct Alignment: Aligned with ez_def.h / ez_relation_mgr.h]
 // =====================================================================
 
+/// Matches C `EZ_TAG_INFO` struct with 1-byte packed alignment
+@Packed(1)
+sealed class EzTagMap extends Struct {
+  @Array(64)
+  external Array<Uint8> tagName; // 64 Bytes (ez_char tag_name[64])
+
+  @Uint32()
+  external int keyLen; // 4 Bytes (u32 key_len)
+
+  @Uint32()
+  external int keyType; // 4 Bytes (u32 key_type)
+
+  @Uint64()
+  external int rootPtr; // 8 Bytes (u64 root_ptr)
+
+  @Uint64()
+  external int nodeCount; // 8 Bytes (u64 node_count)
+
+  @Uint32()
+  external int isDescending; // 4 Bytes (u32 is_descending)
+
+  @Uint32()
+  external int hSlot; // 4 Bytes (u32 h_slot)
+
+  @Array(8)
+  external Array<Uint32> fieldOffsets; // 32 Bytes (u32 field_offsets[8])
+
+  @Array(8)
+  external Array<Uint32> fieldLens; // 32 Bytes (u32 field_lens[8])
+
+  @Uint8()
+  external int fieldCount; // 1 Byte (u8 field_count)
+
+  @Uint8()
+  external int isUnique; // 1 Byte (u8 is_unique)
+
+  @Array(94)
+  external Array<Uint8> finalPad; // 94 Bytes (u8 _final_pad[94])
+}
+
 /// Exactly 64 Bytes to match C `EZ_FIELD_NODE`
 @Packed(1)
 sealed class EzFieldMap extends Struct {
@@ -219,6 +274,9 @@ sealed class EzRlViewDesc extends Struct {
 // ⚡ FFI Native Typedefs
 // =========================================================================
 
+typedef NativeEzDbGetTags = Pointer<EzTagMap> Function(Uint64 h);
+typedef EzDbGetTags = Pointer<EzTagMap> Function(int h);
+
 typedef NativeEzDbGetRecordVector = Int32 Function(
   Uint64 h,
   Pointer<Void> outStructArray,
@@ -284,6 +342,8 @@ typedef EzStateObserverDart = void Function(int slot, int event, int offset, int
 // 🚀 [3. High-Level Pure Dart Record Reader (Zero C / FFI Exposure)]
 // =====================================================================
 
+// 📁 lib/services/ez_dbengine.dart
+
 class EzRecordReader {
   final Uint8List _data;
 
@@ -291,10 +351,27 @@ class EzRecordReader {
 
   Uint8List get bytes => _data;
 
+  /// Pure physical slice for text/numeric fields (padded with 0x20 spaces)
   String stringAt(int offset, int length) {
     if (offset + length > _data.length) return '';
     final sub = _data.sublist(offset, offset + length);
-    return utf8.decode(sub, allowMalformed: true).trimRight();
+
+    String result = utf8.decode(sub, allowMalformed: true);
+
+    // 1. Strip C null-terminators (\0)
+    final int nullIdx = result.indexOf('\x00');
+    if (nullIdx != -1) {
+      result = result.substring(0, nullIdx);
+    }
+
+    // 2. Trim 0x20 ASCII space padding
+    return result.trim();
+  }
+
+  /// Pure physical slice for 'B' Binary/BLOB fields (padded with 0x00)
+  Uint8List bytesAt(int offset, int length) {
+    if (offset + length > _data.length) return Uint8List(0);
+    return _data.sublist(offset, offset + length);
   }
 
   int intAt(int offset, int length) {
@@ -305,8 +382,12 @@ class EzRecordReader {
     return int.tryParse(stringAt(offset, length)) ?? 0;
   }
 
-  double doubleAt(int offset, int length) {
-    return double.tryParse(stringAt(offset, length)) ?? 0.0;
+  /// Reads 8-byte binary IEEE 754 float64 double extracted by C vector core
+  double doubleAt(int offset, [int length = 8]) {
+    if (offset + 8 > _data.length) return 0.0;
+    final ByteData bd = ByteData.sublistView(_data, offset, offset + 8);
+    final double val = bd.getFloat64(0, Endian.little);
+    return (val.isNaN || val.isInfinite) ? 0.0 : val;
   }
 
   int binaryAt(int offset, int length) {
@@ -316,11 +397,6 @@ class EzRecordReader {
       result = (result << 8) | _data[offset + i];
     }
     return result;
-  }
-
-  Uint8List bytesAt(int offset, int length) {
-    if (offset + length > _data.length) return Uint8List(0);
-    return _data.sublist(offset, offset + length);
   }
 }
 
@@ -360,8 +436,9 @@ class EzDB {
 
   // --- Group C: Data Manipulation and Search ---
   late int Function(int, Pointer<Utf8>, Pointer<Pointer<Void>>) _ezDbSeekByTagNameArray;
+  late int Function(int, Pointer<Utf8>, Pointer<Utf8>) _ezDbSeekByTag;
   late int Function(int, int, Pointer<Pointer<Void>>) _ezDbSeekByTagIdArray;
-  late int Function(int, Pointer<Utf8>, Pointer<Void>, bool) _ezDbLocate;
+  late int Function(int, Pointer<Utf8>, Pointer<Void>, int) _ezDbLocate;
   late int Function(int, Pointer<Void>, int, Pointer<Utf8>) _ezDbAppend;
   late int Function(int, Pointer<Void>, Pointer<Utf8>) _ezDbRowReplace;
   late int Function(int, Pointer<Void>, int, Pointer<Utf8>) _ezDbInsert;
@@ -388,6 +465,7 @@ class EzDB {
   // --- Group F: Indexing and Vectorized Access ---
   late EzDbGetRecordVector _ezDbGetRecordVector;
   late EzDbGetFdt _ezDbGetFdt;
+  late EzDbGetTags _ezDbGetTags;
 
   // --- Group G: Relation View Subsystem ---
   late EzRlMgrInit _ezRlMgrInit;
@@ -449,8 +527,11 @@ class EzDB {
         _lib.lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Pointer<Void>>), int Function(int, int, Pointer<Pointer<Void>>)>(
       'ez_dbseek_by_tag_id_array',
     );
-    _ezDbLocate = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Pointer<Void>, Bool),
-        int Function(int, Pointer<Utf8>, Pointer<Void>, bool)>('ez_dblocate');
+    _ezDbSeekByTag =
+        _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Pointer<Utf8>), int Function(int, Pointer<Utf8>, Pointer<Utf8>)>(
+            'ez_dbseek_by_tag');
+    _ezDbLocate = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Pointer<Void>, Uint8),
+        int Function(int, Pointer<Utf8>, Pointer<Void>, int)>('ez_dblocate');
     _ezDbAppend = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Void>, Uint32, Pointer<Utf8>),
         int Function(int, Pointer<Void>, int, Pointer<Utf8>)>('ez_dbappend');
     _ezDbRowReplace =
@@ -493,6 +574,7 @@ class EzDB {
       'ez_db_get_record_vector',
     );
     _ezDbGetFdt = _lib.lookupFunction<NativeEzDbGetFdt, EzDbGetFdt>('ez_dbgetfdt');
+    _ezDbGetTags = _lib.lookupFunction<NativeEzDbGetTags, EzDbGetTags>('ez_dbget_tags');
 
     // Group G: Relation Subsystem
     _ezRlMgrInit = _lib.lookupFunction<NativeEzRlMgrInit, EzRlMgrInit>('ez_rl_mgr_init');
@@ -583,6 +665,21 @@ class EzDB {
     });
   }
 
+  bool seekByTag(int handle, String tagName, String key) {
+    return using((arena) {
+      final tagPtr = tagName.toNativeUtf8(allocator: arena);
+      final keyPtr = key.toNativeUtf8(allocator: arena);
+      // Execute FFI call and capture status code
+      final int iRes = _ezDbSeekByTag(handle, tagPtr, keyPtr);
+      // Output boundary diagnostic message for comparison
+      ezOutput(
+          '[FFI_DEBUG] ez_dbseek_by_tag(h: #0x${handle.toUnsigned(64).toRadixString(16)}, tag: "$tagName" @ ${tagPtr.address}, key: "$key" @ ${keyPtr.address}) ➔ Status: $iRes');
+
+      return iRes == 0;
+      //return _ezDbSeekByTag(handle, tagPtr, keyPtr) == 0;
+    });
+  }
+
   bool seekById(int handle, int tagId, List<String> keys) {
     return using((arena) {
       final ptrArray = arena<Pointer<Void>>(keys.length);
@@ -597,7 +694,8 @@ class EzDB {
     return using((arena) {
       final namePtr = fieldName.toNativeUtf8(allocator: arena);
       final valPtr = targetValue.toNativeUtf8(allocator: arena);
-      return _ezDbLocate(handle, namePtr, valPtr.cast<Void>(), partialMatch);
+      final int iPartial = partialMatch ? 1 : 0;
+      return _ezDbLocate(handle, namePtr, valPtr.cast<Void>(), iPartial);
     });
   }
 
@@ -697,7 +795,7 @@ class EzDB {
   }
 
   List<EzField> getFdt(int handle) {
-    if (handle <= 0) return <EzField>[];
+    if (handle == 0) return <EzField>[];
 
     final Pointer<EzFieldMap> ptrFdt = _ezDbGetFdt(handle);
     if (ptrFdt == nullptr) return <EzField>[];
@@ -710,6 +808,55 @@ class EzDB {
     }
 
     return lstFields;
+  }
+
+  /// Retrieves active WorkArea EDX index tags directly as List<EzTag>
+  List<EzTag> getTags(int handle) {
+    if (handle == 0) return <EzTag>[];
+
+    final Pointer<EzTagMap> ptrTags = _ezDbGetTags(handle);
+    if (ptrTags == nullptr) return <EzTag>[];
+
+    final List<EzField> lstFields = getFdt(handle);
+    final List<EzTag> lstTags = <EzTag>[];
+
+    // Iterate through fixed 8 inline tag slots in Header Page 0
+    for (int i = 0; i < 8; i++) {
+      final EzTagMap tagNode = ptrTags[i];
+
+      // Extract tag_name string
+      final List<int> nameBytes = <int>[];
+      for (int j = 0; j < 64; j++) {
+        if (tagNode.tagName[j] == 0) break;
+        nameBytes.add(tagNode.tagName[j]);
+      }
+
+      final String strTagName = utf8.decode(nameBytes, allowMalformed: true).trim();
+      if (strTagName.isEmpty) continue; // Skip unassigned tag slots
+
+      // Reconstruct composite key expression (e.g. CODE+NAME) using field_offsets[u32]
+      final List<String> exprFields = <String>[];
+      for (int f = 0; f < tagNode.fieldCount && f < 8; f++) {
+        final int u32Offset = tagNode.fieldOffsets[f];
+
+        // Match against FDT field offsets directly
+        for (final field in lstFields) {
+          if (field.offset == u32Offset) {
+            exprFields.add(field.name);
+            break;
+          }
+        }
+      }
+
+      lstTags.add(EzTag(
+        name: strTagName,
+        expression: exprFields.join('+'),
+        isUnique: tagNode.isUnique == 1,
+        fieldCount: tagNode.fieldCount,
+      ));
+    }
+
+    return lstTags;
   }
 
   bool isDeleted(int handle) => _ezDbDeleted(handle);
@@ -967,5 +1114,18 @@ class EzDB {
       }
       return _ezRlLoadViewFile(pathPtr, ebfArrayPtr, ebfHandles.length);
     });
+  }
+
+  /// Clears all 8 inline EDX tag slots inside Header Page 0 memory
+  void clearTags(int handle) {
+    if (handle == 0) return;
+
+    final Pointer<EzTagMap> ptrTags = _ezDbGetTags(handle);
+    if (ptrTags == nullptr) return;
+
+    // Zero out tag_name first byte to mark all 8 slots as empty
+    for (int i = 0; i < 8; i++) {
+      ptrTags[i].tagName[0] = 0;
+    }
   }
 }

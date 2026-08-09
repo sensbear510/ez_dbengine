@@ -141,6 +141,67 @@ ez_stress_master/fast:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master.dir\build.make CMakeFiles/ez_stress_master.dir/build
 .PHONY : ez_stress_master/fast
 
+#=============================================================================
+# Target rules for targets named ez_stress_master_cpp
+
+# Build rule for target.
+ez_stress_master_cpp: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\Makefile2 ez_stress_master_cpp
+.PHONY : ez_stress_master_cpp
+
+# fast build rule for target.
+ez_stress_master_cpp/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master_cpp.dir\build.make CMakeFiles/ez_stress_master_cpp.dir/build
+.PHONY : ez_stress_master_cpp/fast
+
+ffi/cpp/ez_dbengine.o: ffi/cpp/ez_dbengine.cpp.o
+.PHONY : ffi/cpp/ez_dbengine.o
+
+# target to build an object file
+ffi/cpp/ez_dbengine.cpp.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master_cpp.dir\build.make CMakeFiles/ez_stress_master_cpp.dir/ffi/cpp/ez_dbengine.cpp.o
+.PHONY : ffi/cpp/ez_dbengine.cpp.o
+
+ffi/cpp/ez_dbengine.i: ffi/cpp/ez_dbengine.cpp.i
+.PHONY : ffi/cpp/ez_dbengine.i
+
+# target to preprocess a source file
+ffi/cpp/ez_dbengine.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master_cpp.dir\build.make CMakeFiles/ez_stress_master_cpp.dir/ffi/cpp/ez_dbengine.cpp.i
+.PHONY : ffi/cpp/ez_dbengine.cpp.i
+
+ffi/cpp/ez_dbengine.s: ffi/cpp/ez_dbengine.cpp.s
+.PHONY : ffi/cpp/ez_dbengine.s
+
+# target to generate assembly for a file
+ffi/cpp/ez_dbengine.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master_cpp.dir\build.make CMakeFiles/ez_stress_master_cpp.dir/ffi/cpp/ez_dbengine.cpp.s
+.PHONY : ffi/cpp/ez_dbengine.cpp.s
+
+ffi/cpp/ez_stress_master.o: ffi/cpp/ez_stress_master.cpp.o
+.PHONY : ffi/cpp/ez_stress_master.o
+
+# target to build an object file
+ffi/cpp/ez_stress_master.cpp.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master_cpp.dir\build.make CMakeFiles/ez_stress_master_cpp.dir/ffi/cpp/ez_stress_master.cpp.o
+.PHONY : ffi/cpp/ez_stress_master.cpp.o
+
+ffi/cpp/ez_stress_master.i: ffi/cpp/ez_stress_master.cpp.i
+.PHONY : ffi/cpp/ez_stress_master.i
+
+# target to preprocess a source file
+ffi/cpp/ez_stress_master.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master_cpp.dir\build.make CMakeFiles/ez_stress_master_cpp.dir/ffi/cpp/ez_stress_master.cpp.i
+.PHONY : ffi/cpp/ez_stress_master.cpp.i
+
+ffi/cpp/ez_stress_master.s: ffi/cpp/ez_stress_master.cpp.s
+.PHONY : ffi/cpp/ez_stress_master.s
+
+# target to generate assembly for a file
+ffi/cpp/ez_stress_master.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master_cpp.dir\build.make CMakeFiles/ez_stress_master_cpp.dir/ffi/cpp/ez_stress_master.cpp.s
+.PHONY : ffi/cpp/ez_stress_master.cpp.s
+
 source/ez_engine_core.o: source/ez_engine_core.c.o
 .PHONY : source/ez_engine_core.o
 
@@ -319,6 +380,13 @@ help:
 	@echo ... rebuild_cache
 	@echo ... ez_dbengine
 	@echo ... ez_stress_master
+	@echo ... ez_stress_master_cpp
+	@echo ... ffi/cpp/ez_dbengine.o
+	@echo ... ffi/cpp/ez_dbengine.i
+	@echo ... ffi/cpp/ez_dbengine.s
+	@echo ... ffi/cpp/ez_stress_master.o
+	@echo ... ffi/cpp/ez_stress_master.i
+	@echo ... ffi/cpp/ez_stress_master.s
 	@echo ... source/ez_engine_core.o
 	@echo ... source/ez_engine_core.i
 	@echo ... source/ez_engine_core.s

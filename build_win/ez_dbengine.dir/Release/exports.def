@@ -48,6 +48,7 @@ EXPORTS
 	ez_dbextract_duplicates
 	ez_dbget_batch_alloc
 	ez_dbget_delete_count
+	ez_dbget_tags
 	ez_dbgetfdt
 	ez_dbgobottom
 	ez_dbgoto

@@ -272,6 +272,232 @@ void run_4bucket_stress_test(u64 h, const char* csv_filename) {
     }
 }
 
+s32 run_single_test(u64 h, const char* csv_filename) {
+    FILE* fp = fopen(csv_filename, "r");
+    if (!fp) return -1;
+    char line[2048]; 
+    if (fgets(line, sizeof(line), fp) == NULL) {
+        dbg_print("Error: Cannot read CSV header.");        
+        fclose(fp);
+        ez_dbclose_all();
+        return -1;
+    }
+    /* Batch Data Injection */
+    int total = 0;
+    (void)total;
+
+    EZ_TICK s,e;      
+    get_tick(&s);        
+    while (fgets(line, sizeof(line), fp)) {
+        //dbg_print("read source data %s, length = %d",line,(u32)strlen(line));
+        ez_dbappend(h,line,1,(ez_pstr)",");
+        total++;        
+    }
+    get_tick(&e);
+    dbg_print(">>> Total Injected (%d records) Time: %8.3f ms", total, get_ms(s, e));
+    fclose(fp);
+    return 1;
+}
+
+/**
+ * test_verify_fdt_and_metrics
+ * Group E/F Verification: Validates FDT schema reflection and record count metrics.
+ */
+void test_verify_fdt_and_metrics(u64 h) {
+    dbg_print("\n=== [TEST 1] FDT Schema Reflection & Metrics Verification ===");
+    
+    u64 total_recs = get_record_count(h);
+    u32 rec_size = get_record_size(h);
+    int64_t last_rec = ez_db_lastrec(h);
+    
+    dbg_print("  ├─► Total Record Count (get_record_count) : %llu", total_recs);
+    dbg_print("  ├─► Record Stride Size (get_record_size) : %u Bytes", rec_size);
+    dbg_print("  └─► Last Record Index  (ez_db_lastrec)    : %lld", last_rec);
+    (void)last_rec;(void)rec_size;(void)total_recs;
+
+    /* Fetch FDT pointer from C WorkArea */
+    const EZ_FIELD_NODE* fdt = ez_dbgetfdt(h);
+    if (!fdt) {
+        dbg_print("  🚨 [ERROR] ez_dbgetfdt returned NULL pointer!");
+        return;
+    }
+
+    dbg_print("\n  [FDT Schema Node List]");
+    int i = 0;
+    while (fdt[i].type != 0 && i < 90) {
+        dbg_print("    ├─ Field [%02d] Name: %-16s | Type: %c | Len: %3u | Dec: %u",
+                  i, fdt[i].name, fdt[i].type, fdt[i].len, fdt[i].dec);
+        i++;
+    }
+    dbg_print("    └─ Total Schema Field Count: %d\n", i);
+}
+
+/**
+ * test_verify_vector_batch_read
+ * Group F Verification: Validates ez_db_get_record_vector API physical extraction.
+ */
+void test_verify_vector_batch_read(u64 h, u32 req_count) {
+    dbg_print("\n=== [TEST 2] Vector Batch Read Verification (ez_db_get_record_vector) ===");
+    
+    u32 rec_size = get_record_size(h);
+    if (rec_size == 0) {
+        dbg_print("  🚨 [ERROR] Invalid record size!");
+        return;
+    }
+
+    /* Allocate contiguous memory buffer for vector payload */
+    u32 buf_size = req_count * rec_size;
+    char* vector_buf = (char*)malloc(buf_size);
+    if (!vector_buf) {
+        dbg_print("  🚨 [ERROR] Failed allocating vector buffer (%u bytes)", buf_size);
+        return;
+    }
+    memset(vector_buf, 0, buf_size);
+
+    u32 actual_count = req_count;
+    
+    /* Rewind cursor to top before batch read */
+    ez_dbgotop(h);
+    
+    /* Execute physical vectorized batch extraction */
+    EZ_STATUS status = ez_db_get_record_vector(h, vector_buf, &actual_count, rec_size, ez_false, ez_false);
+    
+    dbg_print("  ├─► Requested Vector Count : %u", req_count);
+    dbg_print("  ├─► Actual Extracted Count : %u", actual_count);
+    dbg_print("  └─► Execution Status       : %d", status);
+
+    if (status == EZ_SUCCESS && actual_count > 0) {
+        DAILY_RECORD rec;
+        dbg_print("\n  [First 3 Vector Records Preview]");
+        u32 preview_cnt = actual_count < 3 ? actual_count : 3;
+        for (u32 k = 0; k < preview_cnt; k++) {
+            char* ptr_offset = vector_buf + (k * rec_size);
+            data_to_rec(ptr_offset, &rec);
+            dbg_print("    ├─ Rec #%u -> Date: %.10s | Code: %.6s | Name: %.12s | Close: %.2f",
+                      k + 1, rec.date, rec.code, rec.name, rec.close);
+        }
+    } else {
+        dbg_print("  🚨 [ERROR] ez_db_get_record_vector failed to read data!");
+    }
+
+    free(vector_buf);
+}
+
+/**
+ * test_verify_delete_and_pack
+ * Group C Verification: Validates soft deletion and physical packing (ez_dbpack).
+ */
+void test_verify_delete_and_pack(u64 h) {
+    dbg_print("\n=== [TEST 3] Soft Delete & Pack Verification ===");
+    
+    u64 initial_del_cnt = ez_dbget_delete_count(h);
+    dbg_print("  ├─► Initial Deleted Count: %llu", initial_del_cnt);
+
+    /* Move to Record 2 and execute soft delete */
+    ez_dbgoto(h, 2);
+    ez_dbdelete(h);
+    
+    u64 post_del_cnt = ez_dbget_delete_count(h);
+    ez_bool is_deleted = ez_dbdeleted(h);
+    dbg_print("  ├─► Post Delete Count   : %llu (Is Rec #2 Deleted: %s)", 
+              post_del_cnt, is_deleted ? "TRUE" : "FALSE");
+
+    /* Restore deleted status for test integrity */
+    ez_dbrecall(h);
+    dbg_print("  └─► Post Recall Count   : %llu", ez_dbget_delete_count(h));
+    (void)post_del_cnt;(void)is_deleted;(void)initial_del_cnt;
+}
+
+/**
+ * test_verify_tags
+ * Group F-2 Verification: Validates EDX Index Tag creation, metadata reflection, and tag-based seek.
+ */
+void test_verify_tags(u64 h,ez_bool create_edx) {
+    dbg_print("\n=== [TEST 4] EDX Index Tag Reflection & Verification ===");
+
+    /* 0. Locate function test */
+    EZ_STATUS locate_res = ez_dblocate(h, "code", "2330",false);   
+    dbg_print("  ├─► Locate ('code', '2330') Result -> Status: %d (%s)", 
+              locate_res, locate_res == EZ_SUCCESS ? "FOUND" : "NOT FOUND");
+    if (locate_res == EZ_SUCCESS) {
+        u32 rec_size = get_record_size(h);
+        char *record_buf = (char *)malloc(rec_size);
+        if (record_buf) {
+            memset(record_buf, 0, rec_size);
+            if (ez_get_record(h, record_buf, rec_size, false) == EZ_SUCCESS) {
+                DAILY_RECORD buf;
+                data_to_rec(record_buf, &buf);
+                dbg_print("\n  [Tag Locate Hit Result]");
+                dbg_print("    ├─ Target Code: %.12s", buf.code);
+                dbg_print("    ├─ Trade Date : %.10s", buf.date);
+                dbg_print("    └─ Close Price: %.2f", buf.close);
+            }
+            free(record_buf);
+        }
+    }
+
+    (void)locate_res;
+
+    /* 1. Create primary and secondary index tags */
+    if (create_edx) {
+        EZ_STATUS status1 = ez_dbcreate_index(h, "idx_code", "code", ez_true);
+        EZ_STATUS status2 = ez_dbcreate_index(h, "idx_date", "date", ez_false);
+
+        dbg_print("  ├─► ez_dbcreate_index ('idx_code', 'code', unique=1) -> Status: %d", status1);
+        dbg_print("  ├─► ez_dbcreate_index ('idx_date', 'date', unique=0) -> Status: %d", status2);
+        (void)status1; (void)status2;
+    }
+    /* 2. Verify Index Seek via Tag Name */
+    EZ_STATUS seek_code_res = ez_dbseek_by_tag(h, "idx_code", "0050");
+    dbg_print("  ├─► Tag Seek ('idx_code', '0050') Result -> Status: %d (%s)", 
+              seek_code_res, seek_code_res == EZ_SUCCESS ? "FOUND" : "NOT FOUND");
+
+    seek_code_res = ez_dbseek_by_tag(h, "idx_code", "2330");
+    dbg_print("  ├─► Tag Seek ('idx_code', '2330') Result -> Status: %d (%s)", 
+              seek_code_res, seek_code_res == EZ_SUCCESS ? "FOUND" : "NOT FOUND");
+
+    EZ_STATUS seek_date_res = ez_dbseek_by_tag(h, "idx_date", "2026-03-19");
+    dbg_print("  └─► Tag Seek ('idx_date', '2026-03-19') Result -> Status: %d (%s)", 
+              seek_date_res, seek_date_res == EZ_SUCCESS ? "FOUND" : "NOT FOUND");
+    (void)seek_date_res;
+    if (seek_code_res == EZ_SUCCESS) {
+        u32 rec_size = get_record_size(h);
+        char *record_buf = (char *)malloc(rec_size);
+        if (record_buf) {
+            memset(record_buf, 0, rec_size);
+            if (ez_get_record(h, record_buf, rec_size, false) == EZ_SUCCESS) {
+                DAILY_RECORD buf;
+                data_to_rec(record_buf, &buf);
+                dbg_print("\n  [Tag Seek Hit Result]");
+                dbg_print("    ├─ Target Code: %.12s", buf.code);
+                dbg_print("    ├─ Trade Date : %.10s", buf.date);
+                dbg_print("    └─ Close Price: %.2f", buf.close);
+            }
+            free(record_buf);
+        }
+    }
+    locate_res = ez_dblocate(h, "code", "2330",true);   
+    dbg_print("  ├─► Partial match locate ('code', '2330') Result -> Status: %d (%s)", 
+              locate_res, locate_res == EZ_SUCCESS ? "FOUND" : "NOT FOUND");
+    if (locate_res == EZ_SUCCESS) {
+        u32 rec_size = get_record_size(h);
+        char *record_buf = (char *)malloc(rec_size);
+        if (record_buf) {
+            memset(record_buf, 0, rec_size);
+            if (ez_get_record(h, record_buf, rec_size, false) == EZ_SUCCESS) {
+                DAILY_RECORD buf;
+                data_to_rec(record_buf, &buf);
+                dbg_print("\n  [Tag Locate Hit Result]");
+                dbg_print("    ├─ Target Code: %.12s", buf.code);
+                dbg_print("    ├─ Trade Date : %.10s", buf.date);
+                dbg_print("    └─ Close Price: %.2f", buf.close);
+            }
+            free(record_buf);
+        }
+    }
+
+}
+
 FILE* g_debug_log_out = NULL;
 
 int main() {
@@ -279,9 +505,7 @@ int main() {
     EZ_TICK t_start, t_end;
     get_tick(&t_start);    
 
-    /* Target Field Definition Table (FDT) for Stress Test */
     EZ_FIELD_NODE fdt[] = {
-     /* { name, type, len, dec, storage, offset } -> Fully specified! */
         { "date",         'C', 10, 0 }, 
         { "code",         'C', 12, 0 }, 
         { "name",         'C', 36, 0 }, 
@@ -296,100 +520,46 @@ int main() {
         { {0},              0,  0, 0 }
     };    
 
-    dbg_print("=== EDB 2.0 Physical Stress Test: Calibration & API Alignment ===");
+    dbg_print("=== EDB 2.0 Physical Core API Calibration Suite ===");
     
-    /* ez_dbcreate alignment */
     if (!file_exists(TEST_DB)) {
         EZ_STATUS status = ez_dbcreate(TEST_DB, fdt);    
         dbg_print("[DEBUG] ez_dbcreate: %d", status);
         if (status != EZ_SUCCESS) exit(-1);
-        // disable non used in release mode
-        (void)status;
     }
-    #ifdef _WIN32
-        Sleep(10);         /* Windows ：The unit is milliseconds. (10ms) */
-    #else
-        usleep(10 * 1000); /* Android/Linux ：The unit is microseconds，10ms = 10,000us */
-    #endif    
-    /* ez_dbuse with migration report support */    
-    uint64_t h = ez_dbuse(TEST_DB, &m_rep); 
-    if (!h) return -1;
-    ez_db_debug_dump_workarea(h);
 
-    run_4bucket_stress_test(h,CSV_FILE);
+#ifdef _WIN32
+    Sleep(10);
+#else
+    usleep(10 * 1000);
+#endif    
 
-    //FILE* fp = fopen(CSV_FILE, "r");
-    //if (!fp) return -1;
-    //char line[2048]; 
-    //if (fgets(line, sizeof(line), fp) == NULL) {
-    //    dbg_print("Error: Cannot read CSV header.");        
-    //    fclose(fp);
-    //    ez_dbclose_all();
-    //    return -1;
-    //}
-    ///* Batch Data Injection */
-    //int total = 0;
-    //(void)total;
-
-    //EZ_TICK s,e;      
-    //get_tick(&s);        
-    //while (fgets(line, sizeof(line), fp)) {
-    //    //dbg_print("read source data %s, length = %d",line,(u32)strlen(line));
-    //    ez_dbappend(h,line,1,(ez_pstr)",");
-    //    total++;        
-    //}
-    //get_tick(&e);
-    //dbg_print(">>> Total Injected (%d records) Time: %8.3f ms", total, get_ms(s, e));
-    //fclose(fp);
-
-    /* Indexing and Re-indexing Performance Validation */
-    TRACE_EXEC(h, ez_dbcreate_index, "idx_code", "code", ez_true);
-
-    /* ez_dbseek_by_tag automated navigation */
-    if (ez_dbseek_by_tag(h, "idx_code", "0050") == EZ_SUCCESS) {
-        DAILY_RECORD buf;
-        int count = 0;
-        (void)count;
-        const u32 rec_size = get_record_size(h);
-        if (rec_size <= 0) {
-            dbg_print("[ERROR] record size not available!!");
-            return -1;
-        }
-        char *record = (char *)malloc(rec_size);
-        if (!record) {
-            dbg_print("[ERROR] Out of memory !!");
-            return -1;
-        }
-        memset(record,0,rec_size);
-        /* ez_get_record physical boundary defense (include_deleted: false) */
-        while (ez_get_record(h, record, rec_size, false) == EZ_SUCCESS) {
-            data_to_rec(record,&buf);
-            if (strncmp(buf.code, "0050", 4) != 0) break;
-            dump_daily_record(&buf);            
-            count++;
-            memset(record,0,rec_size);
-            if (ez_dbskip(h, 1) != EZ_SUCCESS) break;
-        }
-        dbg_print(">>> 0050 Rolling Read Count: %d\n", count);
-        free(record);
+    u64 h = ez_dbuse(TEST_DB, &m_rep); 
+    if (!h) {
+        dbg_print("🚨 [FATAL] Cannot open DB handle!");
+        return -1;
     }
-    
 
-    /* Schema Evolution Test */
-    //EZ_FIELD_NODE new_fdt[] = {
-    //    { "date", 'C', 10, 0, 0  }, 
-    //    { "code", 'C',  6, 0, 10 }, 
-    //    { "close",'N',  8, 2, 16 }, 
-    //    { {0},      0,  0, 0, 0  }
-    //};
-    ///* ez_dbalter Heavy-mode physical reconstruction support */
-    //TRACE_EXEC(h, ez_dbalter, "ez_final.ebf", new_fdt, &m_rep);
+    /* Step 1: 4-Bucket Multi-thread Data Ingestion */
+    //run_4bucket_stress_test(h, CSV_FILE);
 
-    /* Total system shutdown and resource cleanup */
+    /* Step 2: FDT Schema Reflection & Metrics */
+    test_verify_fdt_and_metrics(h);
+
+    /* Step 3: Vector Batch Record Read */
+    test_verify_vector_batch_read(h, 200);
+
+    /* Step 4: Soft Delete & Recall Verification */
+    //test_verify_delete_and_pack(h);cd
+
+    /* Step 5: EDX Index Tag Creation & Tag Seek Inspection */
+    test_verify_tags(h,false);
+
+    /* Step 6: Close All WorkAreas */
     ez_dbclose_all();
 
     get_tick(&t_end);
-    dbg_print("Total Performance: %10.3f ms\n", get_ms(t_start, t_end));
+    dbg_print("\nTotal Calibration Execution Time: %10.3f ms\n", get_ms(t_start, t_end));
 
     return 0;
 }

@@ -53,11 +53,11 @@ const EZ_MIGRATE_REPORT = koffi.pack('EZ_MIGRATE_REPORT', {
     message: koffi.array('char', 128)
 });
 
-// Load Native C Engine DLL
+// Load Native ez_dbengine DLL
 const libPath = path.join(__dirname, 'ez_dbengine.dll');
 const lib = koffi.load(libPath);
 
-// C Engine Function Signatures (100% Strict Mapping to ez_engine.h)
+// ez_dbengine Function Signatures (100% Strict Mapping to ez_engine.h)
 const native = {
     // Database & WorkArea Lifecycle    
     dbcreate: lib.func('int ez_dbcreate(const char *path, const EZ_FIELD_NODE *map)'),

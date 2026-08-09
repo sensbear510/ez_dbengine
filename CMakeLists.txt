@@ -12,7 +12,7 @@ if(${CMAKE_SOURCE_DIR} STREQUAL ${CMAKE_BINARY_DIR})
     ")
 endif()
 
-project(ez_dbengine C)
+project(ez_dbengine C CXX)
 
 # --- [1. Core Compilation Parameters] ---
 set(CMAKE_C_STANDARD 11)
@@ -99,6 +99,27 @@ if(BUILD_TESTS)
     set_target_properties(ez_stress_master PROPERTIES 
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     )
+    
+    message(STATUS "🚀 [Test Mode] Constructing ez_stress_master_cpp (C++)...")
+    add_executable(ez_stress_master_cpp 
+        ffi/cpp/ez_stress_master.cpp 
+        ffi/cpp/ez_dbengine.cpp
+    )
+    set_target_properties(ez_stress_master_cpp PROPERTIES 
+        CXX_STANDARD 17
+        CXX_STANDARD_REQUIRED ON
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/ffi/cpp"
+        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_SOURCE_DIR}/ffi/cpp"
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_SOURCE_DIR}/ffi/cpp"    
+    )
+
+    if(MSVC)
+        target_compile_options(ez_stress_master_cpp PRIVATE /std:c++17)
+    endif()
+
+    target_include_directories(ez_stress_master_cpp PRIVATE source ffi/cpp)
+    target_link_libraries(ez_stress_master_cpp PRIVATE ez_dbengine)
+
 endif()
 
 # --- [6. Artifact Management] ---
