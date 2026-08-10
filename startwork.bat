@@ -1,9 +1,14 @@
 @echo off
+
+:: 切換至此批次檔所在的專案根目錄
+cd /d "%~dp0"
+
 :: 帶指定分支名稱（當要切換其他分支時）：
 ::  startwork.bat main
 :: 不帶參數（自動套用預設的 feat/ffi-dbu-dev）：
 ::  startwork.bat
 :: 設定分支名稱：有傳參數就用 %1，沒傳就使用預設分支
+
 set BRANCH=%1
 if "%BRANCH%"=="" set BRANCH=feat/ffi-dbu-dev
 

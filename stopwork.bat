@@ -1,13 +1,4 @@
 @echo off
-:: ------------------------------------------------------------------------------------------
-:: 直接帶入 Commit 訊息參數：
-::  stopwork.bat "feat(cli): complete status bar alignment"
-:: 不帶參數直接執行（會自動停下來問你輸入訊息）：
-::  stopwork.bat 
-::  執行後會顯示：請輸入 Commit 訊息 ( Commit Message ): ，輸入完按 Enter 即可自動完成剩下的流程。
-:: ------------------------------------------------------------------------------------------
-:: 切換至此批次檔所在的專案根目錄
-:: ------------------------------------------------------------------------------------------
 cd /d "%~dp0"
 
 echo ===================================================
@@ -16,23 +7,18 @@ echo ===================================================
 echo.
 
 :: 取得當前 Git 分支名稱
-for /f "tokens=*" %%i in ('git branch --show-current') do set CURRENT_BRANCH=%%i
+for /f "tokens=*" %%i in ('git branch --show-current') do set "CURRENT_BRANCH=%%i"
 
 if "%CURRENT_BRANCH%"=="" (
     echo [Error] 無法取得當前 Git 分支，請確認是否位於 Git 專案目錄下。
     goto :end
 )
 
-:: 處理 Commit 訊息：有帶參數就用 %1，沒帶就提示使用者輸入
-set COMMIT_MSG=%~1
-if "%COMMIT_MSG%"=="" (
-    set /p COMMIT_MSG="請輸入 Commit 訊息 ( Commit Message ): "
-)
+set "TEMP_COMMIT_FILE=%TEMP%\ez_commit_msg.txt"
 
-if "%COMMIT_MSG%"=="" (
-    echo [Error] 未輸入 Commit 訊息，已取消收工作業。
-    goto :end
-)
+echo [Info] 正在開啟記事本... 請將 Commit 訊息貼入，按下 Ctrl+S 儲存並關閉記事本即可。
+type nul > "%TEMP_COMMIT_FILE%"
+start /wait notepad "%TEMP_COMMIT_FILE%"
 
 echo.
 echo [1/3] 加入所有變更檔案 (git add .) ...
@@ -40,9 +26,13 @@ git add .
 
 echo.
 echo [2/3] 提交本地變更 (git commit) ...
-git commit -m "%COMMIT_MSG%"
+git commit -F "%TEMP_COMMIT_FILE%"
+
+if exist "%TEMP_COMMIT_FILE%" del /f /q "%TEMP_COMMIT_FILE%"
+
 if %ERRORLEVEL% neq 0 (
     echo [Notice] 沒有需要 Commit 的變更或提交失敗。
+    goto :end
 )
 
 echo.
