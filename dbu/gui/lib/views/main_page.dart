@@ -979,6 +979,29 @@ class _MainPageState extends State<MainPage> {
     _ensureCellInView(m_iSelectedRowIndex, m_iSelectedColIndex);
   }
 
+  /// Synchronizes the C-engine physical record pointer and updates status bar metrics
+  /// whenever a row or cell is clicked by the mouse.
+  void _selectRowAndSyncEngine(int iRowIndex, {int? iColIndex}) {
+    if (m_activeTab == null || m_activeTab!.iHandle == 0) return;
+
+    final int iTargetRecNo = iRowIndex + 1;
+
+    setState(() {
+      m_iSelectedRowIndex = iRowIndex;
+      if (iColIndex != null) {
+        m_iSelectedColIndex = iColIndex;
+      }
+      m_iCurrentRecNo = iTargetRecNo;
+      m_iEditingRowIndex = null;
+    });
+
+    // 1. Synchronize C-engine record pointer via FFI
+    m_dbService.goTo(iTargetRecNo, iHandle: m_activeTab!.iHandle);
+
+    // 2. Refresh status bar metrics (BOF, EOF, total records, etc.)
+    _updateStatusBarMetrics();
+  }
+
   void _navigateColSelection({required bool bMoveRight}) {
     final int? iHandle = m_activeTab?.iHandle;
     if (iHandle == null || iHandle == 0) return;
@@ -1032,8 +1055,16 @@ class _MainPageState extends State<MainPage> {
     if (m_activeTab == null || m_activeTab!.iHandle == 0) return;
     final int iRecNo = iRowIndex + 1;
     final int iHandle = m_activeTab!.iHandle;
-    m_dbService.goTo(iRecNo);
-    m_dbService.deleteRecord(iHandle: iHandle);
+    m_dbService.goTo(iRecNo, iHandle: iHandle);
+    // 2. Query soft-deletion status of current record
+    final bool bIsDeleted = m_dbService.isDeleted(iRecNo, iHandle);
+
+    // 3. Dispatch delete or recall based on active status
+    if (bIsDeleted) {
+      m_dbService.recallRecord(iHandle: iHandle);
+    } else {
+      m_dbService.deleteRecord(iHandle: iHandle);
+    }
     _clearDataBuffer();
     _updateStatusBarMetrics();
 
@@ -1092,16 +1123,16 @@ class _MainPageState extends State<MainPage> {
       });
       return;
     }
+    // Direct state updates without redundant local variables
     setState(() {
       m_iTotalRecs = m_dbService.getRecordCount(iHandle: iHandle);
       m_iCurrentRecNo = (m_iTotalRecs > 0) ? (m_iSelectedRowIndex + 1) : 0;
       m_iDeletedCount = m_dbService.getDeleteCount(iHandle: iHandle);
-      // 🎯 Precision BOF / EOF boundary evaluation based on current row index
       m_bIsBof = (m_iSelectedRowIndex <= 0);
       m_bIsEof = (m_iTotalRecs > 0 && m_iSelectedRowIndex >= m_iTotalRecs - 1);
     });
   }
-
+  
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
@@ -1213,7 +1244,8 @@ class _MainPageState extends State<MainPage> {
                 AnimatedPositioned(
                   duration: const Duration(milliseconds: 300),
                   curve: Curves.easeInOutCubic,
-                  top: bHasActiveTool ? 36.0 : MediaQuery.of(context).size.height,
+                  // 🎯 修復：頂部留出 MenuBar(36) + TabBar(32) + HeaderShell(88) 的總高度 156.0px
+                  top: bHasActiveTool ? 156.0 : MediaQuery.of(context).size.height,
                   bottom: bHasActiveTool ? 24.0 : -MediaQuery.of(context).size.height,
                   left: 0.0,
                   right: 0.0,
@@ -2045,13 +2077,8 @@ class _MainPageState extends State<MainPage> {
             : (iRowIndex.isEven ? theme.cardColor : theme.scaffoldBackgroundColor));
 
     return InkWell(
-      onTap: () {
-        setState(() {
-          m_iSelectedRowIndex = iRowIndex;
-          m_iCurrentRecNo = iRowIndex + 1;
-          m_iEditingRowIndex = null;
-        });
-      },
+      // Synchronize row selection and C-engine pointer on row tap
+      onTap: () => _selectRowAndSyncEngine(iRowIndex),
       onDoubleTap: () {
         setState(() {
           m_iSelectedRowIndex = iRowIndex;
@@ -2078,14 +2105,7 @@ class _MainPageState extends State<MainPage> {
 
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  setState(() {
-                    m_iSelectedRowIndex = iRowIndex;
-                    m_iSelectedColIndex = iColIdx;
-                    m_iCurrentRecNo = iRowIndex + 1;
-                    m_iEditingRowIndex = null;
-                  });
-                },
+                onTap: () => _selectRowAndSyncEngine(iRowIndex, iColIndex: iColIdx),
                 child: _buildCellDisplayOrInput(
                   iRowIndex: iRowIndex,
                   strFieldName: strColName,
@@ -2114,33 +2134,45 @@ class _MainPageState extends State<MainPage> {
     final bool bIsSelected = (iRowIndex == m_iSelectedRowIndex);
     final bool bIsEditing = (iRowIndex == m_iEditingRowIndex);
 
-    final Widget widgetActionButtons = Row(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: <Widget>[
-        IconButton(
-          icon: const Icon(Icons.check_circle, color: Colors.green, size: 20.0),
-          tooltip: m_language.getValue('TOOLTIP_COMMIT_ROW'),
-          onPressed: () {
-            _commitRowChanges(iRowIndex);
-            setState(() {
-              m_iEditingRowIndex = null;
-            });
-          },
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(),
-        ),
-        const SizedBox(width: 6.0),
-        const SizedBox(height: 16.0, child: VerticalDivider(width: 1.0, thickness: 1.0, color: Colors.grey)),
-        const SizedBox(width: 6.0),
-        IconButton(
-          icon: Icon(bIsZap ? Icons.restore : Icons.delete_forever, color: Colors.redAccent, size: 20.0),
-          tooltip: bIsZap ? m_language.getValue('TOOLTIP_RESTORE_ROW') : m_language.getValue('TOOLTIP_DELETE_ROW'),
-          onPressed: () => _toggleDeleteSelectedRow(iRowIndex),
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(),
-        ),
-      ],
+    final Widget widgetActionButtons = Center(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          IconButton(
+            icon: const Icon(Icons.check_circle, color: Colors.green, size: 18.0),
+            tooltip: m_language.getValue('TOOLTIP_COMMIT_ROW'),
+            onPressed: () {
+              _commitRowChanges(iRowIndex);
+              setState(() {
+                m_iEditingRowIndex = null;
+              });
+            },
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+          ),
+          const SizedBox(width: 8.0),
+          // Precision thin vertical divider line
+          Container(
+            width: 1.0,
+            height: 14.0,
+            color: theme.dividerColor.withValues(alpha: 0.5),
+          ),
+          const SizedBox(width: 8.0),
+          IconButton(
+            icon: Icon(
+              bIsZap ? Icons.restore : Icons.delete_forever,
+              color: Colors.redAccent,
+              size: 18.0,
+            ),
+            tooltip: bIsZap ? m_language.getValue('TOOLTIP_RESTORE_ROW') : m_language.getValue('TOOLTIP_DELETE_ROW'),
+            onPressed: () => _toggleDeleteSelectedRow(iRowIndex),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+          ),
+        ],
+      ),
     );
 
     final Color colorRowBackground = bIsEditing
@@ -2150,13 +2182,8 @@ class _MainPageState extends State<MainPage> {
             : (iRowIndex.isEven ? theme.cardColor : theme.scaffoldBackgroundColor));
 
     return InkWell(
-      onTap: () {
-        setState(() {
-          m_iSelectedRowIndex = iRowIndex;
-          m_iCurrentRecNo = iRecNo;
-          m_iEditingRowIndex = null;
-        });
-      },
+      // Synchronize C-engine pointer when frozen header/index cells are clicked
+      onTap: () => _selectRowAndSyncEngine(iRowIndex),
       child: Container(
         height: 36.0,
         color: colorRowBackground,

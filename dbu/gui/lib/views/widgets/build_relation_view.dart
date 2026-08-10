@@ -1,21 +1,21 @@
-/* =================================================================================
- * 📁 FILE: build_relation_view.dart
- * ---------------------------------------------------------------------------------
- * Copyrights (c) 2026 ezLink.io All rights reserved.
- * @ Author : CHI-HSIUNG YANG
- * ---------------------------------------------------------------------------------
- * 4-STAGE RELATION WIZARD UX VISUAL WORKFLOW:
- * ---------------------------------------------------------------------------------
+/* ===============================================================================================================+
+ * FILE: build_relation_view.dart                                                                                 |
+ * ---------------------------------------------------------------------------------------------------------------+
+ * Copyrights (c) 2026 ezLink.io All rights reserved.                                                             |
+ * @ Author : CHI-HSIUNG YANG                                                                                     |
+ * ---------------------------------------------------------------------------------------------------------------+
+ * 4-STAGE RELATION WIZARD UX VISUAL WORKFLOW:                                                                    |
+ * ---------------------------------------------------------------------------------------------------------------+
  *  +-------------------------------------------------------------------------------------------------------------+
  *  | LEFT PANEL (340px Config Wizard)                 | RIGHT PANEL (Topology & Live DataGrid Preview)           |
  *  +--------------------------------------------------+----------------------------------------------------------+
- *  | [Stage 1: View Identity & Join Mode Selection]   | 🔗 RELATION TOPOLOGY MAP                                 |
+ *  | [Stage 1: View Identity & Join Mode Selection]   | RELATION TOPOLOGY MAP                                    |
  *  |   - Specify View Name (e.g., CustomerOrdersView) |   [customer.ebf] (Master)                                |
  *  |   - Select Driving Master Table (Index 0)        |         │ (TAG_MASTER_KEY == TAG_CHILD_KEY)              |
  *  |   - Select Linked Child Table (Index 1)          |         ▼                                                |
  *  |   - Choose Join Mode: LEFT JOIN vs INNER JOIN    |   [orders.ebf]   (Child) [LEFT JOIN]                     |
  *  |                                                  | ──────────────────────────────────────────────────────── |
- *  | [Stage 2: Strict 1:1 Tag Geometry Mapping]       | 📊 LIVE STRUCTURED DATAGRID PREVIEW                      |
+ *  | [Stage 2: Strict 1:1 Tag Geometry Mapping]       | LIVE STRUCTURED DATAGRID PREVIEW                         |
  *  |   - Select Master EDX Index Tag                  | +-------+-------------+--------------+-----------------+ |
  *  |   - Select Target Child EDX Index Tag            | | REC#  | CUST_ID     | CUST_NAME    | ORDER_NO        | |
  *  |   - Perform 1:1 Geometry Alignment Audit         | +-------+-------------+--------------+-----------------+ |
@@ -27,10 +27,10 @@
  *  |   - [Build View] Spawn active in-memory handle   |                                                          |
  *  |   - [Save .ERL] Export layout descriptor to file |                                                          |
  *  +--------------------------------------------------+----------------------------------------------------------+ 
- *  ---------------------------------------------------------------------------------
- *  Workbench Panel for Building, Saving, Loading, and Previewing Relation Views (.ERL). 
- *  Fully localized with m_language.getValue() integration. 
- * =================================================================================
+ *  --------------------------------------------------------------------------------------------------------------|
+ *  Workbench Panel for Building, Saving, Loading, and Previewing Relation Views (.ERL).                          |
+ *  Virtualized On-Demand Chunk Buffer Architecture Aligned with MainPage.                                        |
+ * ===============================================================================================================+
  */
 
 import 'dart:math' as math;
@@ -88,6 +88,8 @@ class _BuildRelationViewState extends State<BuildRelationView> {
   final Language m_language = Language.instance;
 
   late final TextEditingController m_controllerViewName;
+  late final TextEditingController m_controllerMasterSeek;
+
   int m_iJoinMode = 0; // 0: LEFT JOIN, 1: INNER JOIN
 
   EbfTabContext? m_selectedMasterTab;
@@ -100,8 +102,16 @@ class _BuildRelationViewState extends State<BuildRelationView> {
 
   // Active Relation View execution states
   int m_hActiveRelation = 0;
-  List<EzRecordReader> m_listRelationRecords = <EzRecordReader>[];
   bool m_bIsViewActive = false;
+
+  // Virtualized Dynamic Chunk Buffer States (Aligned with MainPage)
+  static const double kRowHeight = 32.0;
+  static const double kHeaderHeight = 36.0;
+  static const int kChunkSize = 200;
+
+  int m_iTotalRelationRecords = 0;
+  final Map<int, EzRecordReader> m_mapRowCache = <int, EzRecordReader>{};
+  final Set<int> m_setLoadingChunks = <int>{};
 
   // Data Preview Grid Selection Light-Bar Row Cursor & Focus Node
   int m_iSelectedRelationRowIndex = 0;
@@ -114,11 +124,12 @@ class _BuildRelationViewState extends State<BuildRelationView> {
   void initState() {
     super.initState();
     m_controllerViewName = TextEditingController(text: 'RL_VIEW_01');
+    m_controllerMasterSeek = TextEditingController();
 
     // Default Master Tab directly to this toolchain's owned tab
     m_selectedMasterTab = widget.tab;
 
-    // 🎯 Fix: Do not auto-select slave tab to prevent auto-populating fields from other opened tabs
+    // Do not auto-select slave tab to prevent auto-populating fields
     m_selectedSlaveTab = null;
 
     _rebuildFieldProjections();
@@ -127,6 +138,7 @@ class _BuildRelationViewState extends State<BuildRelationView> {
   @override
   void dispose() {
     m_controllerViewName.dispose();
+    m_controllerMasterSeek.dispose();
     m_scrollH.dispose();
     m_scrollV.dispose();
     m_gridFocusNode.dispose();
@@ -134,33 +146,49 @@ class _BuildRelationViewState extends State<BuildRelationView> {
     super.dispose();
   }
 
+  void _clearDataBuffer() {
+    m_mapRowCache.clear();
+    m_setLoadingChunks.clear();
+  }
+
   void _destroyActiveRelationView() {
     if (m_hActiveRelation != 0) {
       m_dbService.rlDestroyView(m_hActiveRelation);
       m_hActiveRelation = 0;
       m_bIsViewActive = false;
+      _clearDataBuffer();
     }
   }
 
-  /// Clears DataGrid records and resets relation state
-  void _clearRelationData() {
-    _destroyActiveRelationView();
-    setState(() {
-      m_listRelationRecords.clear();
-      m_iSelectedRelationRowIndex = 0;
-      m_bIsViewActive = false;
-    });
-    ezOutput('[Relation Studio] Cleared DataGrid records and reset relation state.');
+  /// Helper to check if a field is included inside an active EDX tag expression
+  bool _isFieldInTag(EbfTabContext? tab, String? tagName, String fieldName) {
+    if (tab == null || tagName == null || tagName.isEmpty) return false;
+    for (final String keyItem in tab.listEdxKeys) {
+      if (keyItem.startsWith(tagName)) {
+        final int startParen = keyItem.indexOf('(');
+        final int endParen = keyItem.indexOf(')');
+        if (startParen != -1 && endParen != -1 && endParen > startParen) {
+          final String inside = keyItem.substring(startParen + 1, endParen);
+          final List<String> fields = inside.split(',').map((s) => s.trim()).toList();
+          if (fields.contains(fieldName)) return true;
+        }
+      }
+    }
+    return false;
   }
 
-  /// Rebuilds selectable field projection list from master & slave EBFs
+  /// Rebuilds selectable field projection list and appends (M) / (C) Key tags
   void _rebuildFieldProjections() {
     setState(() {
       m_listProjections.clear();
 
+      // 1. Populate Master EBF fields
       if (m_selectedMasterTab != null && m_selectedMasterTab!.iHandle != 0) {
         final List<EzField> masterFields = m_dbService.getFdt(iHandle: m_selectedMasterTab!.iHandle);
         for (final f in masterFields) {
+          final bool bIsMasterKey = _isFieldInTag(m_selectedMasterTab, m_selectedMasterTagName, f.name);
+          final String keyMarker = bIsMasterKey ? ' (M)' : '';
+
           m_listProjections.add(
             RlFieldProjectionItem(
               ebfIndex: 0,
@@ -169,16 +197,20 @@ class _BuildRelationViewState extends State<BuildRelationView> {
               fieldType: f.type,
               fieldLen: f.len,
               isSelected: true,
-              aliasName: f.name,
+              aliasName: '${f.name}$keyMarker',
             ),
           );
         }
       }
 
+      // 2. Populate Child EBF fields
       if (m_selectedSlaveTab != null && m_selectedSlaveTab!.iHandle != 0) {
         final List<EzField> slaveFields = m_dbService.getFdt(iHandle: m_selectedSlaveTab!.iHandle);
         final String slavePrefix = m_selectedSlaveTab!.strFileName.split('.').first;
         for (final f in slaveFields) {
+          final bool bIsChildKey = _isFieldInTag(m_selectedSlaveTab, m_selectedSlaveTagName, f.name);
+          final String keyMarker = bIsChildKey ? ' (C)' : '';
+
           m_listProjections.add(
             RlFieldProjectionItem(
               ebfIndex: 1,
@@ -187,12 +219,145 @@ class _BuildRelationViewState extends State<BuildRelationView> {
               fieldType: f.type,
               fieldLen: f.len,
               isSelected: true,
-              aliasName: '${slavePrefix}_${f.name}',
+              aliasName: '${slavePrefix}_${f.name}$keyMarker',
             ),
           );
         }
       }
     });
+  }
+
+  /// On-Demand Chunk Buffer Loader strictly utilizing C-engine ez_rl_get_record_vector
+  void _ensureRowBuffered(int targetRowIndex) {
+    if (m_mapRowCache.containsKey(targetRowIndex)) return;
+
+    final int chunkId = targetRowIndex ~/ kChunkSize;
+    if (m_setLoadingChunks.contains(chunkId)) return;
+    m_setLoadingChunks.add(chunkId);
+
+    Future.microtask(() {
+      if (m_mapRowCache.containsKey(targetRowIndex)) {
+        m_setLoadingChunks.remove(chunkId);
+        return;
+      }
+
+      if (m_selectedMasterTab == null || m_selectedMasterTab!.iHandle == 0) {
+        m_setLoadingChunks.remove(chunkId);
+        return;
+      }
+
+      // 1. Ensure active Relation View handle exists before fetching stitched records
+      if (m_hActiveRelation == 0) {
+        _executeBuildView();
+      }
+
+      if (m_hActiveRelation == 0) {
+        m_setLoadingChunks.remove(chunkId);
+        return;
+      }
+
+      final int iMasterHandle = m_selectedMasterTab!.iHandle;
+      final int startRowIndex = chunkId * kChunkSize;
+      final int startRecNo = startRowIndex + 1;
+
+      // 2. Position Master EBF physical cursor so C-engine relation iterator aligns at startRecNo
+      m_dbService.goTo(startRecNo, iHandle: iMasterHandle);
+
+      // 3. Compute total stitched record payload size from active field projections
+      final List<RlFieldProjectionItem> selectedItems = m_listProjections.where((i) => i.isSelected).toList();
+      int recordSize = 0;
+      for (final item in selectedItems) {
+        recordSize += item.fieldLen;
+      }
+      if (recordSize == 0) recordSize = 128;
+
+      // 4. Fetch stitched record vector strictly via C-engine ez_rl_get_record_vector
+      final List<EzRecordReader> readers = m_dbService.rlGetRecordVector(
+        m_hActiveRelation,
+        recordSize,
+        count: kChunkSize,
+      );
+
+      for (int i = 0; i < readers.length; i++) {
+        m_mapRowCache[startRowIndex + i] = readers[i];
+      }
+
+      if (mounted) {
+        setState(() {});
+      }
+
+      m_setLoadingChunks.remove(chunkId);
+    });
+  }
+
+  /// Executes Master Key Seek via EDX Index, buffers target chunk, and scrolls viewport
+  void _executeMasterKeySeek() {
+    final String strSeekKey = m_controllerMasterSeek.text.trim();
+    if (strSeekKey.isEmpty) return;
+
+    if (m_selectedMasterTab == null || m_selectedMasterTab!.iHandle == 0) return;
+    if (m_selectedMasterTagName == null || m_selectedMasterTagName!.isEmpty) {
+      EzNotification.showTopPanel(
+        context,
+        title: m_language.getValue('NOTIF_INVALID_TAG_TITLE'),
+        message: m_language.getValue('NOTIF_INVALID_TAG_MSG'),
+        icon: Icons.warning_amber_rounded,
+        accentColor: Colors.orange,
+      );
+      return;
+    }
+
+    final int iMasterHandle = m_selectedMasterTab!.iHandle;
+
+    if (m_hActiveRelation == 0) {
+      _executeBuildView();
+    }
+
+    // 1. Perform C-engine EDX Seek against Master EBF
+    final bool bFound = m_dbService.seekByName(
+      m_selectedMasterTagName!,
+      <String>[strSeekKey],
+      iHandle: iMasterHandle,
+    );
+
+    if (bFound) {
+      final int iFoundRecNo = m_dbService.getRecNo(iHandle: iMasterHandle);
+      final int targetRowIndex = iFoundRecNo - 1;
+
+      // 2. Load chunk for target row
+      _ensureRowBuffered(targetRowIndex);
+
+      // 3. Highlight target row
+      setState(() {
+        m_iSelectedRelationRowIndex = targetRowIndex;
+        m_bIsViewActive = true;
+      });
+
+      // 4. Scroll Viewport directly to target row position
+      _ensureRowVisible(targetRowIndex);
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (m_gridFocusNode.canRequestFocus) {
+          m_gridFocusNode.requestFocus();
+        }
+      });
+
+      EzNotification.showTopPanel(
+        context,
+        title: m_language.getValue('NOTIF_EBF_LOADED_TITLE'),
+        message: 'Found Master Key: [$strSeekKey] at Master REC #$iFoundRecNo (Row #${targetRowIndex + 1})',
+        icon: Icons.check_circle_outline_rounded,
+        accentColor: Colors.amber.shade800,
+      );
+    } else {
+      EzNotification.showTopPanel(
+        context,
+        title: m_language.getValue('NOTIF_SEARCH_NOT_FOUND_TITLE'),
+        message: '${m_language.getValue('NOTIF_SEARCH_NOT_FOUND_MSG')} [$strSeekKey] (Tag: $m_selectedMasterTagName)',
+        icon: Icons.search_off_rounded,
+        accentColor: Colors.orange,
+      );
+    }
   }
 
   /// Generates standardized .ERL naming rule: ebfname_masteredxname+_+slaveedxname.erl
@@ -359,32 +524,28 @@ class _BuildRelationViewState extends State<BuildRelationView> {
     }
   }
 
-  /// 4. Action: Activate View & Preview Records
+  /// 4. Action: Activate View & Initialize DataGrid
   void _executeActivateView() {
+    _clearDataBuffer();
+    setState(() {
+      m_iSelectedRelationRowIndex = 0;
+    });
+
     if (m_hActiveRelation == 0) {
       _executeBuildView();
     }
 
-    if (m_hActiveRelation == 0) return;
+    if (m_hActiveRelation == 0 || m_selectedMasterTab == null) return;
 
-    final List<RlFieldProjectionItem> selectedItems = m_listProjections.where((i) => i.isSelected).toList();
-    int recordSize = 0;
-    for (final item in selectedItems) {
-      recordSize += item.fieldLen;
-    }
-    if (recordSize == 0) recordSize = 128;
-
-    final List<EzRecordReader> readers = m_dbService.rlGetRecordVector(
-      m_hActiveRelation,
-      recordSize,
-      count: 200,
-    );
+    final int totalMasterRecs = m_dbService.getRecordCount(iHandle: m_selectedMasterTab!.iHandle);
 
     setState(() {
-      m_listRelationRecords = readers;
+      m_iTotalRelationRecords = totalMasterRecs;
       m_iSelectedRelationRowIndex = 0;
       m_bIsViewActive = true;
     });
+
+    _ensureRowBuffered(0);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (m_gridFocusNode.canRequestFocus) {
@@ -392,21 +553,30 @@ class _BuildRelationViewState extends State<BuildRelationView> {
       }
     });
 
-    ezOutput('[Relation Studio] Activated View with ${readers.length} stitched records.');
+    ezOutput('[Relation Studio] Activated View (Total: $totalMasterRecs records).');
   }
 
   /// Auto-scroll vertical viewport to keep active light-bar row visible
   void _ensureRowVisible(int index) {
     if (!m_scrollV.hasClients) return;
-    const double itemExtent = 32.0;
-    final double targetOffset = index * itemExtent;
+    final double targetOffset = index * kRowHeight;
     final double currentOffset = m_scrollV.offset;
     final double viewportHeight = m_scrollV.position.viewportDimension;
 
     if (targetOffset < currentOffset) {
       m_scrollV.jumpTo(targetOffset);
-    } else if (targetOffset + itemExtent > currentOffset + viewportHeight) {
-      m_scrollV.jumpTo(targetOffset + itemExtent - viewportHeight);
+    } else if (targetOffset + kRowHeight > currentOffset + viewportHeight) {
+      m_scrollV.jumpTo(targetOffset + kRowHeight - viewportHeight);
+    }
+  }
+
+  /// Synchronizes C-engine Master cursor on collapse
+  void _handleCollapseWithCursorSync() {
+    if (m_selectedMasterTab != null && m_selectedMasterTab!.iHandle != 0) {
+      m_dbService.goTo(m_iSelectedRelationRowIndex + 1, iHandle: m_selectedMasterTab!.iHandle);
+    }
+    if (widget.onCollapse != null) {
+      widget.onCollapse!();
     }
   }
 
@@ -480,7 +650,7 @@ class _BuildRelationViewState extends State<BuildRelationView> {
                   if (widget.onCollapse != null)
                     IconButton(
                       icon: const Icon(Icons.arrow_drop_down_rounded, size: 26.0),
-                      onPressed: widget.onCollapse,
+                      onPressed: _handleCollapseWithCursorSync,
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(),
                     ),
@@ -587,7 +757,10 @@ class _BuildRelationViewState extends State<BuildRelationView> {
                           .map((k) =>
                               DropdownMenuItem(value: k.split(' ').first, child: Text(k, style: const TextStyle(fontSize: 10.0))))
                           .toList(),
-                      onChanged: (v) => setState(() => m_selectedMasterTagName = v),
+                      onChanged: (v) => setState(() {
+                        m_selectedMasterTagName = v;
+                        _rebuildFieldProjections();
+                      }),
                     ),
                   ),
                   const SizedBox(width: 8.0),
@@ -600,7 +773,10 @@ class _BuildRelationViewState extends State<BuildRelationView> {
                           .map((k) =>
                               DropdownMenuItem(value: k.split(' ').first, child: Text(k, style: const TextStyle(fontSize: 10.0))))
                           .toList(),
-                      onChanged: (v) => setState(() => m_selectedSlaveTagName = v),
+                      onChanged: (v) => setState(() {
+                        m_selectedSlaveTagName = v;
+                        _rebuildFieldProjections();
+                      }),
                     ),
                   ),
                 ],
@@ -649,37 +825,38 @@ class _BuildRelationViewState extends State<BuildRelationView> {
                     itemCount: m_listProjections.length,
                     itemBuilder: (context, index) {
                       final item = m_listProjections[index];
-                      return Material(
-                        color: Colors.transparent,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0),
-                          decoration: BoxDecoration(
-                            border: Border(bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.2))),
-                          ),
-                          child: Row(
-                            children: <Widget>[
-                              Checkbox(
-                                value: item.isSelected,
-                                activeColor: amberColor,
-                                visualDensity: VisualDensity.compact,
-                                onChanged: (v) => setState(() => item.isSelected = v ?? false),
-                              ),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: <Widget>[
-                                    Text(
-                                      '${item.fieldName} (${item.fieldType}, ${item.fieldLen}B)',
-                                      style: context.monoStyle.copyWith(fontSize: 11.0, fontWeight: FontWeight.bold),
-                                    ),
-                                    Text(
-                                      item.ebfFileName,
-                                      style: context.monoCaptionStyle.copyWith(fontSize: 9.0, color: amberColor),
-                                    ),
-                                  ],
+                      return Tooltip(
+                        message: '${item.ebfFileName} -> ${item.fieldName} (${item.fieldType}, ${item.fieldLen}B)',
+                        waitDuration: const Duration(milliseconds: 200),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0),
+                            decoration: BoxDecoration(
+                              border: Border(bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.2))),
+                            ),
+                            child: Row(
+                              children: <Widget>[
+                                Checkbox(
+                                  value: item.isSelected,
+                                  activeColor: amberColor,
+                                  visualDensity: VisualDensity.compact,
+                                  onChanged: (v) => setState(() => item.isSelected = v ?? false),
                                 ),
-                              ),
-                            ],
+                                Expanded(
+                                  child: Text(
+                                    '${item.aliasName} (${item.fieldType}, ${item.fieldLen}B)',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.clip,
+                                    softWrap: false,
+                                    style: context.monoStyle.copyWith(
+                                      fontSize: 11.0,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       );
@@ -766,37 +943,58 @@ class _BuildRelationViewState extends State<BuildRelationView> {
                   )
                 : Column(
                     children: <Widget>[
+                      // Master Key Seek Action Toolbar
                       Container(
-                        height: 36.0,
-                        padding: const EdgeInsets.symmetric(horizontal: 12.0),
+                        height: 44.0,
+                        padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
                         color: theme.cardColor,
                         child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: <Widget>[
                             Text(
-                              '${m_language.getValue('REL_PREVIEW_TITLE')} (${m_listRelationRecords.length} REC)',
+                              '${m_language.getValue('REL_PREVIEW_TITLE')} ($m_iTotalRelationRecords REC)',
                               style: context.monoBoldStyle.copyWith(color: amberColor, fontSize: 11.0),
                             ),
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Colors.redAccent,
-                                side: const BorderSide(color: Colors.redAccent, width: 1.0),
-                                padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            const SizedBox(width: 16.0),
+                            Icon(Icons.vpn_key_rounded, size: 15.0, color: Colors.amber.shade800),
+                            const SizedBox(width: 6.0),
+                            Text('Master Key Seek:',
+                                style: context.uiBoldStyle.copyWith(fontSize: 11.0, color: Colors.amber.shade800)),
+                            const SizedBox(width: 8.0),
+                            Expanded(
+                              child: TextField(
+                                controller: m_controllerMasterSeek,
+                                style: context.uiStyle.copyWith(fontSize: 11.0),
+                                onSubmitted: (_) => _executeMasterKeySeek(),
+                                decoration: InputDecoration(
+                                  hintText: 'Enter Master Key...',
+                                  hintStyle: context.uiStyle
+                                      .copyWith(fontSize: 11.0, color: theme.colorScheme.onSurface.withValues(alpha: 0.35)),
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 6.0),
+                                  filled: true,
+                                  fillColor: theme.scaffoldBackgroundColor,
+                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(4.0), borderSide: BorderSide.none),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8.0),
+                            // Seek Action Button
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.amber.shade800,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 14.0),
                                 visualDensity: VisualDensity.compact,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4.0)),
                               ),
-                              onPressed: _clearRelationData,
-                              icon: const Icon(Icons.cleaning_services_rounded, size: 12.0, color: Colors.redAccent),
-                              label: Text(
-                                m_language.getValue('REL_BTN_CLEAR'),
-                                style: const TextStyle(fontSize: 10.0, color: Colors.redAccent, fontWeight: FontWeight.bold),
-                              ),
+                              onPressed: _executeMasterKeySeek,
+                              icon: const Icon(Icons.search_rounded, size: 14.0),
+                              label: Text('Seek', style: context.uiBoldStyle.copyWith(fontSize: 11.0, color: Colors.white)),
                             ),
                           ],
                         ),
                       ),
+
                       const Divider(height: 1.0, thickness: 1.0),
 
                       // DataGrid Container
@@ -806,7 +1004,7 @@ class _BuildRelationViewState extends State<BuildRelationView> {
                           onKeyEvent: (FocusNode node, KeyEvent event) {
                             if (event is KeyDownEvent || event is KeyRepeatEvent) {
                               if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-                                if (m_iSelectedRelationRowIndex < m_listRelationRecords.length - 1) {
+                                if (m_iSelectedRelationRowIndex < m_iTotalRelationRecords - 1) {
                                   setState(() {
                                     m_iSelectedRelationRowIndex++;
                                   });
@@ -848,10 +1046,9 @@ class _BuildRelationViewState extends State<BuildRelationView> {
     );
   }
 
-  /// Read-Only Stitched Relation DataGrid Renderer
+  /// Read-Only Stitched Relation DataGrid Renderer Aligned with MainPage
   Widget _buildRelationDataGrid(ThemeData theme, CraftsmanColors craftsmanColors) {
     final List<RlFieldProjectionItem> selectedFields = m_listProjections.where((i) => i.isSelected).toList();
-    final Color amberColor = craftsmanColors.m_colorWarmAmber ?? Colors.amber.shade700;
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
@@ -879,32 +1076,49 @@ class _BuildRelationViewState extends State<BuildRelationView> {
                 width: finalWidth,
                 child: Column(
                   children: <Widget>[
-                    // Header Row
+                    // 1. Header Row
                     Container(
-                      height: 36.0,
-                      color: theme.cardColor,
+                      height: kHeaderHeight,
+                      color: craftsmanColors.m_colorCardBg ?? theme.cardColor,
                       child: Row(
                         children: <Widget>[
                           Container(
                             width: 50.0,
                             alignment: Alignment.center,
-                            child: Text('#', style: context.monoBoldStyle.copyWith(color: amberColor)),
+                            decoration: BoxDecoration(
+                              border:
+                                  Border(right: BorderSide(color: craftsmanColors.m_colorBorder ?? theme.dividerColor, width: 0.5)),
+                            ),
+                            child: Text('#', style: context.monoBoldStyle.copyWith(color: theme.colorScheme.primary)),
                           ),
                           ...selectedFields.map(
                             (f) => Container(
                               width: 140.0,
                               padding: const EdgeInsets.symmetric(horizontal: 8.0),
                               alignment: Alignment.centerLeft,
-                              decoration: BoxDecoration(border: Border(right: BorderSide(color: theme.dividerColor, width: 0.5))),
-                              child: Text(f.aliasName, style: context.monoBoldStyle.copyWith(color: amberColor)),
+                              decoration: BoxDecoration(
+                                border: Border(
+                                    right: BorderSide(color: craftsmanColors.m_colorBorder ?? theme.dividerColor, width: 0.5)),
+                              ),
+                              child: Tooltip(
+                                message: 'Source: ${f.ebfFileName}\nField: ${f.fieldName}',
+                                waitDuration: const Duration(milliseconds: 200),
+                                child: Text(
+                                  f.aliasName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.clip,
+                                  softWrap: false,
+                                  style: context.monoBoldStyle.copyWith(color: theme.colorScheme.primary),
+                                ),
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const Divider(height: 1.0, thickness: 1.0),
+                    Divider(height: 1.0, thickness: 1.0, color: craftsmanColors.m_colorBorder ?? theme.dividerColor),
 
-                    // Data Rows
+                    // 2. On-Demand Virtualized Data Rows
                     Expanded(
                       child: Scrollbar(
                         controller: m_scrollV,
@@ -913,15 +1127,19 @@ class _BuildRelationViewState extends State<BuildRelationView> {
                         thickness: 10.0,
                         child: ListView.builder(
                           controller: m_scrollV,
-                          itemExtent: 32.0,
-                          itemCount: m_listRelationRecords.length,
+                          itemExtent: kRowHeight,
+                          itemCount: m_iTotalRelationRecords,
                           itemBuilder: (context, index) {
-                            final EzRecordReader reader = m_listRelationRecords[index];
                             final bool bIsSelected = (index == m_iSelectedRelationRowIndex);
-                            int currentOffset = 0;
 
+                            // On-demand chunk loader
+                            _ensureRowBuffered(index);
+
+                            final EzRecordReader? reader = m_mapRowCache[index];
+
+                            int currentOffset = 0;
                             final Color rowBgColor = bIsSelected
-                                ? amberColor.withValues(alpha: 0.22)
+                                ? Colors.blue.withValues(alpha: 0.30)
                                 : (index.isEven ? theme.cardColor : theme.scaffoldBackgroundColor);
 
                             return InkWell(
@@ -934,28 +1152,34 @@ class _BuildRelationViewState extends State<BuildRelationView> {
                                 }
                               },
                               child: Container(
-                                height: 32.0,
+                                height: kRowHeight,
                                 decoration: BoxDecoration(
                                   color: rowBgColor,
-                                  border: bIsSelected
-                                      ? Border.all(color: amberColor, width: 1.0)
-                                      : Border(bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.2))),
+                                  border: Border(
+                                    bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.2)),
+                                  ),
                                 ),
                                 child: Row(
                                   children: <Widget>[
+                                    // Row Sequence Number Cell (Real RecNo)
                                     Container(
                                       width: 50.0,
                                       alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        border: Border(right: BorderSide(color: theme.dividerColor.withValues(alpha: 0.3))),
+                                      ),
                                       child: Text(
                                         '${index + 1}',
                                         style: context.monoCaptionStyle.copyWith(
                                           fontWeight: bIsSelected ? FontWeight.bold : FontWeight.normal,
-                                          color: bIsSelected ? amberColor : null,
+                                          color:
+                                              bIsSelected ? Colors.amberAccent : theme.colorScheme.onSurface.withValues(alpha: 0.7),
                                         ),
                                       ),
                                     ),
+                                    // Stitched Column Cells
                                     ...selectedFields.map((field) {
-                                      final String val = reader.stringAt(currentOffset, field.fieldLen);
+                                      final String val = reader != null ? reader.stringAt(currentOffset, field.fieldLen) : '...';
                                       currentOffset += field.fieldLen;
 
                                       return Container(
@@ -963,13 +1187,15 @@ class _BuildRelationViewState extends State<BuildRelationView> {
                                         padding: const EdgeInsets.symmetric(horizontal: 8.0),
                                         alignment: Alignment.centerLeft,
                                         decoration: BoxDecoration(
-                                            border: Border(right: BorderSide(color: theme.dividerColor.withValues(alpha: 0.2)))),
+                                          border: Border(right: BorderSide(color: theme.dividerColor.withValues(alpha: 0.2))),
+                                        ),
                                         child: Text(
                                           val,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: context.monoStyle.copyWith(
                                             fontSize: 11.0,
+                                            color: bIsSelected ? Colors.amber.shade100 : theme.colorScheme.onSurface,
                                             fontWeight: bIsSelected ? FontWeight.bold : FontWeight.normal,
                                           ),
                                         ),

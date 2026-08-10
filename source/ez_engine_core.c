@@ -144,7 +144,6 @@ static s32 _ez_contains_alpha(u8* ptr, u32 len);
 static s32 _ez_internal_reindex(u64 h,u32 slot_id);
 static s32 _platform_file_rename(ez_pcstr old_p, ez_pcstr new_p);
 
-
 /* --- [Global Data] --- */
 //EZ_WORKAREA g_workareas[MAX_WORKAREAS];
 EZ_WORKAREA *g_workareas = NULL; 
@@ -1283,16 +1282,6 @@ static ez_pchar _util_strtok(ez_pchar* string, ez_pcstr delim) {
  * Atomic Record Append: Implements a 3-stage process (Audit, Assembly, Stream).
  * Ensures data integrity through shadow-flagging (0x02) to prevent corruption during power loss.
  */
-/**
- * ez_dbappend (Memory-Bounded Safeguard & Schema-Verified Version)
- * Atomic Record Append: Implements a 3-stage process (Audit, Assembly, Stream).
- * Ensures data integrity through shadow-flagging (0x02) and strict memory chunking.
- */
-/**
- * ez_dbappend
- * Atomic Record Append: Validates schema, enforces unique index constraints,
- * and streams packed records to physical disk storage.
- */
 EZ_API EZ_STATUS ez_dbappend(const u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim) {
     EZ_WORKAREA* wa = _ez_get_workarea(h);
     if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;    
@@ -1519,6 +1508,157 @@ EZ_API EZ_STATUS ez_dbinsert(const u64 h, ez_pcvoid data, u32 rec_count, ez_pstr
 }
 
 /**
+ * _ez_idx_update_key_node
+ * Internal Helper: Dynamically updates an index key node inside an EDX file
+ * without re-indexing or reconstructing the primary EBF database.
+ * Supports UNIQUE key conflict validation, O(1) in-place overwrite, 
+ * and localized memmove array shifts.
+ */
+static EZ_STATUS _ez_idx_update_key_node(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, u64 target_row_id, const ez_char* old_key, const ez_char* new_key) {
+    if (!wa || !tag || !old_key || !new_key) return EZ_ERR_PARAM;
+    if (memcmp(old_key, new_key, tag->key_len) == 0) return EZ_SUCCESS; /* Key unchanged */
+
+    u32 node_size = tag->key_len + 8;
+    u64 total_nodes = tag->node_count;
+    if (total_nodes == 0) return EZ_SUCCESS;
+
+    u32 bulk_size = (u32)(total_nodes * node_size);
+    ez_pvoid hIdx = (tag->h_slot > 0) ? ((ez_pvoid*)wa->_runtime_res)[tag->h_slot - 1] : wa->io.hIndex;
+
+    ez_pchar idx_mem = (ez_pchar)ez_aligned_alloc(bulk_size, EZ_PAGE_SIZE);
+    if (!idx_mem) return EZ_ERR_MALLOC;
+
+    if (_platform_read_raw(hIdx, 0, idx_mem, bulk_size) != EZ_SUCCESS) {
+        ez_aligned_free(idx_mem);
+        return EZ_ERR_IO_ERROR;
+    }
+
+    /* Step 1: Validate UNIQUE constraint if tag has unique flag enabled */
+    if (tag->is_unique) {
+        s64 low = 0, high = (s64)(total_nodes - 1);
+        while (low <= high) {
+            s64 mid = low + ((high - low) / 2);
+            ez_pchar node_ptr = idx_mem + (mid * node_size);
+            int cmp = memcmp(new_key, node_ptr, tag->key_len);
+            if (cmp == 0) {
+                u64 existing_row_id = *(u64*)(node_ptr + tag->key_len) & 0x7FFFFFFFFFFFFFFFULL;
+                if (existing_row_id != target_row_id) {
+                    err_log("UNIQUE Key Conflict: Tag [%s] already contains key for RowID [%llu]",
+                            tag->tag_name, existing_row_id);
+                    ez_aligned_free(idx_mem);
+                    return EZ_ERR_KEY_MISMATCH; /* Intercept duplicate key */
+                }
+                break;
+            } else if (cmp < 0) {
+                high = mid - 1;
+            } else {
+                low = mid + 1;
+            }
+        }
+    }
+
+    /* Step 2: Binary search to locate old_key position for target_row_id */
+    s64 old_pos = -1;
+    {
+        s64 low = 0, high = (s64)(total_nodes - 1);
+        while (low <= high) {
+            s64 mid = low + ((high - low) / 2);
+            ez_pchar node_ptr = idx_mem + (mid * node_size);
+            int cmp = memcmp(old_key, node_ptr, tag->key_len);
+            if (cmp == 0) {
+                /* Cluster scan left and right for matching RowID */
+                s64 scan = mid;
+                while (scan >= 0 && memcmp(old_key, idx_mem + (scan * node_size), tag->key_len) == 0) {
+                    u64 r_id = *(u64*)(idx_mem + (scan * node_size) + tag->key_len) & 0x7FFFFFFFFFFFFFFFULL;
+                    if (r_id == target_row_id) { old_pos = scan; break; }
+                    scan--;
+                }
+                if (old_pos == -1) {
+                    scan = mid + 1;
+                    while (scan < (s64)total_nodes && memcmp(old_key, idx_mem + (scan * node_size), tag->key_len) == 0) {
+                        u64 r_id = *(u64*)(idx_mem + (scan * node_size) + tag->key_len) & 0x7FFFFFFFFFFFFFFFULL;
+                        if (r_id == target_row_id) { old_pos = scan; break; }
+                        scan++;
+                    }
+                }
+                break;
+            } else if (cmp < 0) {
+                high = mid - 1;
+            } else {
+                low = mid + 1;
+            }
+        }
+    }
+
+    if (old_pos == -1) {
+        ez_aligned_free(idx_mem);
+        return EZ_ERR_NOT_FOUND;
+    }
+
+    /* Step 3: Check in-place overwrite feasibility (prev_key <= new_key <= next_key) */
+    ez_bool in_place = ez_true;
+    if (old_pos > 0) {
+        ez_pchar prev_ptr = idx_mem + ((old_pos - 1) * node_size);
+        if (memcmp(prev_ptr, new_key, tag->key_len) > 0) in_place = ez_false;
+    }
+    if (in_place && old_pos < (s64)(total_nodes - 1)) {
+        ez_pchar next_ptr = idx_mem + ((old_pos + 1) * node_size);
+        if (memcmp(next_ptr, new_key, tag->key_len) < 0) in_place = ez_false;
+    }
+
+    if (in_place) {
+        /* O(1) Fast Path: Overwrite key in-place when relative order is maintained */
+        memcpy(idx_mem + (old_pos * node_size), new_key, tag->key_len);
+    } else {
+        /* O(N) Local Shift Path: Order changed. Remove old node and insert new node */
+        ez_pchar temp_node = (ez_pchar)malloc(node_size);
+        if (!temp_node) { ez_aligned_free(idx_mem); return EZ_ERR_MALLOC; }
+
+        memcpy(temp_node, new_key, tag->key_len);
+        memcpy(temp_node + tag->key_len, &target_row_id, 8);
+
+        /* Remove old node */
+        if (old_pos < (s64)(total_nodes - 1)) {
+            memmove(idx_mem + (old_pos * node_size),
+                    idx_mem + ((old_pos + 1) * node_size),
+                    (size_t)(total_nodes - 1 - old_pos) * node_size);
+        }
+        u64 count_after_remove = total_nodes - 1;
+
+        /* Binary search insertion target in updated array */
+        s64 ins_pos = count_after_remove;
+        s64 low = 0, high = (s64)(count_after_remove - 1);
+        while (low <= high) {
+            s64 mid = low + ((high - low) / 2);
+            ez_pchar node_ptr = idx_mem + (mid * node_size);
+            int cmp = memcmp(new_key, node_ptr, tag->key_len);
+            if (cmp <= 0) {
+                ins_pos = mid;
+                high = mid - 1;
+            } else {
+                ins_pos = mid + 1;
+                low = mid + 1;
+            }
+        }
+
+        /* Shift right and insert new node */
+        if (ins_pos < (s64)count_after_remove) {
+            memmove(idx_mem + ((ins_pos + 1) * node_size),
+                    idx_mem + (ins_pos * node_size),
+                    (size_t)(count_after_remove - ins_pos) * node_size);
+        }
+        memcpy(idx_mem + (ins_pos * node_size), temp_node, node_size);
+        free(temp_node);
+    }
+
+    /* Step 4: Write updated index buffer back to EDX file */
+    EZ_STATUS write_st = _platform_write_raw(hIdx, 0, idx_mem, bulk_size);
+    ez_aligned_free(idx_mem);
+
+    return write_st;
+}
+
+/**
  * ez_dbreplace
  * Purpose: Commits a precision field-level overwrite inside a rigid fixed-length stride record.
  * Inputs:
@@ -1528,9 +1668,9 @@ EZ_API EZ_STATUS ez_dbinsert(const u64 h, ez_pcvoid data, u32 rec_count, ez_pstr
  * Returns:
  * - EZ_SUCCESS on successful persistence transaction.
  * - Operational error code on parameter or boundary violation.
+ * - Commits field-level overwrite and dynamically synchronizes associated EDX index keys.
  */
 EZ_API EZ_STATUS ez_dbreplace(const u64 h, ez_pcstr fieldname, ez_pcvoid val) {
-    /* Section 1: Perimeter Safety Audits */
     if (!h || !fieldname || !val) {
         return EZ_ERR_PARAM;
     }
@@ -1540,10 +1680,8 @@ EZ_API EZ_STATUS ez_dbreplace(const u64 h, ez_pcstr fieldname, ez_pcvoid val) {
 
     EZ_TAKE_GATE_LOCK_SAFE(wa, h);
 
-    /* Enforce runtime record cursor boundary constraints */
     u64 target_row_id = wa->current_rec;
     if (target_row_id == 0 || target_row_id > wa->total_recs) {
-        /* Boundary hit: Inline bottom positioning without re-entering lock */
         wa->current_rec = wa->total_recs;
         wa->bof = (wa->total_recs == 0) ? ez_true : ez_false;
         wa->eof = ez_true;
@@ -1551,7 +1689,6 @@ EZ_API EZ_STATUS ez_dbreplace(const u64 h, ez_pcstr fieldname, ez_pcvoid val) {
         return EZ_ERR_NOT_FOUND;
     }
 
-    /* Section 2: Field Schema Reflection */
     EZ_FIELD_NODE* f = _find_field_physically(wa, fieldname);
     if (!f) {
         err_log("Replace Field Reflection Error: [%s] missing in schema.", fieldname);
@@ -1560,7 +1697,6 @@ EZ_API EZ_STATUS ez_dbreplace(const u64 h, ez_pcstr fieldname, ez_pcvoid val) {
 
     u64 physical_offset = EZ_RECORD_OFFSET(wa, target_row_id);
 
-    /* Section 3: Atomic Staging Assembly */
     EZ_PAGE_ALIGNED u8 atomic_scratch_stride[EZ_MAX_RECORD_SIZE];
     EZ_RECORD* p_rec = (EZ_RECORD*)atomic_scratch_stride;
 
@@ -1568,9 +1704,7 @@ EZ_API EZ_STATUS ez_dbreplace(const u64 h, ez_pcstr fieldname, ez_pcvoid val) {
         return EZ_ERR_IO_ERROR;
     }
 
-    /* Soft-deletion validation intercept (Verify MSB configuration status) */
     if (p_rec->_row_id & 0x8000000000000000ULL) {
-        /* Deleted record hit: Inline bottom positioning without re-entering lock */
         wa->current_rec = wa->total_recs;
         wa->bof = (wa->total_recs == 0) ? ez_true : ez_false;
         wa->eof = ez_true;
@@ -1578,21 +1712,7 @@ EZ_API EZ_STATUS ez_dbreplace(const u64 h, ez_pcstr fieldname, ez_pcvoid val) {
         return EZ_ERR_NOT_FOUND;
     }
 
-    /* Section 4: Key Mutation Intercept Gate */
-    for (s32 idx_t = 0; idx_t < EZ_MAX_TAGS; idx_t++) {
-        EZ_TAG_INFO* tag = &wa->header.inline_tags[idx_t];
-        if (tag->tag_name[0] == '\0') continue;
-
-        for (u32 k = 0; k < tag->field_count; k++) {
-            if (tag->field_offsets[k] == f->offset) {
-                err_log("Geometry Violation: Field [%s] is bound to B-Tree Index [%s]. Mutation denied.", 
-                        fieldname, tag->tag_name);
-                return EZ_ERR_KEY_MUTATION_DENIED;
-            }
-        }
-    }
-
-    /* Section 5: Content Audit and Injection */
+    /* Audit and format incoming field value */
     ez_char clean_field_buf[EZ_MAX_RECORD_SIZE];
     memset(clean_field_buf, 0x20, f->len);
 
@@ -1601,13 +1721,54 @@ EZ_API EZ_STATUS ez_dbreplace(const u64 h, ez_pcstr fieldname, ez_pcvoid val) {
         return EZ_ERR_PARAM;
     }
 
-    _get_caster(f->type)((ez_pchar)(p_rec->data + f->offset), clean_field_buf, f->len, f->dec);
+    /* Stage modified record in memory to build new composite keys */
+    EZ_PAGE_ALIGNED u8 staged_scratch[EZ_MAX_RECORD_SIZE];
+    memcpy(staged_scratch, atomic_scratch_stride, wa->rec_size);
+    EZ_RECORD* staged_rec = (EZ_RECORD*)staged_scratch;
 
-    /* Section 6: Fingerprint Calibration and Flush */
-    p_rec->_timestamp = (u64)time(NULL);
-    p_rec->_hash_key = ez_util_compute_hash(wa, &p_rec->_row_id, EZ_FINGERPRINT_SIZE_BY(wa));
+    _get_caster(f->type)((ez_pchar)(staged_rec->data + f->offset), clean_field_buf, f->len, f->dec);
 
-    if (_platform_write_raw(wa->io.hFile, physical_offset, atomic_scratch_stride, wa->rec_size) != EZ_SUCCESS) {
+    /* Dynamic EDX Index Tag Key Mutation Synchronization */
+    for (s32 idx_t = 0; idx_t < EZ_MAX_TAGS; idx_t++) {
+        EZ_TAG_INFO* tag = &wa->header.inline_tags[idx_t];
+        if (tag->tag_name[0] == '\0') continue;
+
+        ez_bool affects_tag = ez_false;
+        for (u32 k = 0; k < tag->field_count; k++) {
+            if (tag->field_offsets[k] == f->offset) {
+                affects_tag = ez_true;
+                break;
+            }
+        }
+
+        if (affects_tag) {
+            ez_char old_composite_key[EZ_MAX_RECORD_SIZE] = {0};
+            ez_char new_composite_key[EZ_MAX_RECORD_SIZE] = {0};
+            u32 key_cursor = 0;
+
+            for (u8 k = 0; k < tag->field_count; k++) {
+                u32 f_offset = tag->field_offsets[k];
+                u32 f_len    = tag->field_lens[k];
+                memcpy(old_composite_key + key_cursor, p_rec->data + f_offset, f_len);
+                memcpy(new_composite_key + key_cursor, staged_rec->data + f_offset, f_len);
+                key_cursor += f_len;
+            }
+
+            if (memcmp(old_composite_key, new_composite_key, tag->key_len) != 0) {
+                EZ_STATUS st = _ez_idx_update_key_node(wa, tag, target_row_id, old_composite_key, new_composite_key);
+                if (st != EZ_SUCCESS) {
+                    err_log("Field Replace Error: EDX Index [%s] Key update failed (Status: %d).", tag->tag_name, st);
+                    return st; /* Abort write if UNIQUE conflict or IO error occurs */
+                }
+            }
+        }
+    }
+
+    /* Calibrate record hash and write back to EBF database */
+    staged_rec->_timestamp = (u64)time(NULL);
+    staged_rec->_hash_key = ez_util_compute_hash(wa, &staged_rec->_row_id, EZ_FINGERPRINT_SIZE_BY(wa));
+
+    if (_platform_write_raw(wa->io.hFile, physical_offset, staged_scratch, wa->rec_size) != EZ_SUCCESS) {
         return EZ_ERR_IO_ERROR;
     }
 
@@ -1625,7 +1786,7 @@ EZ_API EZ_STATUS ez_dbreplace(const u64 h, ez_pcstr fieldname, ez_pcvoid val) {
 
 /**
  * ez_dbrowreplace
- * Commits a full record row overwrite inside a rigid fixed-length stride buffer.
+* Commits a full record row overwrite and dynamically updates modified EDX index keys.
  * Performs key mutation protection and BLOB channel validation.
  */
 EZ_API EZ_STATUS ez_dbrowreplace(const u64 h, ez_pcvoid data, ez_pcstr delim) {
@@ -1636,7 +1797,6 @@ EZ_API EZ_STATUS ez_dbrowreplace(const u64 h, ez_pcvoid data, ez_pcstr delim) {
     
     EZ_TAKE_GATE_LOCK_SAFE(wa, h);
 
-    /* 1. Physical Cursor Audit: Validate live cursor bounds */
     u64 target_row_id = wa->current_rec;
     if (target_row_id == 0 || target_row_id > wa->total_recs) {
         wa->current_rec = wa->total_recs;
@@ -1646,10 +1806,8 @@ EZ_API EZ_STATUS ez_dbrowreplace(const u64 h, ez_pcvoid data, ez_pcstr delim) {
         return EZ_ERR_NOT_FOUND;
     }
 
-    /* 2. Physical Offset Calculation: Project absolute coordinates via stride step */
     u64 physical_offset = EZ_RECORD_OFFSET(wa, target_row_id);
     
-    /* 3. Historical Extract: Fetch existing record to validate soft-deletion status */
     EZ_PAGE_ALIGNED u8 atomic_scratch_stride[EZ_MAX_RECORD_SIZE];
     EZ_RECORD* old_rec = (EZ_RECORD*)atomic_scratch_stride;
     
@@ -1665,12 +1823,11 @@ EZ_API EZ_STATUS ez_dbrowreplace(const u64 h, ez_pcvoid data, ez_pcstr delim) {
         return EZ_ERR_NOT_FOUND;
     }
 
-    /* 4. Staging Assembly: Stage incoming payload on aligned thread memory workspace */
     EZ_PAGE_ALIGNED u8 atomic_final_output[EZ_MAX_RECORD_SIZE];
     memcpy(atomic_final_output, data, wa->rec_size);
     EZ_RECORD* new_rec = (EZ_RECORD*)atomic_final_output;
 
-    /* 5. Key Mutation Guard: Prohibit modifications affecting active index key fields */
+    /* Dynamic EDX Index Tag Key Mutation Synchronization */
     for (s32 idx_t = 0; idx_t < EZ_MAX_TAGS; idx_t++) {
         EZ_TAG_INFO* tag = &wa->header.inline_tags[idx_t];
         if (tag->tag_name[0] == '\0') continue;
@@ -1689,12 +1846,15 @@ EZ_API EZ_STATUS ez_dbrowreplace(const u64 h, ez_pcvoid data, ez_pcstr delim) {
         }
 
         if (memcmp(old_composite_key, new_composite_key, tag->key_len) != 0) {
-            err_log("Geometry Violation: Key field mutation detected! Operation blocked.");
-            return EZ_ERR_KEY_MUTATION_DENIED; 
+            EZ_STATUS st = _ez_idx_update_key_node(wa, tag, target_row_id, old_composite_key, new_composite_key);
+            if (st != EZ_SUCCESS) {
+                err_log("Row Replace Error: EDX Index [%s] Key update failed (Status: %d).", tag->tag_name, st);
+                return st; /* Abort write if UNIQUE conflict or IO error occurs */
+            }
         }
     }
 
-    /* 6. Type 'B' BLOB Routing Intercept: Validate layout for remote storage files */
+    /* Type 'B' BLOB Routing Intercept Gate */
     for (u32 i = 0; i < wa->header.field_count; i++) {
         EZ_FIELD_NODE* f = &wa->header.fdt_pool[i];
         
@@ -1715,12 +1875,11 @@ EZ_API EZ_STATUS ez_dbrowreplace(const u64 h, ez_pcvoid data, ez_pcstr delim) {
         } 
     }
 
-    /* 7. Metadata Fingerprint Calibration: Synchronize RowID, timestamp, and verification hash */
+    /* Calibrate record metadata & fingerprint verification hash */
     new_rec->_row_id = target_row_id;
     new_rec->_timestamp = (u64)time(NULL); 
     new_rec->_hash_key = ez_util_compute_hash(wa, &new_rec->_row_id, EZ_FINGERPRINT_SIZE_BY(wa));
 
-    /* 8. Physical Overwrite: Direct unbuffered disk storage write execution */
     if (_platform_write_raw(wa->io.hFile, physical_offset, atomic_final_output, wa->rec_size) != EZ_SUCCESS) {
         return EZ_ERR_IO_ERROR;
     }
@@ -1728,7 +1887,6 @@ EZ_API EZ_STATUS ez_dbrowreplace(const u64 h, ez_pcvoid data, ez_pcstr delim) {
     wa->found = ez_true;
     wa->eof = ez_false;
 
-    /* 9. Header State Flush: Commit schema hash validation token */
     wa->header.schema_hash = (u32)_ez_internal_compute_fdt_hash(wa);
     if (_platform_write_raw(wa->io.hFile, 0, &wa->header, sizeof(EZ_HEADER)) != EZ_SUCCESS) {
         return EZ_ERR_IO_ERROR;

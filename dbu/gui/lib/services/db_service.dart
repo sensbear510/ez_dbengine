@@ -527,6 +527,11 @@ class DbService {
     return h == 0 ? -1 : m_ezDb.deleteRecord(h);
   }
 
+  int recallRecord({int? iHandle}) {
+    final int h = _resolveHandle(iHandle, 'recallRecord');
+    return h == 0 ? -1 : m_ezDb.recallRecord(h);
+  }
+
   /// Purges soft-deleted records from database file (ez_dbpack)
   int pack(String strPath, {int? iHandle}) {
     final int h = _resolveHandle(iHandle, 'pack');

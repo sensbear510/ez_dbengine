@@ -449,6 +449,7 @@ class EzDB {
   late int Function(int) _ezDbDelete;
   late int Function(int, Pointer<Utf8>) _ezDbPack;
   late int Function(int) _ezDbCommit;
+  late int Function(int) _ezDbRecall;
 
   // --- Group D: Utility and Security Defense ---
   late double Function() _ezCoreGetProgress;
@@ -552,6 +553,7 @@ class EzDB {
     _ezDbDelete = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_dbdelete');
     _ezDbPack = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>), int Function(int, Pointer<Utf8>)>('ez_dbpack');
     _ezDbCommit = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_dbcommit');
+    _ezDbRecall = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_dbrecall');
 
     // Group D
     _ezDbGetFieldNames = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Uint32, Pointer<Utf8>),
@@ -861,6 +863,7 @@ class EzDB {
 
   bool isDeleted(int handle) => _ezDbDeleted(handle);
   int deleteRecord(int handle) => _ezDbDelete(handle);
+  int recallRecord(int handle) => _ezDbRecall(handle);
 
   int pack(int handle, String path) {
     return using((arena) {
