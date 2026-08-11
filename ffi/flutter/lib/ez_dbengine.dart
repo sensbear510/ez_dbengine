@@ -6,6 +6,7 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
+import 'ez_output.dart';
 
 // =====================================================================
 // 🚀 [1. High-Level Schema Builder & Reflector (Pure Dart)]
@@ -15,11 +16,13 @@ class EzTag {
   final String name;
   final String expression;
   final bool isUnique;
+  final int fieldCount;
 
   const EzTag({
     required this.name,
     required this.expression,
     required this.isUnique,
+    this.fieldCount = 1,
   });
 }
 
@@ -433,8 +436,9 @@ class EzDB {
 
   // --- Group C: Data Manipulation and Search ---
   late int Function(int, Pointer<Utf8>, Pointer<Pointer<Void>>) _ezDbSeekByTagNameArray;
+  late int Function(int, Pointer<Utf8>, Pointer<Utf8>) _ezDbSeekByTag;
   late int Function(int, int, Pointer<Pointer<Void>>) _ezDbSeekByTagIdArray;
-  late int Function(int, Pointer<Utf8>, Pointer<Void>, bool) _ezDbLocate;
+  late int Function(int, Pointer<Utf8>, Pointer<Void>, int) _ezDbLocate;
   late int Function(int, Pointer<Void>, int, Pointer<Utf8>) _ezDbAppend;
   late int Function(int, Pointer<Void>, Pointer<Utf8>) _ezDbRowReplace;
   late int Function(int, Pointer<Void>, int, Pointer<Utf8>) _ezDbInsert;
@@ -445,6 +449,7 @@ class EzDB {
   late int Function(int) _ezDbDelete;
   late int Function(int, Pointer<Utf8>) _ezDbPack;
   late int Function(int) _ezDbCommit;
+  late int Function(int) _ezDbRecall;
 
   // --- Group D: Utility and Security Defense ---
   late double Function() _ezCoreGetProgress;
@@ -523,8 +528,11 @@ class EzDB {
         _lib.lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Pointer<Void>>), int Function(int, int, Pointer<Pointer<Void>>)>(
       'ez_dbseek_by_tag_id_array',
     );
-    _ezDbLocate = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Pointer<Void>, Bool),
-        int Function(int, Pointer<Utf8>, Pointer<Void>, bool)>('ez_dblocate');
+    _ezDbSeekByTag =
+        _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Pointer<Utf8>), int Function(int, Pointer<Utf8>, Pointer<Utf8>)>(
+            'ez_dbseek_by_tag');
+    _ezDbLocate = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Pointer<Void>, Uint8),
+        int Function(int, Pointer<Utf8>, Pointer<Void>, int)>('ez_dblocate');
     _ezDbAppend = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Void>, Uint32, Pointer<Utf8>),
         int Function(int, Pointer<Void>, int, Pointer<Utf8>)>('ez_dbappend');
     _ezDbRowReplace =
@@ -545,6 +553,7 @@ class EzDB {
     _ezDbDelete = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_dbdelete');
     _ezDbPack = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>), int Function(int, Pointer<Utf8>)>('ez_dbpack');
     _ezDbCommit = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_dbcommit');
+    _ezDbRecall = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_dbrecall');
 
     // Group D
     _ezDbGetFieldNames = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Uint32, Pointer<Utf8>),
@@ -658,6 +667,21 @@ class EzDB {
     });
   }
 
+  bool seekByTag(int handle, String tagName, String key) {
+    return using((arena) {
+      final tagPtr = tagName.toNativeUtf8(allocator: arena);
+      final keyPtr = key.toNativeUtf8(allocator: arena);
+      // Execute FFI call and capture status code
+      final int iRes = _ezDbSeekByTag(handle, tagPtr, keyPtr);
+      // Output boundary diagnostic message for comparison
+      ezOutput(
+          '[FFI_DEBUG] ez_dbseek_by_tag(h: #0x${handle.toUnsigned(64).toRadixString(16)}, tag: "$tagName" @ ${tagPtr.address}, key: "$key" @ ${keyPtr.address}) ➔ Status: $iRes');
+
+      return iRes == 0;
+      //return _ezDbSeekByTag(handle, tagPtr, keyPtr) == 0;
+    });
+  }
+
   bool seekById(int handle, int tagId, List<String> keys) {
     return using((arena) {
       final ptrArray = arena<Pointer<Void>>(keys.length);
@@ -672,7 +696,8 @@ class EzDB {
     return using((arena) {
       final namePtr = fieldName.toNativeUtf8(allocator: arena);
       final valPtr = targetValue.toNativeUtf8(allocator: arena);
-      return _ezDbLocate(handle, namePtr, valPtr.cast<Void>(), partialMatch);
+      final int iPartial = partialMatch ? 1 : 0;
+      return _ezDbLocate(handle, namePtr, valPtr.cast<Void>(), iPartial);
     });
   }
 
@@ -829,6 +854,7 @@ class EzDB {
         name: strTagName,
         expression: exprFields.join('+'),
         isUnique: tagNode.isUnique == 1,
+        fieldCount: tagNode.fieldCount,
       ));
     }
 
@@ -837,6 +863,7 @@ class EzDB {
 
   bool isDeleted(int handle) => _ezDbDeleted(handle);
   int deleteRecord(int handle) => _ezDbDelete(handle);
+  int recallRecord(int handle) => _ezDbRecall(handle);
 
   int pack(int handle, String path) {
     return using((arena) {
@@ -1090,5 +1117,18 @@ class EzDB {
       }
       return _ezRlLoadViewFile(pathPtr, ebfArrayPtr, ebfHandles.length);
     });
+  }
+
+  /// Clears all 8 inline EDX tag slots inside Header Page 0 memory
+  void clearTags(int handle) {
+    if (handle == 0) return;
+
+    final Pointer<EzTagMap> ptrTags = _ezDbGetTags(handle);
+    if (ptrTags == nullptr) return;
+
+    // Zero out tag_name first byte to mark all 8 slots as empty
+    for (int i = 0; i < 8; i++) {
+      ptrTags[i].tagName[0] = 0;
+    }
   }
 }

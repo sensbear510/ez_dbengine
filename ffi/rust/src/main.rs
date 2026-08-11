@@ -34,7 +34,7 @@ fn main() {
 
     // 2. Safe Database Creation
     if !Path::new(TEST_DB).exists() {
-        if let Err(err) = EzDbEngine::create_db(TEST_DB, &schema) {
+        if let Err(err) = EzDbEngine::create(TEST_DB, &schema) {
             eprintln!("🚨 Database creation failed: {}", err);
             return;
         }
@@ -64,7 +64,7 @@ fn main() {
     }
 
     // 6. Test Tag Seeking and Iteration (Seeking "0050")
-    if engine.seek_by_tag("idx_code", "0050").is_ok() {
+    if engine.seek_by_tag("idx_code", &["2330"]).is_ok() {
         let mut rolling_count = 0;
 
         while let Ok(raw_record) = engine.get_record(false) {
@@ -74,7 +74,7 @@ fn main() {
                 let clean_code = code_str.trim_matches('\0').trim();
 
                 // Boundary Guard: Break when tag scope terminates
-                if !clean_code.starts_with("0050") {
+                if !clean_code.starts_with("2330") {
                     break;
                 }
             }
@@ -85,7 +85,7 @@ fn main() {
                 break;
             }
         }
-        println!(">>> 0050 Rolling Read Count: {}", rolling_count);
+        println!(">>> 2330 Rolling Read Count: {}", rolling_count);
     }
 
     let total_elapsed = total_start.elapsed().as_secs_f64() * 1000.0;

@@ -5,6 +5,7 @@
  * ---------------------------------------------------------------------------------
  * MSVC Windows Build
  *  cl /std:c++17 /EHsc /O2 ez_stress_master.cpp ez_dbengine.cpp /I. /Fe:ez_stress_master.exe ez_engine.lib
+ *  turn to project root run build_windows_android.bat built
  * ---------------------------------------------------------------------------------
  * Linux / macOS (GCC / Clang) Build
  * 
@@ -228,9 +229,18 @@ void run_4bucket_stress_test(ez::EzDatabase& db, const std::string& csv_filename
     }
 }
 
+bool ezfile_exists(const std::string& filename) {
+    std::ifstream f(filename.c_str());
+    return f.good(); // 👈 若檔案為 0 位元組或權限受限，good() 可能回傳 false
+}
+
 int main() {
     auto t_start = Clock::now();
 
+    std::remove(TEST_DB);
+    std::remove("ez_full_stress_dx_code.edx");
+    std::remove("ez_full_stress_dx_date.edx");
+    
     /* Target Field Definition Table (FDT) */
     std::vector<EZ_FIELD_NODE> fdt = {
         { "date",         'C', 10, 0 }, 
@@ -249,7 +259,7 @@ int main() {
     std::cout << "=== EDB 2.0 Physical Stress Test (C++ OO FFI Version) ===" << std::endl;
 
     /* Create Database File if it doesn't exist */
-    if (!file_exists(TEST_DB)) {
+    if (!ezfile_exists(TEST_DB)) {
         if (!ez::EzDatabase::create_table(TEST_DB, fdt)) {
             std::cerr << "[ERROR] ez_dbcreate failed!" << std::endl;
             return -1;
@@ -274,7 +284,7 @@ int main() {
                   << " | Time: " << std::fixed << std::setprecision(3) << get_elapsed_ms(idx_start, idx_end) << " ms\n";
 
         /* Index Seek & Rolling Read Test */
-        if (db.seek_by_tag("idx_code", "0050")) {
+        if (db.seek_by_tag("idx_code", "2330")) {
             DAILY_RECORD buf;
             int count = 0;
             uint32_t rec_size = db.get_record_size();
@@ -284,7 +294,7 @@ int main() {
 
                 while (db.get_record(record_payload.data(), rec_size, false)) {
                     data_to_rec(record_payload.data(), &buf);
-                    if (std::strncmp(buf.code, "0050", 4) != 0) break;
+                    if (std::strncmp(buf.code, "2330", 4) != 0) break;
 
                     dump_daily_record(&buf);
                     count++;
@@ -292,7 +302,7 @@ int main() {
                     std::memset(record_payload.data(), 0, record_payload.size());
                     if (!db.skip(1)) break;
                 }
-                std::cout << ">>> 0050 Rolling Read Count: " << count << std::endl;
+                std::cout << ">>> 2330 Rolling Read Count: " << count << std::endl;
             }
         }
 

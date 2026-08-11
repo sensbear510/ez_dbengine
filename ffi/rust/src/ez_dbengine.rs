@@ -1,5 +1,6 @@
 //! ez_dbengine.rs - High-Level Safe Rust Binding for EDB 2.0 Engine
 //! Encapsulated with Flutter-like OOP design and idiomatic Rust standards.
+//! Complete 1:1 C-FFI Mapping aligned with ez_engine.h & ez_relation_mgr.h
 //! 
 #![allow(dead_code, unused_imports, non_camel_case_types)]
 
@@ -10,18 +11,22 @@ use std::path::Path;
 // =============================================================================
 // 1. Raw C-FFI Binding Definitions (Hidden Module)
 // =============================================================================
-mod ffi {
+pub mod ffi {
     use super::*;
 
+    /// 64-Byte Physical FDT Field Node Struct
     #[repr(C, packed)]
     pub struct RawFieldNode {
-        pub name: [u8; 52],   /* 52 Bytes UTF-8 Field Name */
-        pub type_: u8,        /* 1 Byte Data Type ('C', 'N', etc.) */
-        pub len: u32,         /* 4 Bytes Physical Length */
-        pub dec: u8,          /* 1 Byte Decimal Places */
-        pub reserved: [u8; 6], /* 6 Bytes Alignment Padding */
+        pub name: [u8; 52],      /* 52 Bytes UTF-8 Field Name */
+        pub type_: u8,           /* 1 Byte Data Type ('C', 'N', etc.) */
+        pub len: u32,            /* 4 Bytes Physical Length */
+        pub dec: u8,             /* 1 Byte Decimal Places */
+        pub storage: u8,         /* 1 Byte Storage Type (0: Inline) */
+        pub offset: u32,         /* 4 Bytes Start Offset */
+        pub zbf_sequence: u8,    /* 1 Byte Padding */
     }
 
+    /// 152-Byte Migrate / Recovery Report Structure
     #[repr(C, packed)]
     pub struct RawMigrateReport {
         pub status: u32,
@@ -31,6 +36,16 @@ mod ffi {
         pub message: [u8; 128],
     }
 
+    /// Tag Metadata Descriptor
+    #[repr(C, packed)]
+    pub struct RawTagInfo {
+        pub tag_name: [u8; 48],
+        pub expression: [u8; 128],
+        pub is_unique: u8,
+        pub slot_id: u32,
+    }
+
+    /// Relation Projection Node Descriptor
     #[repr(C, packed)]
     pub struct RawRlNodeDesc {
         pub ebf_index: u16,
@@ -38,6 +53,7 @@ mod ffi {
         pub alias_name: [u8; 52],
     }
 
+    /// Relation Foreign Key Link Descriptor
     #[repr(C, packed)]
     pub struct RawRlLinkDesc {
         pub parent_ebf_index: u16,
@@ -48,6 +64,7 @@ mod ffi {
         pub child_tag_name: [u8; 48],
     }
 
+    /// Relation View Definition Descriptor
     #[repr(C, packed)]
     pub struct RawRlViewDesc {
         pub relation_name: *const c_char,
@@ -60,6 +77,7 @@ mod ffi {
         pub link_count: u16,
     }
 
+    /// .ERL View Binary File Header Layout
     #[repr(C, packed)]
     pub struct RawErlFileHeader {
         pub magic: u32,
@@ -70,13 +88,13 @@ mod ffi {
         pub relation_name: [u8; 64],
     }
 
-    // Observer callback signature definition
+    /// Observer callback signature definition
     pub type ObserverCallback = Option<
         extern "C" fn(slot: u32, event: u32, offset: u64, len: u32, buffer: *const c_void),
     >;
 
     extern "C" {
-        // Group A: Database & File Lifecycle Management
+        // --- Group A: Database & Lifecycle Management ---
         pub fn ez_dbcreate(path: *const c_char, map: *const RawFieldNode) -> i32;
         pub fn ez_dbalter(h: u64, path: *const c_char, new_map: *const RawFieldNode, report: *mut RawMigrateReport) -> i32;
         pub fn ez_db_reconstruct(h: u64, path: *const c_char, report: *mut RawMigrateReport) -> i32;
@@ -85,7 +103,7 @@ mod ffi {
         pub fn ez_dbclose_all() -> i32;
         pub fn ez_db_set_vacumm(h: u64, threshold: f32, min_deleted: u32);
 
-        // Group B: Cursor Navigation & Status Metrics
+        // --- Group B: Cursor Navigation & Status Metrics ---
         pub fn ez_dbgotop(h: u64) -> i32;
         pub fn ez_dbgobottom(h: u64) -> i32;
         pub fn ez_dbskip(h: u64, n: i32) -> i32;
@@ -100,7 +118,9 @@ mod ffi {
         pub fn get_record_count(h: u64) -> u64;
         pub fn get_current_rec(h: u64) -> u64;
 
-        // Group C: Data Manipulation & Search Operations
+        // --- Group C: Search & Data Manipulation ---
+        pub fn ez_dbseek_by_tag(h: u64, tag_name: *const c_char, ...) -> i32;
+        pub fn ez_dbseek_by_tag_id(h: u64, tag_id: u32, ...) -> i32;
         pub fn ez_dbseek_by_tag_array(h: u64, tag_name: *const c_char, values: *const *const c_void) -> i32;
         pub fn ez_dbseek_by_tag_id_array(h: u64, tag_id: u32, values: *const *const c_void) -> i32;
         pub fn ez_dblocate(h: u64, fieldname: *const c_char, target_value: *const c_void, partial_match: bool) -> i32;
@@ -118,24 +138,27 @@ mod ffi {
         pub fn ez_dbzap(h: u64) -> i32;
         pub fn ez_dbcommit(h: u64) -> i32;
 
-        // Group E & F: Schema Reflection & Vector Batch Read
+        // --- Group E & F: Schema Reflection & Batch Reading ---
+        pub fn ez_db_verify_schema(wa: *mut c_void, expected_hash: u32) -> i32;
         pub fn ez_db_get_field_names(h: u64, out_buf: *mut c_char, buf_size: u32, delim: *const c_char) -> i32;
         pub fn ez_dbgetfdt(h: u64) -> *const RawFieldNode;
+        pub fn ez_dbget_tags(h: u64) -> *const RawTagInfo;
         pub fn ez_dbget_delete_count(h: u64) -> u64;
+
+        pub fn _platform_write_raw(hFile: *mut c_void, offset: u64, buf: *const c_void, len: u32) -> i32;
+        pub fn ez_db_mount_index(h: u64, edx_path: *const c_char, slot_id: u32) -> i32;
         pub fn ez_db_get_record_vector(h: u64, out_struct_array: *mut c_void, p_count: *mut u32, struct_size: u32, strip_str: bool, include_deleted: bool) -> i32;
 
-        // Group F-2: Index & Tag Operations
-        pub fn ez_db_mount_index(h: u64, edx_path: *const c_char, slot_id: u32) -> i32;
         pub fn ez_dbcreate_index(h: u64, tag_name: *const c_char, fields_str: *const c_char, is_unique: bool) -> i32;
         pub fn ez_dbpurge_duplicates(h: u64, tag_id: u32, keep_row_id: u64) -> i32;
         pub fn ez_dbextract_duplicates(h: u64, tag_id: u32) -> i32;
 
-        // Group G: Debug & Observation
+        // --- Group G: Observation & Debugging ---
         pub fn ez_set_state_observer(cb: ObserverCallback);
         pub fn ez_db_debug_dump_workarea(h: u64);
         pub fn ez_db_dump_record(h: u64, record_payload: *const c_void);
 
-        // Relation Studio Subsystem APIs (ez_relation_mgr.h)
+        // --- Relation Studio Subsystem APIs (ez_relation_mgr.h) ---
         pub fn ez_rl_mgr_init() -> i32;
         pub fn ez_rl_mgr_cleanup() -> i32;
         pub fn ez_rl_build_view(desc: *const RawRlViewDesc) -> u64;
@@ -244,7 +267,9 @@ impl FieldDefinition {
             type_: self.field_type.to_code(),
             len: self.length,
             dec: self.decimals,
-            reserved: [0u8; 6],
+            storage: 0,
+            offset: 0,
+            zbf_sequence: 0,
         }
     }
 }
@@ -388,7 +413,10 @@ impl EzDbEngine {
         let path_str = file_path.as_ref().to_str().ok_or(EzDbError::StringConversionError)?;
         let c_filename = CString::new(path_str).map_err(|_| EzDbError::StringConversionError)?;
 
-        let raw_fdt: Vec<ffi::RawFieldNode> = schema.iter().map(|f| f.to_raw()).collect();
+        let mut raw_fdt: Vec<ffi::RawFieldNode> = schema.iter().map(|f| f.to_raw()).collect();
+        // 🎯 補上全 0 Terminal Node 哨兵，告知 C 引擎 Schema 在此結束
+        raw_fdt.push(unsafe { std::mem::zeroed() });
+
         let status = unsafe { ffi::ez_dbcreate(c_filename.as_ptr(), raw_fdt.as_ptr()) };
         if status == 0 {
             Ok(())
@@ -524,7 +552,8 @@ impl EzDbEngine {
     pub fn alter_schema(&self, new_path: impl AsRef<Path>, new_fields: &[FieldDefinition]) -> Result<MigrateReport, EzDbError> {
         let path_str = new_path.as_ref().to_str().ok_or(EzDbError::StringConversionError)?;
         let c_path = CString::new(path_str).map_err(|_| EzDbError::StringConversionError)?;
-        let raw_fdt: Vec<ffi::RawFieldNode> = new_fields.iter().map(|f| f.to_raw()).collect();
+        let mut raw_fdt: Vec<ffi::RawFieldNode> = new_fields.iter().map(|f| f.to_raw()).collect();
+        raw_fdt.push(unsafe { std::mem::zeroed() }); // 補上 Terminal Node
 
         let mut raw_report = unsafe { std::mem::zeroed::<ffi::RawMigrateReport>() };
         let status = unsafe { ffi::ez_dbalter(self.handle, c_path.as_ptr(), raw_fdt.as_ptr(), &mut raw_report) };
@@ -641,7 +670,7 @@ impl EzDbEngine {
 
     pub fn get_field_names(&self, delimiter: &str) -> Result<String, EzDbError> {
         let c_delim = CString::new(delimiter).map_err(|_| EzDbError::StringConversionError)?;
-        let mut buf = vec![0c_char; 2048];
+        let mut buf = vec![0 as c_char; 2048]; // 🎯 已修正為 0 as c_char
 
         let status = unsafe {
             ffi::ez_db_get_field_names(self.handle, buf.as_mut_ptr(), 2048, c_delim.as_ptr())
@@ -785,6 +814,31 @@ impl EzDbEngine {
                 c_val.as_ptr() as *const c_void,
                 partial_match,
             )
+        };
+        self.check_status(status)
+    }
+
+    pub fn seek_by_tag(&self, tag_name: &str, keys: &[&str]) -> Result<(), EzDbError> {
+        let c_tag = CString::new(tag_name).map_err(|_| EzDbError::StringConversionError)?;
+        let c_keys: Result<Vec<CString>, _> = keys.iter().map(|&k| CString::new(k)).collect();
+        let c_keys = c_keys.map_err(|_| EzDbError::StringConversionError)?;
+
+        let ptrs: Vec<*const c_void> = c_keys.iter().map(|k| k.as_ptr() as *const c_void).collect();
+
+        let status = unsafe {
+            ffi::ez_dbseek_by_tag_array(self.handle, c_tag.as_ptr(), ptrs.as_ptr())
+        };
+        self.check_status(status)
+    }
+
+    pub fn seek_by_tag_id(&self, tag_id: u32, keys: &[&str]) -> Result<(), EzDbError> {
+        let c_keys: Result<Vec<CString>, _> = keys.iter().map(|&k| CString::new(k)).collect();
+        let c_keys = c_keys.map_err(|_| EzDbError::StringConversionError)?;
+
+        let ptrs: Vec<*const c_void> = c_keys.iter().map(|k| k.as_ptr() as *const c_void).collect();
+
+        let status = unsafe {
+            ffi::ez_dbseek_by_tag_id_array(self.handle, tag_id, ptrs.as_ptr())
         };
         self.check_status(status)
     }

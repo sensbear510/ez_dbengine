@@ -75,6 +75,15 @@ namespace EzDbEngineBenchmark
     // -----------------------------------------------------------------
     internal static class NativeEngine
     {
+        /*
+        #if DEBUG
+            // 🟢 Debug 模式：明確載入 debug 目錄下的 DLL
+            private const string LIB_NAME = "debug/ez_dbengine.dll";
+        #else
+            // 🔴 Release 模式：明確載入 release 目錄下的 DLL
+            private const string LIB_NAME = "release/ez_dbengine.dll";
+        #endif
+        */
         private const string LIB_NAME = "ez_dbengine"; // 自動匹配 ez_dbengine.dll 或 libez_dbengine.so
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
@@ -120,9 +129,42 @@ namespace EzDbEngineBenchmark
         private const string CSV_FILE = "daily_2026-03-19.csv";
         private const int NUM_THREADS = 4;
 
+        static Program()
+        {
+            NativeLibrary.SetDllImportResolver(typeof(NativeEngine).Assembly, (libraryName, assembly, searchPath) =>
+            {
+                if (libraryName == "ez_dbengine")
+                {
+                    string subDir = "release";
+#if DEBUG
+                    subDir = "debug";
+#endif
+                    string extension = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? ".dll" : ".so";
+                    string fileName = $"ez_dbengine{extension}";
+
+                    // 1. 優先尋找當前工作目錄下的 subDir (例如 ffi/cs/debug/ez_dbengine.dll)
+                    string pathFromCwd = Path.Combine(Directory.GetCurrentDirectory(), subDir, fileName);
+                    if (File.Exists(pathFromCwd)) return NativeLibrary.Load(pathFromCwd);
+
+                    // 2. 備援尋找 BaseDirectory 下的 subDir
+                    string pathFromBase = Path.Combine(AppContext.BaseDirectory, subDir, fileName);
+                    if (File.Exists(pathFromBase)) return NativeLibrary.Load(pathFromBase);
+
+                    // 3. 備援直接尋找 BaseDirectory 同級目錄 (若 .csproj 已將 OutputPath 設為 debug/ 或 release/)
+                    string pathDirect = Path.Combine(AppContext.BaseDirectory, fileName);
+                    if (File.Exists(pathDirect)) return NativeLibrary.Load(pathDirect);
+                }
+                return IntPtr.Zero;
+            });
+        }
+
         static void Main(string[] args)
         {
             Console.WriteLine("=== EDB 2.0 C# (.NET 9) Physical Stress Master & Benchmark ===");
+
+            if (File.Exists(TEST_DB)) File.Delete(TEST_DB);
+            if (File.Exists("ez_full_stress_dx_code.edx")) File.Delete("ez_full_stress_dx_code.edx");
+            if (File.Exists("ez_full_stress_dx_date.edx")) File.Delete("ez_full_stress_dx_date.edx");
 
             Stopwatch totalSw = Stopwatch.StartNew();
 

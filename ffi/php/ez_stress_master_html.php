@@ -79,6 +79,14 @@ if (isset($_GET['action'])) {
         exit;
     }
 
+    $files = ['ez_full_stress.ebf', 'ez_full_stress_dx_code.edx', 'ez_full_stress_dx_date.edx'];
+
+    foreach ($files as $file) {     
+        if (file_exists($file)) {            
+            unlink($file);
+        }
+    }
+
     try {
         // 初始化 FFI
         $ffi = FFI::cdef("

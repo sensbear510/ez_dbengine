@@ -11,7 +11,7 @@
       <FullPath>C:\Users\user\work\ez_dbengine\build_win\bin\Release\ez_stress_master.exe</FullPath>
     </ProjectOutput>
     <ProjectOutput>
-      <FullPath>C:\Users\user\work\ez_dbengine\ffi\cpp\ez_stress_master_cpp.exe</FullPath>
+      <FullPath>C:\Users\user\work\ez_dbengine\ffi\cpp\release\ez_stress_master_cpp.exe</FullPath>
     </ProjectOutput>
     <ProjectOutput>
       <FullPath>C:\Users\user\work\ez_dbengine\build_win\x64\Release\ALL_BUILD</FullPath>

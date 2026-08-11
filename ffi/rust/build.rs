@@ -1,3 +1,4 @@
+// execute : cargo run --release
 fn main() {
     println!("cargo:rustc-link-search=native=.");
     println!("cargo:rustc-link-search=native=../../build_win/Debug");

@@ -63,7 +63,7 @@ typedef struct {
  * Precision Execution Tracker: Aligned with C11 variadic macro syntax.
  * Captures execution status and physical time cost for each API call.
  */
-#define TRACE_EXEC(h, func, ...) do { \
+/*#define TRACE_EXEC(h, func, ...) do { \
     EZ_TICK ts, te; \
     get_tick(&ts); \
     EZ_STATUS res = func(h, ##__VA_ARGS__); \
@@ -71,7 +71,30 @@ typedef struct {
     dbg_print("<<< %-18s | Res: %d | Time: %10.3f ms\n", #func, (int)res, get_ms(ts, te)); \
     (void)res; \
 } while(0)
+*/
 
+#ifdef _WIN32
+    #define ez_sleep_ms(ms) Sleep(ms)
+#else
+    #define ez_sleep_ms(ms) usleep((ms) * 1000)
+#endif
+
+static EZ_TICK   _g_trace_ts, _g_trace_te;
+
+static void _trace_start(void) {
+    get_tick(&_g_trace_ts);
+}
+
+static EZ_STATUS _trace_end(const char* func_name, EZ_STATUS res) {
+    (void)func_name;
+    get_tick(&_g_trace_te);
+    dbg_print("%18s Res=%d Time=%10.3f ms\n", func_name, (int)res, get_ms(_g_trace_ts, _g_trace_te));
+    return res;
+}
+
+#define TRACE_EXEC(h, func, ...) \
+    (_trace_start(), _trace_end(#func, func(h, ##__VA_ARGS__)))
+    
 ez_pchar get_current_dir(char* buffer, size_t max_len) {
     return GetCurrentDir(buffer, (int)max_len);
 }
@@ -360,7 +383,8 @@ void test_verify_vector_batch_read(u64 h, u32 req_count) {
     ez_dbgotop(h);
     
     /* Execute physical vectorized batch extraction */
-    EZ_STATUS status = ez_db_get_record_vector(h, vector_buf, &actual_count, rec_size, ez_false, ez_false);
+    EZ_STATUS status = TRACE_EXEC(h,ez_db_get_record_vector,vector_buf, &actual_count, rec_size, ez_false, ez_false);
+    //EZ_STATUS status = ez_db_get_record_vector(h, vector_buf, &actual_count, rec_size, ez_false, ez_false);
     
     dbg_print("  ├─► Requested Vector Count : %u", req_count);
     dbg_print("  ├─► Actual Extracted Count : %u", actual_count);
@@ -398,12 +422,12 @@ void test_verify_delete_and_pack(u64 h) {
     ez_dbdelete(h);
     
     u64 post_del_cnt = ez_dbget_delete_count(h);
-    ez_bool is_deleted = ez_dbdeleted(h);
+    ez_bool is_deleted = TRACE_EXEC(h,ez_dbdeleted);
     dbg_print("  ├─► Post Delete Count   : %llu (Is Rec #2 Deleted: %s)", 
               post_del_cnt, is_deleted ? "TRUE" : "FALSE");
 
     /* Restore deleted status for test integrity */
-    ez_dbrecall(h);
+    TRACE_EXEC(h,ez_dbrecall);
     dbg_print("  └─► Post Recall Count   : %llu", ez_dbget_delete_count(h));
     (void)post_del_cnt;(void)is_deleted;(void)initial_del_cnt;
 }
@@ -416,7 +440,8 @@ void test_verify_tags(u64 h,ez_bool create_edx) {
     dbg_print("\n=== [TEST 4] EDX Index Tag Reflection & Verification ===");
 
     /* 0. Locate function test */
-    EZ_STATUS locate_res = ez_dblocate(h, "code", "2330",false);   
+    
+    EZ_STATUS locate_res = TRACE_EXEC(h,ez_dblocate,"code", "2330",false);   
     dbg_print("  ├─► Locate ('code', '2330') Result -> Status: %d (%s)", 
               locate_res, locate_res == EZ_SUCCESS ? "FOUND" : "NOT FOUND");
     if (locate_res == EZ_SUCCESS) {
@@ -440,23 +465,25 @@ void test_verify_tags(u64 h,ez_bool create_edx) {
 
     /* 1. Create primary and secondary index tags */
     if (create_edx) {
-        EZ_STATUS status1 = ez_dbcreate_index(h, "idx_code", "code", ez_true);
-        EZ_STATUS status2 = ez_dbcreate_index(h, "idx_date", "date", ez_false);
+        ez_sleep_ms(100);
+        EZ_STATUS status1 = TRACE_EXEC(h,ez_dbcreate_index, "idx_code", "code", ez_true);
+        ez_sleep_ms(100);
+        EZ_STATUS status2 = TRACE_EXEC(h,ez_dbcreate_index, "idx_date", "date", ez_false);
 
         dbg_print("  ├─► ez_dbcreate_index ('idx_code', 'code', unique=1) -> Status: %d", status1);
         dbg_print("  ├─► ez_dbcreate_index ('idx_date', 'date', unique=0) -> Status: %d", status2);
         (void)status1; (void)status2;
     }
     /* 2. Verify Index Seek via Tag Name */
-    EZ_STATUS seek_code_res = ez_dbseek_by_tag(h, "idx_code", "0050");
+    EZ_STATUS seek_code_res = TRACE_EXEC(h,ez_dbseek_by_tag, "idx_code", "0050");
     dbg_print("  ├─► Tag Seek ('idx_code', '0050') Result -> Status: %d (%s)", 
               seek_code_res, seek_code_res == EZ_SUCCESS ? "FOUND" : "NOT FOUND");
 
-    seek_code_res = ez_dbseek_by_tag(h, "idx_code", "2330");
+    seek_code_res = TRACE_EXEC(h,ez_dbseek_by_tag, "idx_code", "2330");
     dbg_print("  ├─► Tag Seek ('idx_code', '2330') Result -> Status: %d (%s)", 
               seek_code_res, seek_code_res == EZ_SUCCESS ? "FOUND" : "NOT FOUND");
 
-    EZ_STATUS seek_date_res = ez_dbseek_by_tag(h, "idx_date", "2026-03-19");
+    EZ_STATUS seek_date_res = TRACE_EXEC(h,ez_dbseek_by_tag,"idx_date", "2026-03-19");
     dbg_print("  └─► Tag Seek ('idx_date', '2026-03-19') Result -> Status: %d (%s)", 
               seek_date_res, seek_date_res == EZ_SUCCESS ? "FOUND" : "NOT FOUND");
     (void)seek_date_res;
@@ -465,7 +492,7 @@ void test_verify_tags(u64 h,ez_bool create_edx) {
         char *record_buf = (char *)malloc(rec_size);
         if (record_buf) {
             memset(record_buf, 0, rec_size);
-            if (ez_get_record(h, record_buf, rec_size, false) == EZ_SUCCESS) {
+            if (TRACE_EXEC(h,ez_get_record,record_buf, rec_size, false) == EZ_SUCCESS) {
                 DAILY_RECORD buf;
                 data_to_rec(record_buf, &buf);
                 dbg_print("\n  [Tag Seek Hit Result]");
@@ -476,7 +503,8 @@ void test_verify_tags(u64 h,ez_bool create_edx) {
             free(record_buf);
         }
     }
-    locate_res = ez_dblocate(h, "code", "2330",true);   
+    ez_dbgotop(h);
+    locate_res = TRACE_EXEC(h,ez_dblocate,"code", "2330",true);   
     dbg_print("  ├─► Partial match locate ('code', '2330') Result -> Status: %d (%s)", 
               locate_res, locate_res == EZ_SUCCESS ? "FOUND" : "NOT FOUND");
     if (locate_res == EZ_SUCCESS) {
@@ -484,7 +512,7 @@ void test_verify_tags(u64 h,ez_bool create_edx) {
         char *record_buf = (char *)malloc(rec_size);
         if (record_buf) {
             memset(record_buf, 0, rec_size);
-            if (ez_get_record(h, record_buf, rec_size, false) == EZ_SUCCESS) {
+            if (TRACE_EXEC(h,ez_get_record, record_buf, rec_size, false) == EZ_SUCCESS) {
                 DAILY_RECORD buf;
                 data_to_rec(record_buf, &buf);
                 dbg_print("\n  [Tag Locate Hit Result]");
@@ -503,6 +531,11 @@ FILE* g_debug_log_out = NULL;
 int main() {
     EZ_MIGRATE_REPORT m_rep;
     EZ_TICK t_start, t_end;
+
+    remove(TEST_DB);
+    remove("ez_full_stress_dx_code.edx");
+    remove("ez_full_stress_dx_date.edx");
+
     get_tick(&t_start);    
 
     EZ_FIELD_NODE fdt[] = {
@@ -541,7 +574,7 @@ int main() {
     }
 
     /* Step 1: 4-Bucket Multi-thread Data Ingestion */
-    //run_4bucket_stress_test(h, CSV_FILE);
+    run_4bucket_stress_test(h, CSV_FILE);
 
     /* Step 2: FDT Schema Reflection & Metrics */
     test_verify_fdt_and_metrics(h);
@@ -550,10 +583,10 @@ int main() {
     test_verify_vector_batch_read(h, 200);
 
     /* Step 4: Soft Delete & Recall Verification */
-    //test_verify_delete_and_pack(h);cd
+    test_verify_delete_and_pack(h);
 
     /* Step 5: EDX Index Tag Creation & Tag Seek Inspection */
-    test_verify_tags(h,false);
+    test_verify_tags(h,true);
 
     /* Step 6: Close All WorkAreas */
     ez_dbclose_all();

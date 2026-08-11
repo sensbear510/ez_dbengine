@@ -3,6 +3,7 @@
 ![Language](https://img.shields.io/badge/Language-C%2F%2B%2B-blue.svg)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android%20%7C%20macOS-lightgrey.svg)
 ![Architecture](https://img.shields.io/badge/Arch-64--bit-critical.svg)
+![FFI Support](https://img.shields.io/badge/FFI-C%2B%2B%20%7C%20C%23%20%7C%20Rust%20%7C%20Python%20%7C%20Node.js%20%7C%20PHP%20%7C%20Flutter-brightgreen.svg)
 
 **ez_dbengine** is a Lock-Free High-Throughput Embedded Storage Kernel written in pure C/C++. Engineered for extreme I/O performance and seamless cross-platform FFI integration (e.g., Flutter/Dart, Python), it is an ideal choice for both Edge AI data processing and high-concurrency Host-server deployments.
 
@@ -13,6 +14,52 @@ Moving beyond the limitations of traditional synchronous desktop databases, this
 📄 **License**
 Copyright (C) 2026 CHI HSIUNG YANG (楊啟雄). Licensed under the MIT License.
 You are free to use, modify, and commercialize this software, provided that the original copyright notice is retained.
+
+---
+
+## 🎨 ezDBUtility (DBU) Visual Management Suite
+
+The newly introduced GUI management suite **`ezDBUtility`** integrates database schema evolution, Tag index design, physical data grid editing, and Relation Studio multi-table join previews:
+
+| Screen Name | Screen Preview | Feature Description |
+| :--- | :---: | :--- |
+| **Startup Splash Screen** | <img src="docs/dbu_gui01.jpg" width="220" /> | Loads the EBF 2.0 engine core and performs environment checks. |
+| **Schema & Tag Management** | <img src="docs/dbu_gui02.png" width="220" /> | Visually edit `EZ_FIELD_NODE` field types and multiple EDX index Tags. |
+| **Relation Studio (View Builder)** | <img src="docs/dbu_gui03.png" width="220" /> | Declarative JOIN condition builder with custom vector projections and `.ERL` export support. |
+| **Data Grid Entity Editor** | <img src="docs/dbu_gui04.png" width="220" /> | Supports fast location with `Ctrl+F`, row-level deletion (DEL), and highlight views. |
+
+---
+
+## 🛠️ Cross-Platform FFI Interfaces & DBU Suite
+
+`ez_dbengine` provides a complete DBU suite and multi-language bindings, enabling various tech stacks to seamlessly access the extreme physical performance of the underlying C engine:
+
+<pre><code>ffi/
+├── cpp/            # C++ Native Client & FFI Class Wrapper
+├── cs/             # C# (.NET 9) P/Invoke SDK & DllImport Resolver
+├── flutter/        # Flutter / Dart FFI GUI Dashboard (ezDBUtility)
+├── node.js/        # Node.js (ffi-napi / koffi) Native Binding
+├── php/            # PHP FFI Web Application & Admin Dashboard
+├── python/         # Python ctypes High-Level Object Wrapper
+└── rust/           # Rust Safe FFI Binding (RAII Drop & Struct Alignment)
+</code></pre>
+
+---
+
+## 📊 Multi-Language FFI Benchmark (4-Bucket Physical Ingestion)
+
+All benchmarks are evaluated under the same 4-Bucket parallel ingestion and physical disk file writing (`daily_2026-03-19.csv`, 46,173 records):
+
+| Language / Framework | Interface Mode | Total Records | Execution Time (ms) | Throughput (TPS) | Benchmark Screenshot |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **C Core (Native)** | Direct C Call | 46,173 | **1,031.46 ms** | **44,764.50 TPS** | <img src="docs/test_org.jpg" width="180" /> |
+| **C++ OO** | C++ Wrapper | 46,173 | **1,259.43 ms** | **36,661.79 TPS** | <img src="docs/test_cpp.png" width="180" /> |
+| **Flutter / Dart** | Dart FFI Isolate | 46,173 | **1,612.16 ms** | **28,640.42 TPS** | <img src="docs/test_flutter.png" width="180" /> |
+| **Python** | `ctypes` FFI | 46,173 | **2,138.12 ms** | **21,595.05 TPS** | <img src="docs/test_python.jpg" width="180" /> |
+| **C# (.NET 9)** | P/Invoke Native | 46,173 | **2,764.37 ms** | **16,702.88 TPS** | <img src="docs/test_cs.png" width="180" /> |
+| **Node.js** | Native FFI | 46,173 | **3,328.90 ms** | **13,870.35 TPS** | <img src="docs/node.js.png" width="180" /> |
+| **Rust** | Safe FFI Wrapper | 46,173 | **3,314.78 ms** | **13,929.41 TPS** | <img src="docs/test_rust.png" width="180" /> |
+| **PHP (Web UI)** | PHP FFI + Dash | 46,173 | **3,815.17 ms** | **12,102.46 TPS** | <img src="docs/test_php.jpg" width="180" /> |
 
 ---
 
@@ -33,6 +80,8 @@ A major pain point in traditional file-based databases is frequent index corrupt
 * **macOS / iOS:** Supports `kqueue` and `POSIX aio`.
 
 Through a **64-Slot Ring Buffer** and a **Lock-free atomic polling mechanism**, it achieves non-blocking data throughput, pushing local data processing speeds to hardware limits.
+
+
 
 ### 📂 Suitable Use Cases
 
@@ -153,6 +202,36 @@ Each index node (Node) has a fixed length of `Key_Length + 8 Bytes`:
 | `ez_dbcreate_index`   | `INDEX ON`                        | **Tree Creation**: Scans .ebf, sorts keys in memory, and writes to .edx.      |
 | `ez_dbreindex`        | `REINDEX`                         | **Self-Healing**: Rescans .ebf to rebuild all .edx files from scratch.        |
 
+---
+
+## 🔗 Relation Studio Subsystem APIs (ez_relation_mgr.h)
+
+The `ez_dbengine` core includes the **Relation Studio Subsystem**, designed for high-performance multi-table JOIN operations (`LEFT JOIN` / `INNER JOIN`), single and composite foreign key validations, and binary `.ERL` view schema export/import capabilities[cite: 14].
+
+### 1. Declarative Descriptors (Data Structures)
+
+| Descriptor Name | Description |
+| :--- | :--- |
+| `EZ_RL_NODE_DESC` | **Field Projection Descriptor**: Maps source EBF field names to View target alias names (`alias_name`)[cite: 14]. |
+| `EZ_RL_LINK_DESC` | **Foreign Key Link Descriptor**: Defines parent/child EBF key geometries, supporting up to 8 composite key fields[cite: 14]. |
+| `EZ_RL_VIEW_DESC` | **Declarative View Descriptor**: One-shot specification for view name, Join mode, active EBF handles, field projections, and links[cite: 14]. |
+| `EZ_ERL_FILE_HEADER` | **.ERL View File Header**: Stores a 4-byte Magic identifier (`0x004C5245`) along with structural boundary metadata[cite: 14]. |
+
+---
+
+### 2. Relation View Lifecycle & Query APIs
+
+| Function (API) | Functional Correspondence | Description |
+| :--- | :--- | :--- |
+| `ez_rl_mgr_init` | `INIT REL MGR` | Initializes the global Relation Manager subsystem and handle lookup maps[cite: 14]. |
+| `ez_rl_mgr_cleanup` | `CLEANUP REL MGR` | Cleans up and releases all resources allocated by the Relation Manager[cite: 14]. |
+| `ez_rl_build_view` | `CREATE VIEW` | **One-Shot Declarative Builder**: Audits key geometries, registers the view, and returns a Relation Handle (`h_rel`)[cite: 14]. |
+| `ez_rl_destroy_view` | `DROP VIEW` | Destroys the relation view handle and releases internal buffers (aliased by `ez_rl_unregister`)[cite: 14]. |
+| `ez_rl_get_record_vector` | `FETCH VECTOR` | Extracts vectorized stitched record payloads directly from an active relation view[cite: 14]. |
+| `ez_rl_save_view_file` | `EXPORT .ERL` | Exports and serializes an `EZ_RL_VIEW_DESC` layout definition into a binary `.ERL` file[cite: 14]. |
+| `ez_rl_load_view_file` | `IMPORT .ERL` | Reads an `.ERL` file and dynamically binds it to active EBF handles to spawn a relation view instance[cite: 14]. |
+
+---
 
 Physical Resource Lifecycle 
 
@@ -214,9 +293,11 @@ cmake .. \
   -DANDROID_PLATFORM=android-26
 
 ## ⚡ Automated Build Scripts (Recommended)
+
 To streamline the compilation pipeline, we provide out-of-the-box automated build scripts. You can directly execute these to bypass manual CMake configurations and trigger the build processes automatically:
 Windows & Android: Run build_windows_android.bat
 Linux: Run build_linux.sh
+
 
 ** 💡 Expert Build TipsWindows Configuration: 
 If you are performing a clean build for the first time, you can also use cmake -S . -B build_win to initialize the build folder before running the build command.

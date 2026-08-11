@@ -80,15 +80,26 @@ echo 📦 Copying build artifacts and test data to FFI directories...
 
 for %%D in (ffi\cpp ffi\cs ffi\node.js ffi\php ffi\python ffi\rust ffi\webassembly) do (
     if not exist "%%D" mkdir "%%D"
-    if exist "build_win\bin\Release\ez_dbengine.dll" copy /y "build_win\bin\Release\ez_dbengine.dll" "%%D\" >nul
-    if exist "build_win\lib\Release\ez_dbengine.lib" copy /y "build_win\lib\Release\ez_dbengine.lib" "%%D\" >nul
-    if exist "build_linux\lib\libez_dbengine.so"     copy /y "build_linux\lib\libez_dbengine.so"     "%%D\" >nul
-    if exist "daily_2026-03-19.csv"                 copy /y "daily_2026-03-19.csv"                 "%%D\" >nul
+    if not exist "%%D\debug" mkdir "%%D\debug"
+    if not exist "%%D\release" mkdir "%%D\release"
+    :: 🟢 派發 Debug 資源
+    if exist "build_win\bin\Debug\ez_dbengine.dll" copy /y "build_win\bin\Debug\ez_dbengine.dll" "%%D\debug\" >nul
+    if exist "build_win\lib\Debug\ez_dbengine.lib" copy /y "build_win\lib\Debug\ez_dbengine.lib" "%%D\debug\" >nul
+    if exist "build_linux\lib\libez_dbengine.so"     copy /y "build_linux\lib\libez_dbengine.so"     "%%D\debug\" >nul
+    if exist "daily_2026-03-19.csv"                 copy /y "daily_2026-03-19.csv"                 "%%D\debug\" >nul
+
+    :: 🔴 派發 Release 資源
+    if exist "build_win\bin\Release\ez_dbengine.dll" copy /y "build_win\bin\Release\ez_dbengine.dll" "%%D\release\" >nul
+    if exist "build_win\lib\Release\ez_dbengine.lib" copy /y "build_win\lib\Release\ez_dbengine.lib" "%%D\release\" >nul
+    if exist "build_linux\lib\libez_dbengine.so"     copy /y "build_linux\lib\libez_dbengine.so"     "%%D\release\" >nul
+    if exist "daily_2026-03-19.csv"                 copy /y "daily_2026-03-19.csv"                 "%%D\release\" >nul
+    :: 🟠 派發 Source 資源
     if exist "source\ez_engine.h"                 copy /y "source\ez_engine.h"                 "%%D\" >nul
     if exist "source\ez_relation_mgr.h"           copy /y "source\ez_relation_mgr.h"                 "%%D\" >nul
 )
-if exist "build_win\bin\Release\ez_dbengine.dll" copy /y "build_win\bin\Release\ez_dbengine.dll" "dbu\gui\windows" >nul
-if exist "build_win\bin\Release\ez_dbengine.dll" copy /y "build_win\bin\Release\ez_dbengine.dll" "dbu\cli\" >nul
+:: 🟤 派發 DBU 資源
+if exist "build_win\bin\Debug\ez_dbengine.dll" copy /y "build_win\bin\Debug\ez_dbengine.dll" "dbu\gui\windows" >nul
+if exist "build_win\bin\Debug\ez_dbengine.dll" copy /y "build_win\bin\Debug\ez_dbengine.dll" "dbu\cli\" >nul
 echo -----------------------------------------------
 echo ✨ All files copied and overwrite completed!
 echo -----------------------------------------------

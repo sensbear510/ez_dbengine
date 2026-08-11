@@ -8,6 +8,7 @@ import time
 import threading
 from dataclasses import dataclass
 from typing import List, Optional
+from pathlib import Path
 
 # --- [1. Base directory set directly to ffi/python/] ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -184,6 +185,16 @@ def run_4bucket_stress_test(db: EzDBEngine, csv_filename: str):
 
 
 def main():
+    
+    #定義檔案路徑
+    ebffile_path = Path(TEST_DB)
+    edxfile_path1 = Path(os.path.join(BASE_DIR, "ez_full_stress_idx_code.edx"))
+    edxfile_path2 = Path(os.path.join(BASE_DIR, "ez_full_stress_idx_date.edx"))
+
+    Path(ebffile_path).unlink(missing_ok=True)    
+    Path(edxfile_path1).unlink(missing_ok=True)
+    Path(edxfile_path2).unlink(missing_ok=True)   
+
     t_start = time.perf_counter()
 
     # Target Field Definition Table (FDT) for Stress Test

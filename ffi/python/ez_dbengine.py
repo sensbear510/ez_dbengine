@@ -27,13 +27,14 @@ class _EZ_FIELD_NODE(ctypes.Structure):
     """64-Byte Physical FDT Field Node"""
     _pack_ = 1
     _fields_ = [
-        ("name", ctypes.c_char * 52),     # 52 Bytes
-        ("type", ctypes.c_char),           # 1 Byte ('C', 'N', 'B', etc.)
-        ("len", ctypes.c_uint32),          # 4 Bytes
-        ("dec", ctypes.c_uint8),           # 1 Byte
-        ("reserved", ctypes.c_uint8 * 6)    # 6 Bytes Alignment Padding
+        ("name", ctypes.c_char * 52),     # 52 Bytes UTF-8 欄位名稱
+        ("type", ctypes.c_uint8),         # 1 Byte Data Type ('C', 'N' 等 ASCII/UTF-8 Byte 碼)
+        ("len", ctypes.c_uint32),         # 4 Bytes Physical Length
+        ("dec", ctypes.c_uint8),          # 1 Byte Decimal Places
+        ("storage", ctypes.c_uint8),      # 1 Byte Storage Type (0: Inline)
+        ("offset", ctypes.c_uint32),      # 4 Bytes Start Offset
+        ("zbf_sequence", ctypes.c_uint8)  # 1 Byte Sequence Padding
     ]
-
 
 class _EZ_MIGRATE_REPORT(ctypes.Structure):
     """152-Byte Migrate / Recovery Report Structure"""
@@ -291,12 +292,15 @@ class Field:
 
     def _to_c_node(self) -> _EZ_FIELD_NODE:
         node = _EZ_FIELD_NODE()
+        # 🎯 全面採用 UTF-8 編碼轉成位元組
         node.name = self.name.encode('utf-8')[:51]
-        node.type = self.type.encode('ascii')[0]
+        node.type = self.type.encode('utf-8')[0]
         node.len = self.length
         node.dec = self.dec
+        node.storage = 0
+        node.offset = 0
+        node.zbf_sequence = 0
         return node
-
 
 class MigrateReport:
     """High-level migration and recovery report class."""
@@ -419,11 +423,12 @@ class EzDBEngine:
     @classmethod
     def create(cls, path: str, fields: List[Field]) -> bool:
         """Create a new database file (.ebf)."""
-        c_fields = (_EZ_FIELD_NODE * len(fields))()
+        # 🎯 陣列長度 +1，最後一個 Node 會自動預設為全 0 (Terminal Node)
+        c_fields = (_EZ_FIELD_NODE * (len(fields) + 1))()
         for i, f in enumerate(fields):
             c_fields[i] = f._to_c_node()
         return _lib.ez_dbcreate(path.encode('utf-8'), c_fields) == 0
-
+    
     @classmethod
     def close_all(cls) -> bool:
         """Close all active WorkAreas globally."""
@@ -502,7 +507,8 @@ class EzDBEngine:
 
     def alter_schema(self, new_path: str, new_fields: List[Field]) -> MigrateReport:
         """Evolve schema definition and migrate data to new structure."""
-        c_fields = (_EZ_FIELD_NODE * len(new_fields))()
+        # 🎯 同樣 +1 補上 Terminal Node
+        c_fields = (_EZ_FIELD_NODE * (len(new_fields) + 1))()
         for i, f in enumerate(new_fields):
             c_fields[i] = f._to_c_node()
         report = _EZ_MIGRATE_REPORT()

@@ -2,9 +2,21 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- 🎯 必須明確指定 TargetFramework (例如 net8.0 或 net9.0，視你安裝的 SDK 而定) -->
     <TargetFramework>net9.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <!-- 🟢 Debug 模式編譯輸出至 debug 資料夾 -->
+    <OutputPath Condition="'$(Configuration)' == 'Debug'">debug\</OutputPath>
+
+    <!-- 🔴 Release 模式編譯輸出至 release 資料夾 -->
+    <OutputPath Condition="'$(Configuration)' == 'Release'">release\</OutputPath>
+
+    <!-- 🎯 關鍵：禁止 .NET 自動在 OutputPath 後面加上 net9.0 子資料夾，確保直接產出在 debug/ 或 release/ 根部 -->
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
   </PropertyGroup>
 
 </Project>

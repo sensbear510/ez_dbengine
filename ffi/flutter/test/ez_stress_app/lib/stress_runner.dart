@@ -1,3 +1,5 @@
+// ignore_for_file: non_constant_identifier_names
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
@@ -58,6 +60,20 @@ class StressRunner {
 
     final ezDb = EzDB();
     const testDb = "ez_full_stress.ebf";
+    const testedx1 = "ez_full_stress_idx_code.edx";
+    const testedx2 = "ez_full_stress_idx_date.edx";
+    final ebf_file = File(testDb);
+    if (await ebf_file.exists()) {
+      await ebf_file.delete();
+    }
+    final edx1_file = File(testedx1);
+    if (await edx1_file.exists()) {
+      await edx1_file.delete();
+    }
+    final edx2_file = File(testedx2);
+    if (await edx2_file.exists()) {
+      await edx2_file.delete();
+    }
 
     log("=== EDB 2.0 Physical Stress Test (Flutter FFI Master) ===");
 
@@ -158,8 +174,8 @@ class StressRunner {
     ezDb.createIndex(dbHandle, "idx_code", "code", isUnique: true);
 
     // 7. 搜尋 0050 並利用你寫的 EzRecordReader 解析內容
-    log("=== 執行 seekByName 搜尋 '0050' ===");
-    if (ezDb.seekByName(dbHandle, "idx_code", ["0050"])) {
+    log("=== 執行 seekByName 搜尋 '2330' ===");
+    if (ezDb.seekByName(dbHandle, "idx_code", ["2330"])) {
       int count = 0;
 
       while (true) {
@@ -168,7 +184,7 @@ class StressRunner {
         if (reader == null) break;
 
         final code = reader.stringAt(10, 12);
-        if (!code.startsWith("0050")) break;
+        if (!code.startsWith("2330")) break;
 
         final date = reader.stringAt(0, 10);
         final name = reader.stringAt(22, 36);
@@ -179,7 +195,7 @@ class StressRunner {
 
         if (ezDb.skip(dbHandle, 1) != 0) break;
       }
-      log(">>> 0050 滾動讀取完成，共找到: $count 筆記錄");
+      log(">>> 2330 滾動讀取完成，共找到: $count 筆記錄");
     }
 
     // 8. 關閉資料庫

@@ -4,6 +4,7 @@
 ![Language](https://img.shields.io/badge/Language-C%2F%2B%2B-blue.svg)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android%20%7C%20macOS-lightgrey.svg)
 ![Architecture](https://img.shields.io/badge/Arch-64--bit-critical.svg)
+![FFI Support](https://img.shields.io/badge/FFI-C%2B%2B%20%7C%20C%23%20%7C%20Rust%20%7C%20Python%20%7C%20Node.js%20%7C%20PHP%20%7C%20Flutter-brightgreen.svg)
 
 
 **ez_engine** 是一個輕量、高效能的資料庫操作套件 (Local Database Engine)，使用 C/C++ 語言打造，專為極致 I/O 效能與跨平台 FFI,Python  (如 Flutter/Dart,Python...) 整合 對於 Edge 端的 AI 資料處理 而設計。
@@ -15,6 +16,51 @@
 📄 License / 授權聲明
 Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.  
 本專案採用 MIT 授權條款。您可以自由地使用、修改及商業化，唯須保留原作者之版權聲明。
+
+---
+
+## 🎨 ezDBUtility (DBU) 視覺化管理工具箱
+
+全新推出的 GUI 管理面板 **`ezDBUtility`**，整合了資料庫結構演進、Tag 索引設計、實體數據網格編輯與 Relation Studio 多表關聯預覽：
+
+| 畫面名稱 | 畫面展示 | 功能說明 |
+| :--- | :---: | :--- |
+| **起動 Splash 畫面** | <img src="docs/dbu_gui01.jpg" width="220" /> | 載入 EBF 2.0 實體引擎核心與環境檢查。 |
+| **Schema 與 Tag 管理** | <img src="docs/dbu_gui02.png" width="220" /> | 視覺化編輯 `EZ_FIELD_NODE` 欄位型態與多重 EDX 索引 Tag。 |
+| **Relation Studio (關聯視圖)** | <img src="docs/dbu_gui03.png" width="220" /> | 宣告式 Join 條件建構，支援自訂向量投影與 `.ERL` 匯出。 |
+| **Data Grid 實體資料編輯** | <img src="docs/dbu_gui04.png" width="220" /> | 支援以 `Ctrl+F` 快速尋址、行級刪除 (DEL) 與高亮顯示。 |
+
+---
+
+## 🛠️ 跨語言 FFI 介面與 DBU 工具集
+
+`ez_dbengine` 提供了完整的 DBU 運算與跨語言 Binding，讓各種技術棧皆能無縫存取底層 C 引擎的極速物理效能：
+
+```text
+ffi/
+├── cpp/            # C++ Native Client & FFI Class Wrapper
+├── cs/             # C# (.NET 9) P/Invoke SDK & DllImport Resolver
+├── flutter/        # Flutter / Dart FFI GUI Dashboard (ezDBUtility)
+├── node.js/        # Node.js (ffi-napi / koffi) Native Binding
+├── php/            # PHP FFI Web Application & Admin Dashboard
+├── python/         # Python ctypes High-Level Object Wrapper
+└── rust/           # Rust Safe FFI Binding (RAII Drop & Struct Alignment)
+
+---
+## 📊 各語言 FFI 物理壓測實測 (4-Bucket 並行寫入)
+
+所有測試皆基於相同的 4-Bucket 並行注入與實體檔案寫入 (`daily_2026-03-19.csv`，46,173 筆紀錄)：
+
+| 語言 / 框架 | 介面模式 | 總注入筆數 | 總寫入耗時 (ms) | 吞吐量 (TPS) | 實測終端與儀表板畫面 |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **C Core (Native)** | Direct C Call | 46,173 | **1,031.46 ms** | **44,764.50 TPS** | <img src="docs/test_org.jpg" width="180" /> |
+| **C++ OO** | C++ Wrapper | 46,173 | **1,259.43 ms** | **36,661.79 TPS** | <img src="docs/test_cpp.png" width="180" /> |
+| **Flutter / Dart** | Dart FFI Isolate | 46,173 | **1,612.16 ms** | **28,640.42 TPS** | <img src="docs/test_flutter.png" width="180" /> |
+| **Python** | `ctypes` FFI | 46,173 | **2,138.12 ms** | **21,595.05 TPS** | <img src="docs/test_python.jpg" width="180" /> |
+| **C# (.NET 9)** | P/Invoke Native | 46,173 | **2,764.37 ms** | **16,702.88 TPS** | <img src="docs/test_cs.png" width="180" /> |
+| **Node.js** | Native FFI | 46,173 | **3,328.90 ms** | **13,870.35 TPS** | <img src="docs/node.js.png" width="180" /> |
+| **Rust** | Safe FFI Wrapper | 46,173 | **3,314.78 ms** | **13,929.41 TPS** | <img src="docs/test_rust.png" width="180" /> |
+| **PHP (Web UI)** | PHP FFI + Dash | 46,173 | **3,815.17 ms** | **12,102.46 TPS** | <img src="docs/test_php.jpg" width="180" /> |
 
 ---
 
@@ -142,6 +188,37 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 | :---                  | :---              | :--- 
 | `ez_dbcreate_index`   | `INDEX ON`        | **【造樹】** 掃描 `.ebs` 實體資料，萃取 `[Key + RowID]` 於記憶體中排序後，連續寫入 `.pma` 檔。完成後，將該 `.pma` 的實體起點 (`root_ptr`) 與筆數 (`node_count`) 寫回 `.ebs` 的 4K 標頭 (`inline_tags`) 陣列
 | `ez_dbreindex`        | `REINDEX`         | **【自癒】** 讀取 `.ebs` 標頭中記錄的所有索引定義，無視現有的 `.pma` 檔案，強制重新掃描 `.ebs` 128B 磚塊，並由上而下覆寫重建所有 `.pma` 檔案，達成物理級的斷鍊修復。
+
+---
+
+## 🔗 Relation Studio 子系統 API (ez_relation_mgr.h)
+
+`ez_dbengine` 內建了 **Relation Studio 關係檢視子系統**，支援跨表 Join（`LEFT JOIN` / `INNER JOIN`）、單字碼與複合鍵（Composite Keys）關聯校驗，以及將檢視佈局導出/導入為 `.ERL` 二進位規格檔。
+
+### 1. 核心資料結構 (Declarative Descriptors)
+
+| 結構體名稱 | 說明 |
+| :--- | :--- |
+| `EZ_RL_NODE_DESC` | **欄位投影描述符**：定義來源 EBF 欄位及其在 View 中的別名 (`alias_name`)。 |
+| `EZ_RL_LINK_DESC` | **外鍵關聯描述符**：定義 Parent/Child EBF 的鍵幾何，支援最多 8 組欄位組合鍵。 |
+| `EZ_RL_VIEW_DESC` | **宣告式 View 描述符**：單次一次性描述關聯名稱、Join 模式、繫結 EBF 控點與投影/鏈結陣列。 |
+| `EZ_ERL_FILE_HEADER` | **.ERL 視圖檔案標頭**：存儲 4 Byte Magic (`0x004C5245`) 與結構定界中態元資料。 |
+
+---
+
+### 2. 關係檢視生命週期與查詢 API (Lifecycle & Query APIs)
+
+| 函式 (API) | 功能對應 | 說明 |
+| :--- | :--- | :--- |
+| `ez_rl_mgr_init` | `INIT REL MGR` | 初始化全域 Relation Manager 核心模組與控點地圖。 |
+| `ez_rl_mgr_cleanup` | `CLEANUP REL MGR` | 清理並釋放 Relation Manager 佔用的全域系統資源。 |
+| `ez_rl_build_view` | `CREATE VIEW` | **一鍵宣告式建構**：審核鍵幾何與外鍵鏈結，註冊並回傳 View 控點 (`h_rel`)。 |
+| `ez_rl_destroy_view` | `DROP VIEW` | 銷毀關聯 View 控點並自動釋放相關記憶體（提供 `ez_rl_unregister` 巨集別名）。 |
+| `ez_rl_get_record_vector` | `FETCH VECTOR` | 自關聯視圖一次性提取多筆拼合後的實體 Record 向量 Payload。 |
+| `ez_rl_save_view_file` | `EXPORT .ERL` | 將 `EZ_RL_VIEW_DESC` 定義匯出並持久化儲存為二進位 `.ERL` 視圖檔案。 |
+| `ez_rl_load_view_file` | `IMPORT .ERL` | 讀入 `.ERL` 檔案並與實體 EBF 控點陣列動態繫結，迅速生成 View 控點。 |
+
+---
 
 物理資源生命週期
 

@@ -417,11 +417,26 @@ class EzDbEngine {
     }
 }
 
+async function cleanOldFiles() {
+    const files = ['ez_full_stress.ebf', 'ez_full_stress_dx_code.edx'];
+
+    for (const file of files) {
+        try {
+            await fs.unlink(file); // 刪除檔案 (unlink 即為 remove file)
+            console.log(`已刪除: ${file}`);
+        } catch (err) {
+            if (err.code !== 'ENOENT') { // ENOENT 代表檔案原本就不存在，非 ENOENT 才印出錯誤
+                console.error(`刪除 ${file} 失敗:`, err);
+            }
+        }
+    }
+}
 // =============================================================================
 // 3. Benchmarking & Stress Testing Script
 // =============================================================================
 
 async function main() {
+    cleanOldFiles();
     console.log("=== EDB 2.0 Node.js Physical Stress Master (Aligned SDK) ===");
 
     const totalStart = performance.now();
