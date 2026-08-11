@@ -31,6 +31,9 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 | **Data Grid 實體資料編輯** | <img src="docs/dbu_gui04.png" width="220" /> | 支援以 `Ctrl+F` 快速尋址、行級刪除 (DEL) 與高亮顯示。 |
 
 ---
+
+## 🖥️ ez_Shell 控制台互動工具
+
 全新推出的 GUI Console 管理具 **`ez_Shell`**，整合了資料庫結構演進、Tag 索引設計、實體數據網格編輯與 Relation Studio 多表關聯預覽：
 
 | 畫面名稱 | 畫面展示 | 功能說明 |

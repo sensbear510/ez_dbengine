@@ -30,8 +30,10 @@ class ToolBox {
 
   // Member Variables
   String _docDir = '';
-  String _languageCode = 'zh_TW';
-  String _languageFile = 'zh_TW';
+  //String _languageCode = 'zh_TW';
+  //String _languageFile = 'zh_TW';
+  String _languageCode = 'en_US';
+  String _languageFile = 'en_US';
   bool _isAndroid = false;
   bool _isIos = false;
   Map<String, dynamic> _deviceData = <String, dynamic>{};

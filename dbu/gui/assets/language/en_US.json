@@ -165,6 +165,7 @@
     "SCHEMA_ERR_LONG_FIELD_TITLE": "Field Name Too Long",
     "SCHEMA_ERR_LONG_FIELD_MSG": "Field name cannot exceed 52 characters. Occurred at:",
     "TABLE_BUILDER": "Tool for creating data tables",
+    "SCHEMA_TAG_EXPR_HINT": "EXAMPLE: NAME+ID or FIELD1+FIELD2",
     "SCHEMA_ERR_BLOB_LEN_TITLE": "BLOB Field Length Too Short",
     "SCHEMA_ERR_BLOB_LEN_MSG": "Type 'B' (BLOB) field length must be at least 24 bytes. Occurred at:",
     "SCHEMA_ERR_BLOB_INDEX_TITLE": "Illegal BLOB in Index Key",

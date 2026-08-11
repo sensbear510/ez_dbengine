@@ -23,12 +23,14 @@ The newly introduced GUI management suite **`ezDBUtility`** integrates database 
 
 | Screen Name | Screen Preview | Feature Description |
 | :--- | :---: | :--- |
-| **Startup Splash Screen** | <img src="docs/dbu_gui01.jpg" width="220" /> | Loads the EBF 2.0 engine core and performs environment checks. |
-| **Schema & Tag Management** | <img src="docs/dbu_gui02.png" width="220" /> | Visually edit `EZ_FIELD_NODE` field types and multiple EDX index Tags. |
-| **Relation Studio (View Builder)** | <img src="docs/dbu_gui03.png" width="220" /> | Declarative JOIN condition builder with custom vector projections and `.ERL` export support. |
-| **Data Grid Entity Editor** | <img src="docs/dbu_gui04.png" width="220" /> | Supports fast location with `Ctrl+F`, row-level deletion (DEL), and highlight views. |
+| **Startup Splash Screen** | <img src="docs/dbu_gui_en01.png" width="220" /> | Loads the EBF 2.0 engine core and performs environment checks. |
+| **Schema & Tag Management** | <img src="docs/dbu_gui_en04.png" width="220" /> | Visually edit `EZ_FIELD_NODE` field types and multiple EDX index Tags. |
+| **Relation Studio (View Builder)** | <img src="docs/dbu_gui_en03.png" width="220" /> | Declarative JOIN condition builder with custom vector projections and `.ERL` export support. |
+| **Data Grid Entity Editor** | <img src="docs/dbu_gui_en04.png" width="220" /> | Supports fast location with `Ctrl+F`, row-level deletion (DEL), and highlight views. |
 
 ---
+
+## 🖥️ ez_Shell Interactive Console
 
 Introducing the all-new GUI & Console management tool **`ez_Shell`**, designed to integrate database schema evolution, Tag index design, physical data grid editing, and Relation Studio multi-table JOIN previews:
 
@@ -43,7 +45,7 @@ Introducing the all-new GUI & Console management tool **`ez_Shell`**, designed t
 
 `ez_dbengine` provides a complete DBU suite and multi-language bindings, enabling various tech stacks to seamlessly access the extreme physical performance of the underlying C engine:
 
-<pre><code>ffi/
+```text
 ├── cpp/            # C++ Native Client & FFI Class Wrapper
 ├── cs/             # C# (.NET 9) P/Invoke SDK & DllImport Resolver
 ├── flutter/        # Flutter / Dart FFI GUI Dashboard (ezDBUtility)
@@ -51,7 +53,6 @@ Introducing the all-new GUI & Console management tool **`ez_Shell`**, designed t
 ├── php/            # PHP FFI Web Application & Admin Dashboard
 ├── python/         # Python ctypes High-Level Object Wrapper
 └── rust/           # Rust Safe FFI Binding (RAII Drop & Struct Alignment)
-</code></pre>
 
 ---
 
