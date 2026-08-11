@@ -53,7 +53,7 @@ Introducing the all-new GUI & Console management tool **`ez_Shell`**, designed t
 ├── php/            # PHP FFI Web Application & Admin Dashboard
 ├── python/         # Python ctypes High-Level Object Wrapper
 └── rust/           # Rust Safe FFI Binding (RAII Drop & Struct Alignment)
-
+```
 ---
 
 ## 📊 Multi-Language FFI Benchmark (4-Bucket Physical Ingestion)
