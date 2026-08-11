@@ -25,10 +25,17 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.
 
 | 畫面名稱 | 畫面展示 | 功能說明 |
 | :--- | :---: | :--- |
-| **起動 Splash 畫面** | <img src="docs/dbu_gui01.jpg" width="220" /> | 載入 EBF 2.0 實體引擎核心與環境檢查。 |
+| **起動 Splash 畫面** | <img src="docs/dbu_gui01.png" width="220" /> | 載入 EBF 2.0 實體引擎核心與環境檢查。 |
 | **Schema 與 Tag 管理** | <img src="docs/dbu_gui02.png" width="220" /> | 視覺化編輯 `EZ_FIELD_NODE` 欄位型態與多重 EDX 索引 Tag。 |
 | **Relation Studio (關聯視圖)** | <img src="docs/dbu_gui03.png" width="220" /> | 宣告式 Join 條件建構，支援自訂向量投影與 `.ERL` 匯出。 |
 | **Data Grid 實體資料編輯** | <img src="docs/dbu_gui04.png" width="220" /> | 支援以 `Ctrl+F` 快速尋址、行級刪除 (DEL) 與高亮顯示。 |
+
+---
+全新推出的 GUI Console 管理具 **`ez_Shell`**，整合了資料庫結構演進、Tag 索引設計、實體數據網格編輯與 Relation Studio 多表關聯預覽：
+
+| 畫面名稱 | 畫面展示 | 功能說明 |
+| :--- | :---: | :--- |
+| **操作 ez_Shell 畫面** | <img src="docs/dbu_cli.png" width="220" /> | 操作Console 模式 DBU |
 
 ---
 

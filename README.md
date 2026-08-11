@@ -1,4 +1,4 @@
-# ez_dbengine (EBF 2.0) 🚀
+# ez_dbengine 0.9 🚀
 
 ![Language](https://img.shields.io/badge/Language-C%2F%2B%2B-blue.svg)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android%20%7C%20macOS-lightgrey.svg)
@@ -30,6 +30,15 @@ The newly introduced GUI management suite **`ezDBUtility`** integrates database 
 
 ---
 
+Introducing the all-new GUI & Console management tool **`ez_Shell`**, designed to integrate database schema evolution, Tag index design, physical data grid editing, and Relation Studio multi-table JOIN previews:
+
+| Screen Name | Screen Preview | Feature Description |
+| :--- | :---: | :--- |
+| **ez_Shell Interactive Console** | <img src="docs/dbu_cli.png" width="220" /> | Operating the DBU in Console mode. |
+
+---
+
+
 ## 🛠️ Cross-Platform FFI Interfaces & DBU Suite
 
 `ez_dbengine` provides a complete DBU suite and multi-language bindings, enabling various tech stacks to seamlessly access the extreme physical performance of the underlying C engine:
@@ -52,14 +61,14 @@ All benchmarks are evaluated under the same 4-Bucket parallel ingestion and phys
 
 | Language / Framework | Interface Mode | Total Records | Execution Time (ms) | Throughput (TPS) | Benchmark Screenshot |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| **C Core (Native)** | Direct C Call | 46,173 | **1,031.46 ms** | **44,764.50 TPS** | <img src="docs/test_org.jpg" width="180" /> |
+| **C Core (Native)** | Direct C Call | 46,173 | **1,031.46 ms** | **44,764.50 TPS** | <img src="docs/test_org.png" width="180" /> |
 | **C++ OO** | C++ Wrapper | 46,173 | **1,259.43 ms** | **36,661.79 TPS** | <img src="docs/test_cpp.png" width="180" /> |
 | **Flutter / Dart** | Dart FFI Isolate | 46,173 | **1,612.16 ms** | **28,640.42 TPS** | <img src="docs/test_flutter.png" width="180" /> |
 | **Python** | `ctypes` FFI | 46,173 | **2,138.12 ms** | **21,595.05 TPS** | <img src="docs/test_python.jpg" width="180" /> |
 | **C# (.NET 9)** | P/Invoke Native | 46,173 | **2,764.37 ms** | **16,702.88 TPS** | <img src="docs/test_cs.png" width="180" /> |
 | **Node.js** | Native FFI | 46,173 | **3,328.90 ms** | **13,870.35 TPS** | <img src="docs/node.js.png" width="180" /> |
 | **Rust** | Safe FFI Wrapper | 46,173 | **3,314.78 ms** | **13,929.41 TPS** | <img src="docs/test_rust.png" width="180" /> |
-| **PHP (Web UI)** | PHP FFI + Dash | 46,173 | **3,815.17 ms** | **12,102.46 TPS** | <img src="docs/test_php.jpg" width="180" /> |
+| **PHP (Web UI)** | PHP FFI + Dash | 46,173 | **3,815.17 ms** | **12,102.46 TPS** | <img src="docs/test_php.png" width="180" /> |
 
 ---
 
