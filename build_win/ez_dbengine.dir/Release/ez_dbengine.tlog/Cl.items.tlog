@@ -2,5 +2,6 @@ C:\Users\user\work\ez_dbengine\source\ez_engine_core.c;C:\Users\user\work\ez_dbe
 C:\Users\user\work\ez_dbengine\source\ez_relation_mgr.c;C:\Users\user\work\ez_dbengine\build_win\ez_dbengine.dir\Release\ez_relation_mgr.obj
 C:\Users\user\work\ez_dbengine\source\ez_engine_dba.c;C:\Users\user\work\ez_dbengine\build_win\ez_dbengine.dir\Release\ez_engine_dba.obj
 C:\Users\user\work\ez_dbengine\source\ez_engine_io.c;C:\Users\user\work\ez_dbengine\build_win\ez_dbengine.dir\Release\ez_engine_io.obj
+C:\Users\user\work\ez_dbengine\source\ez_quant.c;C:\Users\user\work\ez_dbengine\build_win\ez_dbengine.dir\Release\ez_quant.obj
 C:\Users\user\work\ez_dbengine\source\sha256.c;C:\Users\user\work\ez_dbengine\build_win\ez_dbengine.dir\Release\sha256.obj
 C:\Users\user\work\ez_dbengine\source\utility.c;C:\Users\user\work\ez_dbengine\build_win\ez_dbengine.dir\Release\utility.obj

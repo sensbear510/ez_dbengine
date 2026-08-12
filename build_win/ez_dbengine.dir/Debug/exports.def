@@ -83,6 +83,8 @@ EXPORTS
 	ez_io_shutdown
 	ez_io_submit_read
 	ez_io_submit_write
+	ez_quant_compress_f32_4bit
+	ez_quant_decompress_4bit_f32
 	ez_rl_build_view
 	ez_rl_destroy_view
 	ez_rl_get_record_vector
@@ -99,6 +101,7 @@ EXPORTS
 	ez_util_file_replace
 	ez_util_pad_blank
 	ez_util_sum_u32
+	fabsf
 	fprintf
 	get_current_rec
 	get_record_count

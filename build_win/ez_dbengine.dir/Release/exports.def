@@ -80,6 +80,8 @@ EXPORTS
 	ez_io_shutdown
 	ez_io_submit_read
 	ez_io_submit_write
+	ez_quant_compress_f32_4bit
+	ez_quant_decompress_4bit_f32
 	ez_rl_build_view
 	ez_rl_destroy_view
 	ez_rl_get_record_vector

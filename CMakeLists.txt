@@ -31,6 +31,7 @@ set(SOURCES
     source/ez_relation_mgr.c
     source/ez_engine_dba.c 
     source/ez_engine_io.c 
+    source/ez_quant.c       # 🟢 Added Vector Quantization Module
     source/sha256.c 
     source/utility.c    
 )
@@ -49,8 +50,6 @@ else()
     add_compile_options("-Wall" "-Wextra" "-O2" "-Wno-missing-field-initializers")
     add_definitions(-DEZ_API=) 
 
-    #set(PLATFORM_LIBS pthread m) 
-
     find_package(Threads REQUIRED)
     set(PLATFORM_LIBS m Threads::Threads)
     
@@ -60,7 +59,7 @@ else()
         add_definitions(-DHAVE_EPOLL)
         message(STATUS "Build Mode: Android (epoll + O_DIRECT Ready)")        
     elseif(CMAKE_SYSTEM_NAME MATCHES "Linux")
-        # 🌟 Critical Update: Enable both io_uring and epoll paths (Build All)
+        # Enable both io_uring and epoll paths (Build All)
         add_definitions(-DHAVE_IO_URING)
         add_definitions(-DHAVE_EPOLL)
         
@@ -88,7 +87,7 @@ endif()
 add_library(ez_dbengine SHARED ${SOURCES})
 target_link_libraries(ez_dbengine PRIVATE ${PLATFORM_LIBS})
 
-# --- [5. Performance Stress Test Master] ---
+# --- [5. Performance Stress Test & Unit Test Master] ---
 option(BUILD_TESTS "Build stress test executables" OFF)
 if(BUILD_TESTS)
     message(STATUS "🚀 [Test Mode] Constructing ez_stress_master...")
@@ -97,6 +96,15 @@ if(BUILD_TESTS)
     target_link_libraries(ez_stress_master PRIVATE ez_dbengine)
     
     set_target_properties(ez_stress_master PROPERTIES 
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
+
+    # 🟢 [Test Mode] Vector Quantization Unit Test (test_quant)
+    message(STATUS "🚀 [Test Mode] Constructing test_quant...")
+    add_executable(test_quant test/test_quant.c)
+    target_include_directories(test_quant PRIVATE source)
+    target_link_libraries(test_quant PRIVATE ez_dbengine ${PLATFORM_LIBS})
+    set_target_properties(test_quant PROPERTIES 
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     )
     

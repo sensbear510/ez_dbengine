@@ -13,6 +13,9 @@
     <ClCompile Include="C:\Users\user\work\ez_dbengine\source\ez_engine_io.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="C:\Users\user\work\ez_dbengine\source\ez_quant.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="C:\Users\user\work\ez_dbengine\source\sha256.c">
       <Filter>Source Files</Filter>
     </ClCompile>

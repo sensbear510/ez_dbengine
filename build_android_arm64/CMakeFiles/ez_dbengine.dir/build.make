@@ -124,10 +124,24 @@ CMakeFiles/ez_dbengine.dir/source/ez_engine_io.c.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/ez_dbengine.dir/source/ez_engine_io.c.s"
 	C:\Users\user\AppData\Local\Android\Sdk\ndk\29.0.13113456\toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe --target=aarch64-none-linux-android24 --sysroot=C:/Users/user/AppData/Local/Android/Sdk/ndk/29.0.13113456/toolchains/llvm/prebuilt/windows-x86_64/sysroot $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S C:\Users\user\work\ez_dbengine\source\ez_engine_io.c -o CMakeFiles\ez_dbengine.dir\source\ez_engine_io.c.s
 
+CMakeFiles/ez_dbengine.dir/source/ez_quant.c.o: CMakeFiles/ez_dbengine.dir/flags.make
+CMakeFiles/ez_dbengine.dir/source/ez_quant.c.o: C:/Users/user/work/ez_dbengine/source/ez_quant.c
+CMakeFiles/ez_dbengine.dir/source/ez_quant.c.o: CMakeFiles/ez_dbengine.dir/compiler_depend.ts
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles --progress-num=$(CMAKE_PROGRESS_5) "Building C object CMakeFiles/ez_dbengine.dir/source/ez_quant.c.o"
+	C:\Users\user\AppData\Local\Android\Sdk\ndk\29.0.13113456\toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe --target=aarch64-none-linux-android24 --sysroot=C:/Users/user/AppData/Local/Android/Sdk/ndk/29.0.13113456/toolchains/llvm/prebuilt/windows-x86_64/sysroot $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT CMakeFiles/ez_dbengine.dir/source/ez_quant.c.o -MF CMakeFiles\ez_dbengine.dir\source\ez_quant.c.o.d -o CMakeFiles\ez_dbengine.dir\source\ez_quant.c.o -c C:\Users\user\work\ez_dbengine\source\ez_quant.c
+
+CMakeFiles/ez_dbengine.dir/source/ez_quant.c.i: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing C source to CMakeFiles/ez_dbengine.dir/source/ez_quant.c.i"
+	C:\Users\user\AppData\Local\Android\Sdk\ndk\29.0.13113456\toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe --target=aarch64-none-linux-android24 --sysroot=C:/Users/user/AppData/Local/Android/Sdk/ndk/29.0.13113456/toolchains/llvm/prebuilt/windows-x86_64/sysroot $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -E C:\Users\user\work\ez_dbengine\source\ez_quant.c > CMakeFiles\ez_dbengine.dir\source\ez_quant.c.i
+
+CMakeFiles/ez_dbengine.dir/source/ez_quant.c.s: cmake_force
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling C source to assembly CMakeFiles/ez_dbengine.dir/source/ez_quant.c.s"
+	C:\Users\user\AppData\Local\Android\Sdk\ndk\29.0.13113456\toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe --target=aarch64-none-linux-android24 --sysroot=C:/Users/user/AppData/Local/Android/Sdk/ndk/29.0.13113456/toolchains/llvm/prebuilt/windows-x86_64/sysroot $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -S C:\Users\user\work\ez_dbengine\source\ez_quant.c -o CMakeFiles\ez_dbengine.dir\source\ez_quant.c.s
+
 CMakeFiles/ez_dbengine.dir/source/sha256.c.o: CMakeFiles/ez_dbengine.dir/flags.make
 CMakeFiles/ez_dbengine.dir/source/sha256.c.o: C:/Users/user/work/ez_dbengine/source/sha256.c
 CMakeFiles/ez_dbengine.dir/source/sha256.c.o: CMakeFiles/ez_dbengine.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles --progress-num=$(CMAKE_PROGRESS_5) "Building C object CMakeFiles/ez_dbengine.dir/source/sha256.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles --progress-num=$(CMAKE_PROGRESS_6) "Building C object CMakeFiles/ez_dbengine.dir/source/sha256.c.o"
 	C:\Users\user\AppData\Local\Android\Sdk\ndk\29.0.13113456\toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe --target=aarch64-none-linux-android24 --sysroot=C:/Users/user/AppData/Local/Android/Sdk/ndk/29.0.13113456/toolchains/llvm/prebuilt/windows-x86_64/sysroot $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT CMakeFiles/ez_dbengine.dir/source/sha256.c.o -MF CMakeFiles\ez_dbengine.dir\source\sha256.c.o.d -o CMakeFiles\ez_dbengine.dir\source\sha256.c.o -c C:\Users\user\work\ez_dbengine\source\sha256.c
 
 CMakeFiles/ez_dbengine.dir/source/sha256.c.i: cmake_force
@@ -141,7 +155,7 @@ CMakeFiles/ez_dbengine.dir/source/sha256.c.s: cmake_force
 CMakeFiles/ez_dbengine.dir/source/utility.c.o: CMakeFiles/ez_dbengine.dir/flags.make
 CMakeFiles/ez_dbengine.dir/source/utility.c.o: C:/Users/user/work/ez_dbengine/source/utility.c
 CMakeFiles/ez_dbengine.dir/source/utility.c.o: CMakeFiles/ez_dbengine.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles --progress-num=$(CMAKE_PROGRESS_6) "Building C object CMakeFiles/ez_dbengine.dir/source/utility.c.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles --progress-num=$(CMAKE_PROGRESS_7) "Building C object CMakeFiles/ez_dbengine.dir/source/utility.c.o"
 	C:\Users\user\AppData\Local\Android\Sdk\ndk\29.0.13113456\toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe --target=aarch64-none-linux-android24 --sysroot=C:/Users/user/AppData/Local/Android/Sdk/ndk/29.0.13113456/toolchains/llvm/prebuilt/windows-x86_64/sysroot $(C_DEFINES) $(C_INCLUDES) $(C_FLAGS) -MD -MT CMakeFiles/ez_dbengine.dir/source/utility.c.o -MF CMakeFiles\ez_dbengine.dir\source\utility.c.o.d -o CMakeFiles\ez_dbengine.dir\source\utility.c.o -c C:\Users\user\work\ez_dbengine\source\utility.c
 
 CMakeFiles/ez_dbengine.dir/source/utility.c.i: cmake_force
@@ -158,6 +172,7 @@ ez_dbengine_OBJECTS = \
 "CMakeFiles/ez_dbengine.dir/source/ez_relation_mgr.c.o" \
 "CMakeFiles/ez_dbengine.dir/source/ez_engine_dba.c.o" \
 "CMakeFiles/ez_dbengine.dir/source/ez_engine_io.c.o" \
+"CMakeFiles/ez_dbengine.dir/source/ez_quant.c.o" \
 "CMakeFiles/ez_dbengine.dir/source/sha256.c.o" \
 "CMakeFiles/ez_dbengine.dir/source/utility.c.o"
 
@@ -168,11 +183,12 @@ lib/libez_dbengine.so: CMakeFiles/ez_dbengine.dir/source/ez_engine_core.c.o
 lib/libez_dbengine.so: CMakeFiles/ez_dbengine.dir/source/ez_relation_mgr.c.o
 lib/libez_dbengine.so: CMakeFiles/ez_dbengine.dir/source/ez_engine_dba.c.o
 lib/libez_dbengine.so: CMakeFiles/ez_dbengine.dir/source/ez_engine_io.c.o
+lib/libez_dbengine.so: CMakeFiles/ez_dbengine.dir/source/ez_quant.c.o
 lib/libez_dbengine.so: CMakeFiles/ez_dbengine.dir/source/sha256.c.o
 lib/libez_dbengine.so: CMakeFiles/ez_dbengine.dir/source/utility.c.o
 lib/libez_dbengine.so: CMakeFiles/ez_dbengine.dir/build.make
 lib/libez_dbengine.so: CMakeFiles/ez_dbengine.dir/link.txt
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles --progress-num=$(CMAKE_PROGRESS_7) "Linking C shared library lib\libez_dbengine.so"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles --progress-num=$(CMAKE_PROGRESS_8) "Linking C shared library lib\libez_dbengine.so"
 	$(CMAKE_COMMAND) -E cmake_link_script CMakeFiles\ez_dbengine.dir\link.txt --verbose=$(VERBOSE)
 
 # Rule to build all files generated by this target.

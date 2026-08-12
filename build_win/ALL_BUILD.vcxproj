@@ -185,6 +185,10 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
       <Project>{02D0D2A4-A39F-39A0-8DC2-38F233643248}</Project>
       <Name>ez_stress_master_cpp</Name>
     </ProjectReference>
+    <ProjectReference Include="C:\Users\user\work\ez_dbengine\build_win\test_quant.vcxproj">
+      <Project>{48BBC6FB-4487-3419-BE31-28800BB4018A}</Project>
+      <Name>test_quant</Name>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

@@ -142,6 +142,19 @@ ez_stress_master/fast:
 .PHONY : ez_stress_master/fast
 
 #=============================================================================
+# Target rules for targets named test_quant
+
+# Build rule for target.
+test_quant: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\Makefile2 test_quant
+.PHONY : test_quant
+
+# fast build rule for target.
+test_quant/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\test_quant.dir\build.make CMakeFiles/test_quant.dir/build
+.PHONY : test_quant/fast
+
+#=============================================================================
 # Target rules for targets named ez_stress_master_cpp
 
 # Build rule for target.
@@ -274,6 +287,30 @@ source/ez_engine_io.c.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_dbengine.dir\build.make CMakeFiles/ez_dbengine.dir/source/ez_engine_io.c.s
 .PHONY : source/ez_engine_io.c.s
 
+source/ez_quant.o: source/ez_quant.c.o
+.PHONY : source/ez_quant.o
+
+# target to build an object file
+source/ez_quant.c.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_dbengine.dir\build.make CMakeFiles/ez_dbengine.dir/source/ez_quant.c.o
+.PHONY : source/ez_quant.c.o
+
+source/ez_quant.i: source/ez_quant.c.i
+.PHONY : source/ez_quant.i
+
+# target to preprocess a source file
+source/ez_quant.c.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_dbengine.dir\build.make CMakeFiles/ez_dbengine.dir/source/ez_quant.c.i
+.PHONY : source/ez_quant.c.i
+
+source/ez_quant.s: source/ez_quant.c.s
+.PHONY : source/ez_quant.s
+
+# target to generate assembly for a file
+source/ez_quant.c.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_dbengine.dir\build.make CMakeFiles/ez_dbengine.dir/source/ez_quant.c.s
+.PHONY : source/ez_quant.c.s
+
 source/ez_relation_mgr.o: source/ez_relation_mgr.c.o
 .PHONY : source/ez_relation_mgr.o
 
@@ -370,6 +407,30 @@ test/ez_stress_master.c.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master.dir\build.make CMakeFiles/ez_stress_master.dir/test/ez_stress_master.c.s
 .PHONY : test/ez_stress_master.c.s
 
+test/test_quant.o: test/test_quant.c.o
+.PHONY : test/test_quant.o
+
+# target to build an object file
+test/test_quant.c.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\test_quant.dir\build.make CMakeFiles/test_quant.dir/test/test_quant.c.o
+.PHONY : test/test_quant.c.o
+
+test/test_quant.i: test/test_quant.c.i
+.PHONY : test/test_quant.i
+
+# target to preprocess a source file
+test/test_quant.c.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\test_quant.dir\build.make CMakeFiles/test_quant.dir/test/test_quant.c.i
+.PHONY : test/test_quant.c.i
+
+test/test_quant.s: test/test_quant.c.s
+.PHONY : test/test_quant.s
+
+# target to generate assembly for a file
+test/test_quant.c.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\test_quant.dir\build.make CMakeFiles/test_quant.dir/test/test_quant.c.s
+.PHONY : test/test_quant.c.s
+
 # Help Target
 help:
 	@echo The following are some of the valid targets for this Makefile:
@@ -381,6 +442,7 @@ help:
 	@echo ... ez_dbengine
 	@echo ... ez_stress_master
 	@echo ... ez_stress_master_cpp
+	@echo ... test_quant
 	@echo ... ffi/cpp/ez_dbengine.o
 	@echo ... ffi/cpp/ez_dbengine.i
 	@echo ... ffi/cpp/ez_dbengine.s
@@ -396,6 +458,9 @@ help:
 	@echo ... source/ez_engine_io.o
 	@echo ... source/ez_engine_io.i
 	@echo ... source/ez_engine_io.s
+	@echo ... source/ez_quant.o
+	@echo ... source/ez_quant.i
+	@echo ... source/ez_quant.s
 	@echo ... source/ez_relation_mgr.o
 	@echo ... source/ez_relation_mgr.i
 	@echo ... source/ez_relation_mgr.s
@@ -408,6 +473,9 @@ help:
 	@echo ... test/ez_stress_master.o
 	@echo ... test/ez_stress_master.i
 	@echo ... test/ez_stress_master.s
+	@echo ... test/test_quant.o
+	@echo ... test/test_quant.i
+	@echo ... test/test_quant.s
 .PHONY : help
 
 

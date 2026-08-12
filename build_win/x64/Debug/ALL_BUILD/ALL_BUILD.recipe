@@ -14,6 +14,9 @@
       <FullPath>C:\Users\user\work\ez_dbengine\ffi\cpp\debug\ez_stress_master_cpp.exe</FullPath>
     </ProjectOutput>
     <ProjectOutput>
+      <FullPath>C:\Users\user\work\ez_dbengine\build_win\bin\Debug\test_quant.exe</FullPath>
+    </ProjectOutput>
+    <ProjectOutput>
       <FullPath>C:\Users\user\work\ez_dbengine\build_win\x64\Debug\ALL_BUILD</FullPath>
     </ProjectOutput>
   </ProjectOutputs>

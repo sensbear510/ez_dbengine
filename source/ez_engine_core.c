@@ -1081,12 +1081,13 @@ static EZ_STATUS _ez_internal_seek_by_tag(EZ_WORKAREA* wa, EZ_TAG_INFO* tag, va_
         wa->current_rec = targeted_row_id & 0x7FFFFFFFFFFFFFFFULL;
         wa->found = ez_true;
         wa->eof = ez_false;
-
+        wa->bof = ez_false;
         ez_aligned_free(idx_mem);
-        return EZ_SUCCESS;
+        return EZ_SUCCESS;  
     }
 
     wa->found = ez_false;
+    wa->bof = ez_false;
     wa->eof = ez_true;
     ez_aligned_free(idx_mem);
     return EZ_ERR_SEEK_NOT_FOUND;

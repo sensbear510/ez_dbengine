@@ -224,9 +224,9 @@ int cmd_use(int argc, char* argv[]) {
 
         printf("\n  [Success] Database opened successfully.\n");
         printf("  +------------------------------------------+\n");
-        printf("  | Id       : [%-2d]                        |\n", g_work_areas[target_slot].index);
+        printf("  | Id       : [%-2d]                          |\n", g_work_areas[target_slot].index);
         printf("  | Filename : %-29s |\n", g_work_areas[target_slot].filename);
-        printf("  | Handle   : 0x%016llX             |\n", (unsigned long long)h);
+        printf("  | Handle   : 0x%016llX            |\n", (unsigned long long)h);
         printf("  +------------------------------------------+\n\n");
 
     } else {
@@ -263,11 +263,14 @@ int cmd_select(int argc, char* argv[]) {
 
     if (found_slot != -1) {
         g_current_slot = found_slot;
+        if (found_slot != -1) {
+        g_current_slot = found_slot;
         printf("\n  [Success] Switched active work area:\n");
         printf("    +------------------------------------------+\n");
-        printf("    | Id       : [%-2d]                        |\n", g_work_areas[found_slot].index);
-        printf("    | Filename : %-29s|\n", g_work_areas[found_slot].filename);
+        printf("    | Id       : [%-2d]                          |\n", g_work_areas[found_slot].index);
+        printf("    | Filename : %-29s |\n", g_work_areas[found_slot].filename);
         printf("    +------------------------------------------+\n\n");
+    }
     } else {
         printf("\n  [Error] Database '%s' not found in active work areas. Use 'USE' first.\n\n", argv[1]);
     }
@@ -887,6 +890,42 @@ int cmd_show(int argc, char* argv[]) {
     if (strcmp(target, "SCHEMA") == 0 || strcmp(target, "FIELDS") == 0) {
         printf("\n  [Schema] FDT Information for [%s] (Id: %d):\n\n", 
                g_work_areas[g_current_slot].filename, g_work_areas[g_current_slot].index);
+        unsigned long long h = g_work_areas[g_current_slot].handle;
+        const EZ_FIELD_NODE* fdt = ez.ez_dbgetfdt(h);
+
+        if (!fdt) {
+            printf("\n  [Error] Failed to fetch FDT schema or empty table definition.\n\n");
+            return -1;
+        }
+
+        printf("\n  [Table Schema: %s]\n", g_work_areas[g_current_slot].filename);
+        printf("  +-----+-------------------------+------+--------+----------+---------+--------+\n");
+        printf("  | #   | Field Name              | Type | Length | Decimals | Storage | Offset |\n");
+        printf("  +-----+-------------------------+------+--------+----------+---------+--------+\n");
+
+        u32 count = 0;
+        for (u32 i = 0; i < EZ_MAX_FDT_NODES; i++) {
+            // 當欄位名稱為空且長度為 0 時代表欄位定義結束
+            if (fdt[i].name[0] == '\0' && fdt[i].len == 0) {
+                break;
+            }
+
+            printf("  | %-3u | %-23s |  %c   | %-6u | %-8u | %-7s | %-6u |\n",
+                i + 1,
+                fdt[i].name,
+                (char)fdt[i].type,
+                fdt[i].len,
+                fdt[i].dec,
+                (fdt[i].storage == 1) ? "Remote" : "Inline",
+                fdt[i].offset);
+            count++;
+        }
+
+        printf("  +-----+-------------------------+------+--------+----------+---------+--------+\n");
+        printf("  Total Schema Fields: %u\n\n", count);
+
+        return 0;           
+
     } else if (strcmp(target, "RECORD") == 0) {
         printf("\n  [Record] Current Record View (RecNo: %lld):\n", (long long)ez.ez_db_recno(g_work_areas[g_current_slot].handle));
         unsigned char record_buf[1024];
