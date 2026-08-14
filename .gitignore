@@ -40,4 +40,4 @@ Thumbs.db
 test_data/
 *.ebf
 *.edx
-*.hash
+*.hashbuild_win/ 
