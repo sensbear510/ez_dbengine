@@ -905,8 +905,7 @@ EZ_API EZ_STATUS ez_dbgotop(const u64 h) {
 
     EZ_TAKE_GATE_LOCK_SAFE(wa, h);
 
-    wa->current_rec = 1;
-    wa->bof = ez_true;
+    wa->current_rec = 1;   
 
     /* An empty table forces EOF to true on GO TOP */
     wa->eof = (wa->total_recs == 0) ? ez_true : ez_false;
@@ -3799,6 +3798,10 @@ EZ_API EZ_STATUS ez_dblocate(const u64 h, ez_pcstr fieldname, ez_pcvoid target_v
     if (wa == EZ_NULL) return EZ_ERR_INVALID_WA;
 
     EZ_TAKE_GATE_LOCK_SAFE(wa, h);
+
+    // reset state
+    wa->bof = ez_false;
+    wa->eof = ez_false;
 
     if (wa->total_recs == 0 || wa->current_rec == 0 || wa->current_rec > wa->total_recs) {
         wa->found = ez_false; 
