@@ -3,36 +3,6 @@
 #include <string.h>
 #include <ctype.h>
 
-// --- 1. 跨平台動態載入 (DLL / SO) 巨集與型態定義 ---
-#ifdef _WIN32
-    #include <windows.h>
-    typedef HMODULE LibHandle;
-    #define LOAD_LIB(path) LoadLibraryA(path)
-    #define GET_FUNC(lib, name) (void*)GetProcAddress(lib, name)
-    #define CLOSE_LIB(lib) FreeLibrary(lib)
-#else
-    #include <dlfcn.h>
-    #include <dirent.h>
-    typedef void* LibHandle;
-    #define LOAD_LIB(path) dlopen(path, RTLD_LAZY)
-    #define GET_FUNC(lib, name) dlsym(lib, name)
-    #define CLOSE_LIB(lib) dlclose(lib)
-#endif
-
-#ifdef _WIN32
-    #include <direct.h>
-    #define CHDIR(path) _chdir(path)
-    #define GETCWD(buf, size) _getcwd(buf, size)
-#else
-    #include <unistd.h>
-    #define CHDIR(path) chdir(path)
-    #define GETCWD(buf, size) getcwd(buf, size)
-#endif
-
-#ifndef _WIN32
-    #define strtok_s(str, delim, ctx) strtok_r(str, delim, ctx)
-#endif
-
 #include "ez_engine_loader.h"
 
 // --- ANSI 色彩定義 ---
@@ -86,15 +56,8 @@ static int get_display_width(const char *str) {
 EzEngineAPI ez;
 
 // 全域引擎控制代碼與狀態
-static LibHandle g_engine_lib = NULL;
+LibHandle g_engine_lib = NULL;
 
-#define MAX_WORK_AREAS 16
-
-typedef struct {
-    int index;                      // 槽位編號 (1 ~ 16)
-    unsigned long long handle;      // 引擎回傳的 DB Handle
-    char filename[256];             // EBF 檔案名稱
-} WorkAreaSlot;
 
 static WorkAreaSlot g_work_areas[MAX_WORK_AREAS];
 static int g_current_slot = -1;     // 目前選中的槽位索引 (-1 代表無)
@@ -440,22 +403,25 @@ int cmd_create_table(int argc, char* argv[]) {
     int f_idx = 0;
 
     while (token && f_idx < EZ_MAX_FDT_NODES - 1) {
-        while (*token == ' ') token++;
+        while (*token == ' ' || *token == '\t') token++;
 
         char col_name[64] = {0};
         char type_char = 'C';
         int length = 10;
         int decimals = 0;
 
-        if (sscanf(token, "%s %c(%d)", col_name, &type_char, &length) >= 2 ||
-            sscanf(token, "%s %c(%d,%d)", col_name, &type_char, &length, &decimals) >= 3) {
+        // 支援 "dept_id C(4)" 或 "amount N(12,2)" 或 "dept_id:C:4"
+        if (sscanf(token, "%s %c(%d,%d)", col_name, &type_char, &length, &decimals) == 4) {
+            // 匹配到帶小數點的 N(12,2)
+        } else if (sscanf(token, "%s %c(%d)", col_name, &type_char, &length) >= 3) {
+            decimals = 0;
         } else {
             char* sub_ctx = NULL;
             char* n = strtok_s(token, ":", &sub_ctx);
             char* t = strtok_s(NULL, ":", &sub_ctx);
             char* l = strtok_s(NULL, ":", &sub_ctx);
             if (n && t && l) {
-                strcpy(col_name, n);
+                strncpy(col_name, n, sizeof(col_name) - 1);
                 type_char = t[0];
                 length = atoi(l);
             }
@@ -466,13 +432,17 @@ int cmd_create_table(int argc, char* argv[]) {
             map[f_idx].name[sizeof(map[f_idx].name) - 1] = '\0';
             map[f_idx].type = (u8)toupper((unsigned char)type_char);
             map[f_idx].len = (u32)length;
-            map[f_idx].dec = (u32)decimals;
+            map[f_idx].dec = (u8)decimals;
+            // 💡 遵循前面的討論：storage 與 offset 由引擎 verify_fdt() 自動審查與推算！
+            map[f_idx].storage = 0;
+            map[f_idx].offset = 0;
             f_idx++;
         }
 
         token = strtok_s(NULL, ",", &context);
     }
 
+    // 呼叫引擎建立資料庫檔案
     EZ_STATUS st = ez.ez_dbcreate(filename, map);
     if (st == EZ_SUCCESS) {
         printf("\n  [Success] Table '%s' created successfully.\n\n", filename);
@@ -1204,13 +1174,17 @@ void parse_and_dispatch(char* line) {
         argv[0][i] = (char)toupper((unsigned char)argv[0][i]);
     }
 
+    // 處理 CREATE TABLE 與 CREATE INDEX
     if (strcmp(argv[0], "CREATE") == 0 && argc >= 2) {
         char next_word[32];
-        strcpy(next_word, argv[1]);
+        strncpy(next_word, argv[1], sizeof(next_word) - 1);
         for(int k=0; next_word[k]; k++) next_word[k] = (char)toupper((unsigned char)next_word[k]);
 
         if (strcmp(next_word, "TABLE") == 0) {
-            argv[1] = argv[2];
+            // 🎯 正確平移：將 argv[2] 及之後的所有參數整體往前搬移 1 格
+            for (int i = 1; i < argc - 1; i++) {
+                argv[i] = argv[i + 1];
+            }
             argc--;
         } else if (strcmp(next_word, "INDEX") == 0) {
             for (int i = 0; g_cmd_table[i].cmd_name != NULL; i++) {
@@ -1222,15 +1196,18 @@ void parse_and_dispatch(char* line) {
         }
     } else if (strcmp(argv[0], "ALTER") == 0 && argc >= 2) {
         char next_word[32];
-        strcpy(next_word, argv[1]);
+        strncpy(next_word, argv[1], sizeof(next_word) - 1);
         for(int k=0; next_word[k]; k++) next_word[k] = (char)toupper((unsigned char)next_word[k]);
 
         if (strcmp(next_word, "TABLE") == 0) {
-            argv[1] = argv[2];
+            // 🎯 正確平移：將 argv[2] 及之後的所有參數整體往前搬移 1 格
+            for (int i = 1; i < argc - 1; i++) {
+                argv[i] = argv[i + 1];
+            }
             argc--;
         }
     }
-
+    
     int found = 0;
     for (int i = 0; g_cmd_table[i].cmd_name != NULL; i++) {
         if (strcmp(argv[0], g_cmd_table[i].cmd_name) == 0) {
@@ -1321,3 +1298,14 @@ int main(void) {
     return 0;
 }
 #endif
+
+// 透過檔案名稱查詢已開啟工作區的 DB Handle
+u64 get_workarea_handle_by_name(const char* filename) {
+    if (!filename) return 0;
+    for (int i = 0; i < MAX_WORK_AREAS; i++) {
+        if (g_work_areas[i].handle != 0 && _stricmp(g_work_areas[i].filename, filename) == 0) {
+            return g_work_areas[i].handle;
+        }
+    }
+    return 0;
+}

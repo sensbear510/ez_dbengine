@@ -3125,12 +3125,7 @@ EZ_API EZ_STATUS ez_dbcreate_index(const u64 h, ez_pcstr tag_name, ez_pcstr fiel
     
     tag->node_count = total_recs;
     tag->root_ptr = 0;
-
-    if (total_recs == 0) { 
-        _platform_write_raw(wa->io.hFile, 0, &wa->header, sizeof(EZ_HEADER));
-        return EZ_SUCCESS; 
-    }
-
+    
     ez_pvoid* h_pool = EZ_GET_H_POOL(wa);
     ez_char edx_path[1024];
     snprintf(edx_path, sizeof(edx_path), "%s_%s.edx", wa->header.dbname, tag->tag_name);
@@ -3138,6 +3133,28 @@ EZ_API EZ_STATUS ez_dbcreate_index(const u64 h, ez_pcstr tag_name, ez_pcstr fiel
     if (h_pool[slot_idx]) {
         _platform_close_raw(h_pool[slot_idx]);
         h_pool[slot_idx] = NULL;
+    }
+
+    /* 
+     * 🟢 FIX: Handle empty table scenario (total_recs == 0).
+     * Physically create and open an empty .edx file, bind its handle into h_pool, 
+     * and persist Page 0 header so future APPEND operations can immediately stream index nodes.
+     */
+    if (total_recs == 0) { 
+        EZ_WORKAREA empty_edx_wa = {0};
+        if (_platform_open(&empty_edx_wa, edx_path, ez_false) == EZ_SUCCESS) {
+            h_pool[slot_idx] = empty_edx_wa.io.hFile; 
+        } else {
+            memset(tag, 0, sizeof(EZ_TAG_INFO));
+            return EZ_ERR_IO_ERROR;
+        }
+        
+        wa->header.flags |= 0x01;
+        if (_platform_write_raw(wa->io.hFile, 0, &wa->header, sizeof(EZ_HEADER)) != EZ_SUCCESS) {
+            return EZ_ERR_IO_LOCKED;
+        }        
+        ez_io_poll();
+        return EZ_SUCCESS; 
     }
 
     /* Pre-stage Orphan Cleanup */
@@ -3598,9 +3615,9 @@ EZ_API EZ_STATUS ez_dbseek_by_tag(const u64 h, ez_pcstr tag_name, ...) {
 
 /**
  * _ez_internal_build_key_array
- * Safely constructs a composite index search key from an FFI pointer array.
- * Enforces string boundary checks to prevent C-FFI buffer overreads and
- * right-pads non-binary fields with spaces (0x20) according to standard xBase geometry.
+ * Safely constructs a composite index search key from an FFI pointer array or raw record payload.
+ * Enforces strict field_len boundary checks to prevent C-string buffer overreads on non-null-terminated buffers.
+ * Automatically right-pads non-binary fields with spaces (0x20) according to standard xBase geometry.
  */
 static EZ_STATUS _ez_internal_build_key_array(EZ_TAG_INFO* tag, ez_pchar out_buf, ez_pcvoid* values) {
     if (!tag || !out_buf || !values) return EZ_ERR_PARAM;
@@ -3612,16 +3629,25 @@ static EZ_STATUS _ez_internal_build_key_array(EZ_TAG_INFO* tag, ez_pchar out_buf
 
         u32 field_len = tag->field_lens[i];
 
-        /* Pre-fill field space buffer with 0x20 padding bytes */
+        /* Pre-fill destination field buffer with standard 0x20 padding */
         memset(out_buf + offset, 0x20, field_len);
 
-        /* Guard against buffer overread when receiving null-terminated strings via FFI */
-        size_t actual_len = strlen((const char*)val);
-        if (actual_len > field_len) {
-            actual_len = field_len;
+        /* 
+         * Safe length determination:
+         * Scans up to field_len or until a null terminator '\0' is encountered.
+         * This prevents overreading when val points directly into a raw record payload.
+         */
+        const char* str = (const char*)val;
+        size_t actual_len = 0;
+        while (actual_len < field_len && str[actual_len] != '\0') {
+            actual_len++;
         }
 
-        memcpy(out_buf + offset, val, actual_len);
+        /* Copy valid characters into aligned key buffer */
+        if (actual_len > 0) {
+            memcpy(out_buf + offset, val, actual_len);
+        }
+
         offset += field_len;
     }
 

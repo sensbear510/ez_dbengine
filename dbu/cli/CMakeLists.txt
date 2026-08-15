@@ -10,7 +10,10 @@ else()
     add_definitions(-D_GNU_SOURCE)
 endif()
 
-include_directories(.)
+include_directories(
+    .
+    ../../source
+)
 
 # 1. 互動式 Shell 執行檔 (ez_shell.exe)
 add_executable(ez_shell dbu_shell.c)

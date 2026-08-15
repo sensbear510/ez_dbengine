@@ -2,6 +2,35 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+// --- 1. 跨平台動態載入 (DLL / SO) 巨集與型態定義 ---
+#ifdef _WIN32
+    #include <windows.h>
+    typedef HMODULE LibHandle;
+    #define LOAD_LIB(path) LoadLibraryA(path)
+    #define GET_FUNC(lib, name) (void*)GetProcAddress(lib, name)
+    #define CLOSE_LIB(lib) FreeLibrary(lib)
+#else
+    #include <dlfcn.h>
+    #include <dirent.h>
+    typedef void* LibHandle;
+    #define LOAD_LIB(path) dlopen(path, RTLD_LAZY)
+    #define GET_FUNC(lib, name) dlsym(lib, name)
+    #define CLOSE_LIB(lib) dlclose(lib)
+#endif
+
+#ifdef _WIN32
+    #include <direct.h>
+    #define CHDIR(path) _chdir(path)
+    #define GETCWD(buf, size) _getcwd(buf, size)
+#else
+    #include <unistd.h>
+    #define CHDIR(path) chdir(path)
+    #define GETCWD(buf, size) getcwd(buf, size)
+#endif
+
+#ifndef _WIN32
+    #define strtok_s(str, delim, ctx) strtok_r(str, delim, ctx)
+#endif
 #include "ez_def.h"
 #include "ez_relation_mgr.h"
 
@@ -151,3 +180,11 @@ typedef struct {
 
 /* 宣告全域實例供外部呼叫 */
 extern EzEngineAPI ez;
+
+#define MAX_WORK_AREAS 16
+
+typedef struct {
+    int index;                      // 槽位編號 (1 ~ 16)
+    unsigned long long handle;      // 引擎回傳的 DB Handle
+    char filename[256];             // EBF 檔案名稱
+} WorkAreaSlot;
