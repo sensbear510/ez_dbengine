@@ -15,6 +15,9 @@ build_android_arm64/
 *.exp
 *.ilk
 *.suo
+*.ebf
+*.edx
+*.erl
 *.user
 .vs/
 .vscode/
