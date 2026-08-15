@@ -196,8 +196,8 @@ ffi/
 
 | 函式 (API)            | 功能對應           | 說明 
 | :---                  | :---              | :--- 
-| `ez_dbcreate_index`   | `INDEX ON`        | **【造樹】** 掃描 `.ebs` 實體資料，萃取 `[Key + RowID]` 於記憶體中排序後，連續寫入 `.pma` 檔。完成後，將該 `.pma` 的實體起點 (`root_ptr`) 與筆數 (`node_count`) 寫回 `.ebs` 的 4K 標頭 (`inline_tags`) 陣列
-| `ez_dbreindex`        | `REINDEX`         | **【自癒】** 讀取 `.ebs` 標頭中記錄的所有索引定義，無視現有的 `.pma` 檔案，強制重新掃描 `.ebs` 128B 磚塊，並由上而下覆寫重建所有 `.pma` 檔案，達成物理級的斷鍊修復。
+| `ez_dbcreate_index`   | `INDEX ON`        | **【造樹】** 掃描 `.ebf` 實體資料，萃取 `[Key + RowID]` 於記憶體中排序後，連續寫入 `.edx` 檔。完成後，將該 `.edx` 的實體起點 (`root_ptr`) 與筆數 (`node_count`) 寫回 `.ebf` 的 4K 標頭 (`inline_tags`) 陣列
+| `ez_dbreindex`        | `REINDEX`         | **【自癒】** 讀取 `.ebf` 標頭中記錄的所有索引定義，無視現有的 `.edx` 檔案，強制重新掃描 `.ebf` 128B 磚塊，並由上而下覆寫重建所有 `.edx` 檔案，達成物理級的斷鍊修復。
 
 ---
 
@@ -230,7 +230,7 @@ ffi/
 
 ---
 
-物理資源生命週期
+### 物理資源生命週期
 
 (_platform_close 確保 _runtime_res 池中的 8 組索引控點完全關閉，防止在頻繁開關資料庫時耗盡系統資源。)
 
@@ -260,7 +260,7 @@ ffi/
 * 雖然 Windows 11 引入了 IoRing API（模式 0 / 噴射模式）來對標 Linux 的 io_uring，但本引擎實作了嚴格的物理完整性握手機制，而非盲目信任作業系統的可用性標記。
 * 核心問題：
 *   Windows 11 的 IoRing 需在寫入的位址 偏移 長度都需要嚴格的對齊在 512B 的倍數限制, 就是寫入的資料不論長短 都須在這個前提下才可以使用
-*   這就代表引擎結構必需攜牲空間來換取效率, 但即始修改架構去符合操作 匴換得的效率比 IOCP 差距甚微, 這是後來決定不支援的原因
+*   這就代表引擎結構必需犧牲空間來換取效率, 但即始修改架構去符合操作 所換得的效率比 IOCP 差距甚微, 這是後來決定不支援的原因
 * 所謂的 IORing 其實就是以前常用的 DMA 不透過 CPU 搬運的模式 所以叫做Zero Copy 是MS 對標 linux 的 io_uring 做出來的, 但是有安全性的 issue 這點是必需要說明的。
 
 ### 各平台的 Build 方法
@@ -270,9 +270,9 @@ ffi/
 | Windows | 直接在 Project Root 下 cmake --build build_win --config Debug (Debug/Release) |
 | Linux   | 進入 Linux 環境後 再 Project Root 下 cd build_linux -> cmake .. -> make -j$(nproc) |
 | Android | 直接在 Project Root 下 cd build_android_arm64 -> cmake .. (請參照下面 因為我的 NDK 已經設定好了) |
-|         | cmake .. \ |
-|         | -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake \ |
-|         |  -DANDROID_ABI=arm64-v8a \ |
+|         | cmake ..  |
+|         | -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake  |
+|         |  -DANDROID_ABI=arm64-v8a  |
 |         |  -DANDROID_PLATFORM=android-26|
 | MacOS   | 直接在 Project Root cd build_apple -> cmake .. |
 
