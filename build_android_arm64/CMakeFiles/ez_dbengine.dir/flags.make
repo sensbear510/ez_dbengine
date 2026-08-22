@@ -6,5 +6,5 @@ C_DEFINES = -DEZ_API="" -DHAVE_EPOLL -D__ANDROID__ -Dez_dbengine_EXPORTS
 
 C_INCLUDES = -IC:\Users\user\work\ez_dbengine\source
 
-C_FLAGS = -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -D_GNU_SOURCE -D_POSIX_C_SOURCE=200809L -fno-limit-debug-info  -std=c11 -fPIC -Wall -Wextra -O2 -Wno-missing-field-initializers -pthread
+C_FLAGS = -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -D_GNU_SOURCE -D_POSIX_C_SOURCE=200809L -fno-limit-debug-info  -std=c11 -fPIC -Wno-unused-result -Wall -Wextra -O2 -Wno-missing-field-initializers -pthread
 

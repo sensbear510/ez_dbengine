@@ -5,9 +5,12 @@ cd /d "%USERPROFILE%\work\ez_dbengine\"
 :: 檢查目錄是否存在，不存在才建立，確保零警告
 if not exist build_win mkdir build_win
 
-:: 執行配置：強制將所有雜物產出在 build_win 資料夾
+:: 執行 CMake 專案生成配置（若未配置過或快取遺失，此步驟會自動產生 CMakeCache.txt 與 VS 專案檔）
+cmake -B build_win -DBUILD_TESTS=ON
 
+:: 執行配置：強制將所有雜物產出在 build_win 資料夾
 cmake --build build_win --config Debug --clean-first
+
 :: 檢查上一行指令（通常是 cmake --build 或 make）的執行結果
 if %ERRORLEVEL% EQU 0 (
     echo -----------------------------------------------

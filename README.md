@@ -315,3 +315,17 @@ macOS: This build process uses the native Apple Clang compiler. If you prefer to
 instead.Prerequisites: Ensure you have CMake (3.10+) and the appropriate platform-specific build tools 
 (Visual Studio for Windows, GCC/Clang for Linux/macOS, NDK for Android) installed in your system path.
 
+
+## 🖥️ Benchmark & Hardware Testbed
+
+All performance benchmarks, stress tests, and validation suites are executed on the following baseline environment:
+
+| Component | Specification |
+| :--- | :--- |
+| **Model** | Lenovo ThinkPad X1 Carbon (6th Gen)  |
+| **Processor (CPU)** | Intel(R) Core(TM) i7-8650U @ 1.90GHz (4 Cores / 8 Threads, up to 2.11 GHz) |
+| **Installed RAM** | 16.0 GB LPDDR3 (15.8 GB usable) |
+| **Operating System** | Windows 11 Pro 64-bit (Version 25H2, OS Build 26200.9168) |
+| **System Architecture** | x86_64 (x64-based processor) |
+| **Feature Pack** | Windows Feature Experience Pack 1000.26100.344.0 |
+| **Toolchain** | MSVC (Visual Studio 2022 / C++20) & MinGW-w64 GCC |

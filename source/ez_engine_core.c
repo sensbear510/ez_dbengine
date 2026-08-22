@@ -598,7 +598,7 @@ EZ_API EZ_STATUS ez_dbcreate(ez_pcstr path, const EZ_FIELD_NODE* map) {
         /* * Safely copy entity field name to prevent buffer overflow.
         * Use sizeof() as limit and guarantee null-termination.
         */
-        strncpy((ez_pchar)fdt[f_idx].name, local_map[f_idx].name, sizeof(fdt[f_idx].name) - 1);
+        strncpy((ez_pchar)fdt[f_idx].name, local_map[f_idx].name, sizeof(fdt[f_idx].name) - 1);        
         fdt[f_idx].name[sizeof(fdt[f_idx].name) - 1] = '\0';
 
         fdt[f_idx].type = local_map[f_idx].type;
@@ -3988,7 +3988,7 @@ EZ_API EZ_STATUS ez_dbextract_duplicates(const u64 h, u32 tag_id) {
             #ifdef _WIN32
                 WriteFile(hDup, &dup_row_id, 8, &wb, NULL);
             #else
-                write(hDup, &dup_row_id, 8);
+                (void)write(hDup, &dup_row_id, 8);
             #endif
         }
 
@@ -4087,7 +4087,7 @@ EZ_API EZ_STATUS ez_dbpurge_duplicates(const u64 h, u32 tag_id, u64 keep_row_id)
             DWORD wb = 0;
             WriteFile(hTmp, &target_row_id, 8, &wb, NULL);
         #else
-            write(hTmp, &target_row_id, 8);
+            (void)write(hTmp, &target_row_id, 8);
         #endif
     }
 
@@ -4348,7 +4348,7 @@ EZ_API EZ_STATUS ez_dbzap(const u64 h) {
                 SetEndOfFile((HANDLE)wa->io.hFile);
             }
         #else
-            ftruncate((int)(intptr_t)wa->io.hFile, (off_t)wa->data_start_ptr);
+            (void)ftruncate((int)(intptr_t)wa->io.hFile, (off_t)wa->data_start_ptr);
         #endif
     }
 
@@ -4367,7 +4367,7 @@ EZ_API EZ_STATUS ez_dbzap(const u64 h) {
                         SetEndOfFile((HANDLE)h_pool[k]);
                     }
                 #else
-                    ftruncate((int)(intptr_t)h_pool[k], 0);
+                    (void)ftruncate((int)(intptr_t)h_pool[k], 0);
                 #endif
             }
         }

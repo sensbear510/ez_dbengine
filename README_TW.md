@@ -277,3 +277,16 @@ ffi/
 | MacOS   | 直接在 Project Root cd build_apple -> cmake .. |
 
 * 自動 Build 的bat檔 build_windows_android.bat 和 build_linux.sh 幫助自動建立的作業
+
+## 🖥️ 開發與基準測試環境 (Development & Benchmark Environment)
+
+本專案之效能基準測試與除錯驗證均在以下實體硬體環境中完成：
+
+| 項目 (Item) | 規格細節 (Specification) |
+| :--- | :--- |
+| **主機型號 (Device)** | Lenovo ThinkPad X1 Carbon (6th Gen)  |
+| **處理器 (CPU)** | Intel(R) Core(TM) i7-8650U @ 1.90GHz (4 Cores / 8 Threads) |
+| **記憶體 (RAM)** | 16.0 GB LPDDR3 (15.8 GB 可用) |
+| **作業系統 (OS)** | Windows 11 專業版 64-bit (Version 25H2, OS Build 26200.9168) |
+| **架構類型 (Arch)** | x86_64 (x64-based processor) |
+| **編譯工具鏈 (Toolchain)** | MSVC (Visual Studio 2022 / C++20) & MinGW-w64 GCC |

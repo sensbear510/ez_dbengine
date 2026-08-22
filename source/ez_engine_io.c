@@ -295,7 +295,7 @@ EZ_API s32 ez_io_init(s32 forced_mode, u32 slot_count, u32 block_size) {
         * Linux io_uring tracks a unified kernel ring (g_ring).
         * This remains the only global async structure initialized at boot.
         */
-        if (forced_mode == EZ_IO_MODE_JET) {
+        if (target == EZ_IO_MODE_JET) {
             struct io_uring_params params;
             memset(&params, 0, sizeof(params));
             

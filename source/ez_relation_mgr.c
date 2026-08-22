@@ -293,8 +293,8 @@ static EZ_STATUS ez_rl_add_node_explicit(EZ_RELATION_TABLE* rel, u16 ebf_index, 
 
     EZ_REL_FIELD_NODE* node = &rel->node_list[rel->header.node_count];
     node->ebf_index  = ebf_index;
-    strncpy(node->name, field_name, EZ_FILED_NAME_SIZE - 1);
-    strncpy(node->alias, (alias_name && strlen(alias_name) > 0) ? alias_name : field_name, EZ_FILED_NAME_SIZE - 1);
+    strncpy(node->name, field_name, EZ_FILED_NAME_SIZE - 1);    
+    strncpy(node->alias, (alias_name && strlen(alias_name) > 0) ? alias_name : field_name, EZ_FILED_NAME_SIZE - 1);    
     node->src_offset = (u16)target_fdt->offset;
     node->len        = (u16)target_fdt->len;
     node->type       = (u16)target_fdt->type;
@@ -322,7 +322,7 @@ static EZ_STATUS ez_rl_add_link_composite(EZ_RELATION_TABLE* rel, u16 parent_idx
     link->parent_ebf_index = parent_idx;
     link->child_ebf_index  = child_idx;
     link->fk_field_count   = fk_field_count;
-    strncpy(link->child_tag_name, child_tag_name, 47);
+    strncpy(link->child_tag_name, child_tag_name, 47);    
 
     for (u8 f = 0; f < fk_field_count; f++) {
         link->parent_fk_offsets[f] = (u16)parent_fk_offsets[f];

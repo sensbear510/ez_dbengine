@@ -25,6 +25,7 @@ set(CMAKE_SYSTEM_VERSION "10.0.22621.0")
 # Include source directory for internal header visibility
 include_directories(source)
 
+
 # --- [2. Search Core Source Code] ---
 set(SOURCES 
     source/ez_engine_core.c 
@@ -37,6 +38,15 @@ set(SOURCES
 )
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -D_GNU_SOURCE -D_POSIX_C_SOURCE=200809L")
+
+# 針對 GCC 加入特定警告忽略
+if(CMAKE_COMPILER_IS_GNUCC OR CMAKE_C_COMPILER_ID STREQUAL "GNU")    
+    add_compile_options(-Wno-stringop-truncation)    
+    add_compile_options(-Wno-unused-result)
+# 針對 Clang (包含 Android NDK 或 macOS) 只加入支援的忽略參數
+elseif(CMAKE_C_COMPILER_ID MATCHES "Clang")
+    add_compile_options(-Wno-unused-result)
+endif()
 
 # --- [3. Multi-Driver Build Strategy] ---
 # 🟢 Logic: Enable all supported drivers simultaneously for runtime adaptation.

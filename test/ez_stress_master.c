@@ -224,7 +224,8 @@ void run_4bucket_stress_test(u64 h, const char* csv_filename) {
         u32 line_idx = buckets[target_bucket].line_count;
 
         if (line_idx < MAX_LINES_PER_BUCKET) {
-            strncpy(buckets[target_bucket].lines[line_idx], line_buf, LINE_BUF_SIZE - 1);
+            //strncpy(buckets[target_bucket].lines[line_idx], line_buf, LINE_BUF_SIZE - 1);
+            snprintf(buckets[target_bucket].lines[line_idx], LINE_BUF_SIZE, "%s", line_buf);
             buckets[target_bucket].lines[line_idx][LINE_BUF_SIZE - 1] = '\0';
             buckets[target_bucket].line_count++;
             total_records++;

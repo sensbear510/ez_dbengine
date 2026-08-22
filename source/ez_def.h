@@ -89,8 +89,8 @@
     #define EZ_ATOMIC_ADD(ptr, val)  __sync_fetch_and_add(ptr, val)
     #define EZ_ATOMIC_SUB(ptr, val)  __sync_fetch_and_sub(ptr, val)
     #define EZ_ATOMIC_GET(ptr)       __sync_val_compare_and_swap(ptr, 0, 0)
-    #define EZ_ATOMIC_SET(ptr, val)  __sync_lock_test_and_set(ptr, val)    
-    #define EZ_ATOMIC_CAS(ptr, old_val, new_val) __sync_val_compare_and_swap(ptr, old_val, new_val)
+    #define EZ_ATOMIC_SET(ptr, val)  __sync_lock_test_and_set(ptr, val)
+    #define EZ_ATOMIC_CAS(ptr, old_val, new_val) __sync_bool_compare_and_swap(ptr, old_val, new_val)        
     #define strtok_s(buf, delim, context) strtok_r(buf, delim, context)
     #define _strdup(s) strdup(s)    
 #endif
