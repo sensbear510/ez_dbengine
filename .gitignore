@@ -21,6 +21,7 @@ build_android_arm64/
 *.user
 .vs/
 .vscode/
+source/
 
 # --- [2] Flutter / Dart 專屬隔離 ---
 .dart_tool/
