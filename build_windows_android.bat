@@ -5,34 +5,26 @@ cd /d "%USERPROFILE%\work\ez_dbengine\"
 :: 檢查目錄是否存在，不存在才建立，確保零警告
 if not exist build_win mkdir build_win
 
-:: 執行 CMake 專案生成配置（若未配置過或快取遺失，此步驟會自動產生 CMakeCache.txt 與 VS 專案檔）
-cmake -B build_win -DBUILD_TESTS=ON
+set BUILD_TYPE=OFF
+if "%1"=="test" set BUILD_TYPE=ON
 
-:: 執行配置：強制將所有雜物產出在 build_win 資料夾
-cmake --build build_win --config Debug --clean-first
+:: 根據參數配置專案
+cmake -B build_win -DBUILD_TESTS=%BUILD_TYPE%
+
+if "%1"=="test" (
+    echo 🚀 Building All Targets (Core + Tests)...
+    cmake --build build_win --config Debug --clean-first
+    cmake --build build_win --config Release --clean-first
+) else (
+    echo 🚀 Building Core Library Only (ez_dbengine)...
+    cmake --build build_win --config Debug --target ez_dbengine --clean-first
+    cmake --build build_win --config Release --target ez_dbengine --clean-first
+)
 
 :: 檢查上一行指令（通常是 cmake --build 或 make）的執行結果
 if %ERRORLEVEL% EQU 0 (
     echo -----------------------------------------------
     echo 🚀 ez_engine build debug mode successful!
-    :: %CD% 是 Windows 中對應 $(pwd) 的環境變數
-    echo 📍 Library location: %CD%\ez_engine.dll
-    echo -----------------------------------------------
-) else (
-    echo ❌ Build failed. Please check the logs.
-    :: 離開並傳回錯誤碼 1
-    cd /d "%USERPROFILE%\work\ez_dbengine\"
-    exit /b 1
-)
-
-echo.
-
-:: Build release version 
-cmake --build build_win --config Release --clean-first
-:: 檢查上一行指令（通常是 cmake --build 或 make）的執行結果
-if %ERRORLEVEL% EQU 0 (
-    echo -----------------------------------------------
-    echo 🚀 ez_engine build release mode successful!
     :: %CD% 是 Windows 中對應 $(pwd) 的環境變數
     echo 📍 Library location: %CD%\ez_engine.dll
     echo -----------------------------------------------

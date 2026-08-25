@@ -5,17 +5,34 @@
 ![Architecture](https://img.shields.io/badge/Arch-64--bit-critical.svg)
 ![FFI Support](https://img.shields.io/badge/FFI-C%2B%2B%20%7C%20C%23%20%7C%20Rust%20%7C%20Python%20%7C%20Node.js%20%7C%20PHP%20%7C%20Flutter-brightgreen.svg)
 
-**ez_dbengine** is a Lock-Free High-Throughput Embedded Storage Kernel written in pure C/C++. Engineered for extreme I/O performance and seamless cross-platform FFI integration (e.g., Flutter/Dart, Python), it is an ideal choice for both Edge AI data processing and high-concurrency Host-server deployments.
+**ez_dbengine** is a High-Throughput Embedded Storage Engine engineered for extreme I/O performance, ultra-low latency record retrieval, and seamless multi-language FFI integration.
 
-Moving beyond the limitations of traditional synchronous desktop databases, this engine deeply integrates modern OS asynchronous **"Jet I/O"** technologies with a lock-free atomic polling mechanism. This architecture completely eliminates legacy threading bottlenecks, pushing local data throughput to the absolute hardware limit.
+Designed specifically for Edge AI data pipelines, high-frequency financial ingestion, and resource-constrained embedded systems, ez_dbengine delivers bare-metal storage speeds while providing a developer-friendly, zero-copy API surface.
 
 ---
 
 📄 **License**
-Copyright (C) 2026 CHI HSIUNG YANG (楊啟雄). Licensed under the MIT License.
-You are free to use, modify, and commercialize this software, provided that the original copyright notice is retained.
+Copyright (C) 2026 CHI HSIUNG YANG (楊啟雄). All rights reserved.
+
+This software is proprietary and confidential. Unauthorized copying, distribution, modification, reverse engineering, or commercial exploitation without prior written consent from the copyright holder is strictly prohibited.
 
 ---
+
+## ⚡ Key Highlights & Capabilities
+Extreme I/O Throughput: Powered by native OS asynchronous dispatch engines (including Linux io_uring and Windows IOCP), maximizing hardware NVMe/SSD bandwidth.
+
+Lock-Free Multi-Threaded Concurrency: Optimized for high-frequency concurrent read/write workloads without thread contention overhead.
+
+Integrated Physical Indexing: Automatic index mounting and verification ensure high-speed O(log N) tag seeking without the risk of index desynchronization.
+
+Universal FFI Ecosystem: Zero-copy bindings available out-of-the-box for Flutter/Dart, Python, C#, Node.js, Rust, PHP, and C++.
+
+Built-in Relation Subsystem: Declarative multi-table JOIN view builder with compiled .ERL view schema support.
+
+Visual Management Suite: Complete with ezDBUtility GUI and interactive ez_Shell CLI tools.
+
+---
+
 
 ## 🎨 ezDBUtility (DBU) Visual Management Suite
 
@@ -105,10 +122,6 @@ Through a **64-Slot Ring Buffer** and a **Lock-free atomic polling mechanism**, 
 ez_dbengine implements an adaptive I/O strategy. For advanced features like Windows IoRing or Linux io_uring, the engine performs runtime probes. If the OS environment does not support efficient zero-copy buffer registration, it gracefully falls back to highly-optimized IOCP or epoll modes, ensuring reliable performance regardless of the target machine's configuration.
 
 ---
-## 🏗️ System Architecture 
-
-![EBF 2.0 Architecture](./docs/ebf_architecture03.png)
-
 
 ## ✨ Technical Features
 

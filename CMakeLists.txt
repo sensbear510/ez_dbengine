@@ -93,32 +93,33 @@ else()
     endif()
 endif()
 
-# --- [4. Target Dynamic Library] ---
+# --- [4. 核心動態庫 Target (預設一定編譯)] ---
 add_library(ez_dbengine SHARED ${SOURCES})
 target_link_libraries(ez_dbengine PRIVATE ${PLATFORM_LIBS})
 
-# --- [5. Performance Stress Test & Unit Test Master] ---
+# --- [5. 測試程式 Target (透過參數獨立控制)] ---
 option(BUILD_TESTS "Build stress test executables" OFF)
+
 if(BUILD_TESTS)
-    message(STATUS "🚀 [Test Mode] Constructing ez_stress_master...")
+    message(STATUS "🚀 [Test Mode Enabled] Constructing Test Targets...")
+    
+    # C Stress Master
     add_executable(ez_stress_master test/ez_stress_master.c)
     target_include_directories(ez_stress_master PRIVATE source) 
     target_link_libraries(ez_stress_master PRIVATE ez_dbengine)
-    
     set_target_properties(ez_stress_master PROPERTIES 
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     )
 
-    # 🟢 [Test Mode] Vector Quantization Unit Test (test_quant)
-    message(STATUS "🚀 [Test Mode] Constructing test_quant...")
+    # Vector Quant Test
     add_executable(test_quant test/test_quant.c)
     target_include_directories(test_quant PRIVATE source)
     target_link_libraries(test_quant PRIVATE ez_dbengine ${PLATFORM_LIBS})
     set_target_properties(test_quant PROPERTIES 
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     )
-    
-    message(STATUS "🚀 [Test Mode] Constructing ez_stress_master_cpp (C++)...")
+
+    # C++ Stress Master
     add_executable(ez_stress_master_cpp 
         ffi/cpp/ez_stress_master.cpp 
         ffi/cpp/ez_dbengine.cpp
@@ -129,14 +130,11 @@ if(BUILD_TESTS)
         RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_SOURCE_DIR}/ffi/cpp/debug"
         RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_SOURCE_DIR}/ffi/cpp/release"
     )
-
     if(MSVC)
         target_compile_options(ez_stress_master_cpp PRIVATE /std:c++17)
     endif()
-
     target_include_directories(ez_stress_master_cpp PRIVATE source ffi/cpp)
     target_link_libraries(ez_stress_master_cpp PRIVATE ez_dbengine)
-
 endif()
 
 # --- [6. Artifact Management] ---

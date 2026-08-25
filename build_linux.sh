@@ -1,13 +1,13 @@
 #!/bin/bash
 # ez_engine Linux 物理對齊編譯腳本 (Ninja 高速建置版)
-
+set -e
 # 1. 建立並進入編譯目錄
 mkdir -p build_linux
 cd build_linux
 
 # 2. 執行 CMake 並指定 Ninja 建置器
 # 使用 Ninja 可避免 SMB/NFS 跨主機時鐘偏斜 (Clock skew) 警告
-cmake .. -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTS=ON
+cmake .. -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTS=OFF
 
 # 3. 並行編譯
 ninja -j$(nproc)

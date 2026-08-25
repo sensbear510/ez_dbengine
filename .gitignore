@@ -45,3 +45,12 @@ test_data/
 *.ebf
 *.edx
 *.hashbuild_win/ 
+
+CMakeLists.txt
+ai.md
+pubspec.yaml
+analysis_options.yaml
+clean_csv.py
+*.lock
+*.bat
+*.sh
