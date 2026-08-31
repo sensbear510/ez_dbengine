@@ -1069,7 +1069,7 @@ int cmd_cls(int argc, char* argv[]) {
     #ifdef _WIN32
         system("cls");
     #else
-        system("clear");
+        (void)!system("clear");
     #endif
     return 0;
 }

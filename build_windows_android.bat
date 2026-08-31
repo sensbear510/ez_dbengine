@@ -12,11 +12,11 @@ if "%1"=="test" set BUILD_TYPE=ON
 cmake -B build_win -DBUILD_TESTS=%BUILD_TYPE%
 
 if "%1"=="test" (
-    echo 🚀 Building All Targets (Core + Tests)...
+    echo 🚀 Building All Targets Core + Tests...
     cmake --build build_win --config Debug --clean-first
     cmake --build build_win --config Release --clean-first
 ) else (
-    echo 🚀 Building Core Library Only (ez_dbengine)...
+    echo 🚀 Building Core Library Only ez_dbengine...
     cmake --build build_win --config Debug --target ez_dbengine --clean-first
     cmake --build build_win --config Release --target ez_dbengine --clean-first
 )

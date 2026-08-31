@@ -102,7 +102,7 @@ A major pain point in traditional file-based databases is frequent index corrupt
 
 ### 3. OS-Level High-Concurrency I/O Models
 `ez_dbengine` deeply integrates modern OS asynchronous "Jet I/O" technologies with adaptive fallback mechanisms:
-* **Windows:** Supports `IoRing` (Win 11) / `IOCP` / `ReadFileEx`.
+* **Windows:** Supports `IOCP` / `ReadFileEx`.
 * **Linux / Android:** Supports cutting-edge `io_uring`, with backward compatibility for `epoll` and `AIO`.
 * **macOS / iOS:** Supports `kqueue` and `POSIX aio`.
 
@@ -277,7 +277,7 @@ Handle Recycling : _platform_close ensures that all 8 index handles in the _runt
 Reduction of System Calls (Syscalls): ez_dbappend dispatches the complete data packet to _io_internal_submit in one go, avoiding the kernel context-switching overhead caused by multiple small writes.  
 Physical Fingerprint Protection: Full-record processing ensures that SHA-256 handshakes and FNV-1a hashes cover the entire data lifecycle.  
 Physical Consistency Lock: ez_dbappend strictly validates index handles; if an index is missing, the write is forcibly rejected to ensure absolute synchronization between data and indices.  
-Zero-Copy Friendly: These recommended APIs perfectly interface with IORing (Windows) and io_uring (Linux) buffer registration mechanisms, achieving a "near-instant" data transfer from memory to disk.
+Zero-Copy Friendly: These recommended APIs perfectly interface with IOCP (Windows) and io_uring (Linux) buffer registration mechanisms, achieving a "near-instant" data transfer from memory to disk.
 
 
 ### Notice : 
@@ -298,28 +298,6 @@ The IoRing subsystem fundamentally wraps the legacy Direct Memory Access (DMA) o
 * Graceful Fallback: Upon validation failure, the engine automatically closes the handle and reverts to Mode 1 (IOCP/Overlapped).
 * Instruction Locking: We use MemoryBarrier() to ensure that atomic status updates (EZ_IO_PENDING) are physically synchronized across CPU cores before any system I/O call, preventing seek mismatches during high-concurrency DBU operations.
 * This ensures the engine always operates at the highest "truthful" speed supported by the hardware.
-
-### 🛠️ Build Instructions 
-## To build ez_dbengine for different platforms, please follow the instructions below from the project root:
-
-| Platform          | Build Command |
-| --- | --- |
-| Windowscmake      | --build build_win --config Release (or Debug) |
-| Linux             | cd build_linux && cmake .. && make -j$(nproc) |
-| macOS             | cd build_apple && cmake ..    |
-
-Android BuildFor Android, ensure your ANDROID_NDK environment variable is correctly configured, then run:Bashcd build_android_arm64
-
-cmake .. \
-  -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake \
-  -DANDROID_ABI=arm64-v8a \
-  -DANDROID_PLATFORM=android-26
-
-## ⚡ Automated Build Scripts (Recommended)
-
-To streamline the compilation pipeline, we provide out-of-the-box automated build scripts. You can directly execute these to bypass manual CMake configurations and trigger the build processes automatically:
-Windows & Android: Run build_windows_android.bat
-Linux: Run build_linux.sh
 
 
 ** 💡 Expert Build TipsWindows Configuration: 

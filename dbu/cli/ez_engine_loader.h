@@ -28,9 +28,15 @@
     #define GETCWD(buf, size) getcwd(buf, size)
 #endif
 
+#include <strings.h>
+#include <string.h>
+
 #ifndef _WIN32
-    #define strtok_s(str, delim, ctx) strtok_r(str, delim, ctx)
+    #ifndef _stricmp
+        #define _stricmp(s1, s2) strcasecmp(s1, s2)
+    #endif
 #endif
+
 #include "ez_def.h"
 #include "ez_relation_mgr.h"
 

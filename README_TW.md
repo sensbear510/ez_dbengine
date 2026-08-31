@@ -78,6 +78,7 @@ ffi/
 
 ### 1. 直覺快速的資料操作語義
 不再需要繁瑣的 SQL 語句組裝與 ORM 映射。ez_engine 提供原生、直覺的游標操作指令。這讓資料處理邏輯更加緊湊，特別適合需要對本地端大量數據進行逐筆掃描、即時計算的商務邏輯場景。
+因為提供了高併發多工多緒模型 所以可以實現從EDGE到HOST端 處理資料
 
 ### 2. 終結「索引斷鍊」的歷史痛點
 資料的處理最痛苦的是肥大的處理模型 很簡單的一個應用 都必需要背上很重且用不到的過度封裝功能 。本引擎採用了**自定義的強健索引資料結構**與**物理指紋驗證機制**，確保資料紀錄與索引標籤之間的絕對綁定。即使在異常斷電或頻繁寫入的情況下，也能維持索引的穩定性，大幅降低維護成本。呼叫 ez_dbuse 時，引擎會根據標頭定義自動掃描並掛載最多 8 組 .edx 檔案，徹底實現索引管理自動化。 
@@ -144,7 +145,7 @@ ffi/
 ### 📂 1. 資料庫與工作區管理 
 | 函式 (API)        | 功能對應         | 說明 
 | :---              | :---            | :---                               
-| `ez_dbcreate`     | `CREATE`        | 建立全新 ebs 資料庫與 4K 物理標頭。
+| `ez_dbcreate`     | `CREATE`        | 建立全新 ebf 資料庫與 4K 物理標頭。
 | `ez_dbuse`        | `USE`           | 開啟資料庫，自動掛載 8 組影子索引，具備斷電自動修復機制。
 | `ez_dbclose_all`  | `CLOSE ALL`     | 安全關閉所有工作區，同步釋放所有索引 Handle 防止洩漏。
 
@@ -247,10 +248,9 @@ ffi/
 
 ## 💡 為什麼要這樣設計？
 這套 API 的演進是為了對應現代作業系統的核心技術：
-減少系統調用 (Syscall)：ez_dbappend 直接將完整數據包送入 _io_internal_submit，避免了多次小筆寫入導致的內核上下文切換。  
+減少系統調用 (Syscall)：ez_dbappend 直接將完整數據包送入 統一的io高併發無鎖底層，避免了多次小筆寫入導致的內核上下文切換。  
 物理指紋保護：整筆處理確保了 SHA-256 握手與 FNV-1a 雜湊能涵蓋完整的數據生命週期。 
 數據一致性物理鎖：ez_dbappend 最終校驗索引控點，若索引缺失將強制拒絕寫入，從根源確保數據與索引絕對同步。  
-零拷貝友善：現代推薦 API 完美對接 IORing 與 io_uring 的 Buffer 註冊機制，實現數據從記憶體到硬碟的「瞬殺」體驗。
 
 
 ## 須知公告 : 
@@ -263,20 +263,6 @@ ffi/
 *   這就代表引擎結構必需犧牲空間來換取效率, 但即始修改架構去符合操作 所換得的效率比 IOCP 差距甚微, 這是後來決定不支援的原因
 * 所謂的 IORing 其實就是以前常用的 DMA 不透過 CPU 搬運的模式 所以叫做Zero Copy 是MS 對標 linux 的 io_uring 做出來的, 但是有安全性的 issue 這點是必需要說明的。
 
-### 各平台的 Build 方法
-
-| 平台    | 建構方法  |
-| ---     | --- |
-| Windows | 直接在 Project Root 下 cmake --build build_win --config Debug (Debug/Release) |
-| Linux   | 進入 Linux 環境後 再 Project Root 下 cd build_linux -> cmake .. -> make -j$(nproc) |
-| Android | 直接在 Project Root 下 cd build_android_arm64 -> cmake .. (請參照下面 因為我的 NDK 已經設定好了) |
-|         | cmake ..  |
-|         | -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake  |
-|         |  -DANDROID_ABI=arm64-v8a  |
-|         |  -DANDROID_PLATFORM=android-26|
-| MacOS   | 直接在 Project Root cd build_apple -> cmake .. |
-
-* 自動 Build 的bat檔 build_windows_android.bat 和 build_linux.sh 幫助自動建立的作業
 
 ## 🖥️ 開發與基準測試環境 (Development & Benchmark Environment)
 

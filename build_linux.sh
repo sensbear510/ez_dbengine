@@ -38,6 +38,9 @@ ffi_dirs=(
     "ffi/python"
     "ffi/rust"
     "ffi/webassembly"
+    "dbu/cli/build"
+    "dbu/gui/linux/"
+    "/usr/local/lib"
 )
 
 # 迴圈派發檔案至各個 FFI 目錄
