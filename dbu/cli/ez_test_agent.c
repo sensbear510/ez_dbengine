@@ -181,8 +181,8 @@ int main(void) {
     }
     load_ez_engine_symbols(g_engine_lib);
 
-    if (!ez.ez_dbcreate || !ez.ez_dbuse) {
-        printf("FATAL: Core API symbols (ez_dbcreate/ez_dbuse) could not be resolved!\n");
+    if (!ez.ez_db_create || (!ez.ez_db_open && !ez.ez_db_use)) {
+        printf("FATAL: Core API symbols (ez_db_create/ez_db_open/ez_db_use) could not be resolved!\n");
         return 1;
     }
 

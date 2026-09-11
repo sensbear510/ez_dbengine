@@ -59,30 +59,30 @@ public:
     u64 get_handle() const noexcept { return m_handle; }
     const std::string& get_file_path() const noexcept { return m_filePath; }
 
-    // --- Navigation & Position Controls ---
-    bool go_top();
-    bool go_bottom();
-    bool skip(int32_t step = 1);
-    bool go_to(uint64_t recno);
+    // --- Navigation & Position Controls (支援雙標識符，預設走 Natural Order) ---
+    bool go_top(uint32_t tag_id = 0, const std::string& tag_name = "");
+    bool go_bottom(uint32_t tag_id = 0, const std::string& tag_name = "");
+    bool skip(int32_t step = 1, uint32_t tag_id = 0, const std::string& tag_name = "");
+    bool go_to(uint64_t recno, uint32_t tag_id = 0, const std::string& tag_name = "");
     
-    bool is_eof() const;
-    bool is_bof() const;
-    bool is_found() const;
+    bool is_eof(uint32_t tag_id = 0, const std::string& tag_name = "") const;
+    bool is_bof(uint32_t tag_id = 0, const std::string& tag_name = "") const;
+    bool is_found(uint32_t tag_id = 0, const std::string& tag_name = "") const;
 
-    uint64_t get_recno() const;
-    uint64_t get_lastrec() const;
+    uint64_t get_recno(uint32_t tag_id = 0, const std::string& tag_name = "") const;
+    uint64_t get_lastrec(uint32_t tag_id = 0, const std::string& tag_name = "") const;
     uint64_t get_record_count() const;
     uint32_t get_record_size() const;
 
     // --- Data Manipulation (CRUD) ---
     bool append_record(const void* data_payload, uint32_t rec_count = 1, char* delim = nullptr);
-    bool replace_row(const void* data_payload, const char* delim = nullptr);
-    bool replace_field(const std::string& field_name, const void* value_ptr);
-    bool get_record(void* out_buffer, uint32_t buffer_size, bool include_deleted = false);
+    bool replace_row(uint64_t row_id, const void* data_payload, const char* delim = nullptr);
+    bool replace_field(uint64_t row_id, const std::string& field_name, const void* value_ptr);
+    bool get_record(void* out_buffer, uint32_t buffer_size, bool include_deleted = false, uint32_t tag_id = 0, const std::string& tag_name = "");
 
-    bool delete_record();
-    bool recall_record();
-    bool is_deleted() const;
+    bool delete_record(uint64_t row_id = 0);
+    bool recall_record(uint64_t row_id = 0);
+    bool is_deleted(uint64_t row_id = 0) const;
 
     bool commit();
     bool pack(const std::string& temp_path = "");
@@ -107,25 +107,18 @@ public:
  * =================================================================================
  */
 
-/**
- * @brief 全局關聯子系統生命週期管理器
- */
 class EzRelationManager {
 public:
     static bool init() { return ez_rl_mgr_init() == EZ_SUCCESS; }
     static bool cleanup() { return ez_rl_mgr_cleanup() == EZ_SUCCESS; }
 };
 
-/**
- * @brief 多表 JOIN 關聯視圖 RAII 類別 (託管 h_rel Handle)
- */
 class EzRelationView {
 private:
     u64 m_hRel{0};
     std::string m_relationName;
 
 public:
-    // --- Constructors & Destructor (RAII) ---
     EzRelationView() noexcept = default;
     explicit EzRelationView(u64 hRel, std::string name = "") noexcept 
         : m_hRel(hRel), m_relationName(std::move(name)) {}
@@ -134,11 +127,9 @@ public:
         destroy();
     }
 
-    // Prevent Copying
     EzRelationView(const EzRelationView&) = delete;
     EzRelationView& operator=(const EzRelationView&) = delete;
 
-    // Support Move Semantics
     EzRelationView(EzRelationView&& other) noexcept
         : m_hRel(other.m_hRel), m_relationName(std::move(other.m_relationName)) {
         other.m_hRel = 0;
@@ -154,48 +145,33 @@ public:
         return *this;
     }
 
-    // --- State & Handle Access ---
     bool is_valid() const noexcept { return m_hRel != 0; }
     u64 get_handle() const noexcept { return m_hRel; }
     const std::string& get_name() const noexcept { return m_relationName; }
 
     void destroy() noexcept {
         if (m_hRel != 0) {
-            ez_rl_destroy_view(m_hRel); // 釋放 Subsystem Relation Handle，外部 EBF 不受影響[cite: 7]
+            ez_rl_destroy_view(m_hRel);
             m_hRel = 0;
             m_relationName.clear();
         }
     }
 
-    // --- Static Factory Builders ---
-    /**
-     * @brief 宣告式一鍵建立多表關聯視圖 (One-Shot Declarative Build)[cite: 6, 7]
-     */
     static EzRelationView build_view(const EZ_RL_VIEW_DESC& desc) {
         u64 hRel = ez_rl_build_view(&desc);
         return EzRelationView(hRel, desc.relation_name ? desc.relation_name : "");
     }
 
-    /**
-     * @brief 匯入 .ERL 檔案並動態生成關聯 Handle[cite: 6, 7]
-     */
     static EzRelationView load_erl_file(const std::string& erl_path, const std::vector<u64>& ebf_handles) {
         if (ebf_handles.empty()) return EzRelationView();
         u64 hRel = ez_rl_load_view_file(erl_path.c_str(), ebf_handles.data(), static_cast<u16>(ebf_handles.size()));
         return EzRelationView(hRel, erl_path);
     }
 
-    /**
-     * @brief 將關聯視圖結構匯出並儲存為 .ERL 檔案[cite: 6, 7]
-     */
     static bool save_erl_file(const EZ_RL_VIEW_DESC& desc, const std::string& erl_path) {
         return ez_rl_save_view_file(&desc, erl_path.c_str()) == EZ_SUCCESS;
     }
 
-    // --- Cascade Seek Vector Retrieval ---
-    /**
-     * @brief 提取 JOIN 拼接後的 Data Vector 緩衝區[cite: 6, 7]
-     */
     bool get_record_vector(uint8_t* out_buffer, uint32_t request_count, uint32_t* actual_count) {
         if (m_hRel == 0 || !out_buffer) return false;
         

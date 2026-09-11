@@ -58,21 +58,6 @@ typedef struct {
     }
 #endif
 
-/**
- * TRACE_EXEC
- * Precision Execution Tracker: Aligned with C11 variadic macro syntax.
- * Captures execution status and physical time cost for each API call.
- */
-/*#define TRACE_EXEC(h, func, ...) do { \
-    EZ_TICK ts, te; \
-    get_tick(&ts); \
-    EZ_STATUS res = func(h, ##__VA_ARGS__); \
-    get_tick(&te); \
-    dbg_print("<<< %-18s | Res: %d | Time: %10.3f ms\n", #func, (int)res, get_ms(ts, te)); \
-    (void)res; \
-} while(0)
-*/
-
 #ifdef _WIN32
     #define ez_sleep_ms(ms) Sleep(ms)
 #else
@@ -105,7 +90,7 @@ ez_pchar get_current_dir(char* buffer, size_t max_len) {
  * Handles quoted strings and type casting for numeric fields.
  */
 void data_to_rec(const char* raw_ebf, DAILY_RECORD* rec) {
-if (!raw_ebf || !rec) return;
+    if (!raw_ebf || !rec) return;
     memset(rec, 0, sizeof(DAILY_RECORD));
 
     EXTRACT_STR(rec->date, 0, 10);
@@ -141,13 +126,13 @@ void dump_daily_record(const DAILY_RECORD* rec) {
     dbg_print("║  [DAILY_RECORD_VIEW] 測試端 C 結構體欄位實體分析                    ║");
     dbg_print("╠═══════════════════════════════════════════════════════════════════╣");
     
-    /* [A] String Segment (使用 %.Xs 限制列印長度，防止字串尾端無 \0 導致髒資料) */
+    /* [A] String Segment */
     dbg_print("  │ [00] 交易日期   (date)         ➔ \"%.12s\"", rec->date);
     dbg_print("  │ [01] 證券代碼   (code)         ➔ \"%.12s\"", rec->code);
     dbg_print("  │ [02] 證券名稱   (name)         ➔ \"%.36s\"", rec->name);
     dbg_print("  ├─────────────────────────────────────────────────────────────────┤");
     
-    /* [B] Numeric Segment (整數與放大價格型態) */
+    /* [B] Numeric Segment */
     dbg_print("  │ [03] 成交股數  (trade_volume) ➔ %u", rec->trade_volume);
     dbg_print("  │ [04] 成交金額  (trade_amount) ➔ %.2f", rec->trade_amount);
     dbg_print("  │ [05] 開盤價    (open)         ➔ %.2f", rec->open);
@@ -174,7 +159,7 @@ void dump_daily_record(const DAILY_RECORD* rec) {
 
     /* Core execution: Each thread loops through its assigned bucket */
     for (u32 i = 0; i < bucket->line_count; i++) {
-        ez_dbappend(bucket->db_handle, bucket->lines[i], 1, (ez_pstr)",");
+        ez_db_append(bucket->db_handle, bucket->lines[i], 1, (ez_pstr)",");
     }
 
     get_tick(&te);
@@ -224,7 +209,6 @@ void run_4bucket_stress_test(u64 h, const char* csv_filename) {
         u32 line_idx = buckets[target_bucket].line_count;
 
         if (line_idx < MAX_LINES_PER_BUCKET) {
-            //strncpy(buckets[target_bucket].lines[line_idx], line_buf, LINE_BUF_SIZE - 1);
             snprintf(buckets[target_bucket].lines[line_idx], LINE_BUF_SIZE, "%s", line_buf);
             buckets[target_bucket].lines[line_idx][LINE_BUF_SIZE - 1] = '\0';
             buckets[target_bucket].line_count++;
@@ -240,7 +224,7 @@ void run_4bucket_stress_test(u64 h, const char* csv_filename) {
         dbg_print("  ├─► Bucket [%d] loaded with %u records", i, buckets[i].line_count);
     }
 
-    dbg_print("=== [4-Bucket Stress] Spawning 4 Worker Threads for ez_dbappend ===");
+    dbg_print("=== [4-Bucket Stress] Spawning 4 Worker Threads for ez_db_append ===");
     
     EZ_TICK total_start, total_end;
     get_tick(&total_start);
@@ -269,12 +253,11 @@ void run_4bucket_stress_test(u64 h, const char* csv_filename) {
 
     get_tick(&total_end);
     double total_ms = get_ms(total_start, total_end);
-
+    (void)total_ms;
     /* Stage 3: Summary and Performance Metrics */
     dbg_print("╔═══════════════════════════════════════════════════════════════════╗");
     dbg_print("║  [4-THREAD BUCKET STRESS REPORT]                                  ║");
     dbg_print("╠═══════════════════════════════════════════════════════════════════╣");
-    
     
     for (int i = 0; i < NUM_THREADS; i++) {
         dbg_print("  │ Thread [%d] Execution Time: %8.3f ms (%u recs)", 
@@ -287,9 +270,8 @@ void run_4bucket_stress_test(u64 h, const char* csv_filename) {
     dbg_print("  │ Overall Throughput     : %8.2f TPS", (total_records * 1000.0) / total_ms);
     dbg_print("╚═══════════════════════════════════════════════════════════════════╝");
 
-    ez_dbcommit(h);
+    ez_db_commit(h);
 
-    (void)total_ms;
     /* Cleanup bucket memory */
     for (int i = 0; i < NUM_THREADS; i++) {
         free(buckets[i].lines);
@@ -303,18 +285,16 @@ s32 run_single_test(u64 h, const char* csv_filename) {
     if (fgets(line, sizeof(line), fp) == NULL) {
         dbg_print("Error: Cannot read CSV header.");        
         fclose(fp);
-        ez_dbclose_all();
+        ez_db_close_all();
         return -1;
     }
     /* Batch Data Injection */
     int total = 0;
-    (void)total;
 
-    EZ_TICK s,e;      
+    EZ_TICK s, e;      
     get_tick(&s);        
     while (fgets(line, sizeof(line), fp)) {
-        //dbg_print("read source data %s, length = %d",line,(u32)strlen(line));
-        ez_dbappend(h,line,1,(ez_pstr)",");
+        ez_db_append(h, line, 1, (ez_pstr)",");
         total++;        
     }
     get_tick(&e);
@@ -330,19 +310,19 @@ s32 run_single_test(u64 h, const char* csv_filename) {
 void test_verify_fdt_and_metrics(u64 h) {
     dbg_print("\n=== [TEST 1] FDT Schema Reflection & Metrics Verification ===");
     
-    u64 total_recs = get_record_count(h);
-    u32 rec_size = get_record_size(h);
-    int64_t last_rec = ez_db_lastrec(h);
+    u64 total_recs = ez_db_record_count(h);
+    u32 rec_size = ez_db_recsize(h);
+    int64_t last_rec = ez_db_lastrec(h, 0, NULL);
     
-    dbg_print("  ├─► Total Record Count (get_record_count) : %llu", total_recs);
-    dbg_print("  ├─► Record Stride Size (get_record_size) : %u Bytes", rec_size);
-    dbg_print("  └─► Last Record Index  (ez_db_lastrec)    : %lld", last_rec);
-    (void)last_rec;(void)rec_size;(void)total_recs;
+    dbg_print("  ├─► Total Record Count (ez_db_record_count) : %llu", total_recs);
+    dbg_print("  ├─► Record Stride Size (ez_db_recsize)     : %u Bytes", rec_size);
+    dbg_print("  └─► Last Record Index  (ez_db_lastrec)     : %lld", last_rec);
+    (void)last_rec; (void)rec_size; (void)total_recs;
 
     /* Fetch FDT pointer from C WorkArea */
-    const EZ_FIELD_NODE* fdt = ez_dbgetfdt(h);
+    const EZ_FIELD_NODE* fdt = ez_db_get_fdt(h);
     if (!fdt) {
-        dbg_print("  🚨 [ERROR] ez_dbgetfdt returned NULL pointer!");
+        dbg_print("  🚨 [ERROR] ez_db_get_fdt returned NULL pointer!");
         return;
     }
 
@@ -363,7 +343,7 @@ void test_verify_fdt_and_metrics(u64 h) {
 void test_verify_vector_batch_read(u64 h, u32 req_count) {
     dbg_print("\n=== [TEST 2] Vector Batch Read Verification (ez_db_get_record_vector) ===");
     
-    u32 rec_size = get_record_size(h);
+    u32 rec_size = ez_db_recsize(h);
     if (rec_size == 0) {
         dbg_print("  🚨 [ERROR] Invalid record size!");
         return;
@@ -380,12 +360,11 @@ void test_verify_vector_batch_read(u64 h, u32 req_count) {
 
     u32 actual_count = req_count;
     
-    /* Rewind cursor to top before batch read */
-    ez_dbgotop(h);
+    /* 🟢 TLS UPDATE: Rewind cursor to top before batch read (Natural Order: 0, NULL) */
+    ez_db_gotop(h, 0, NULL);
     
-    /* Execute physical vectorized batch extraction */
-    EZ_STATUS status = TRACE_EXEC(h,ez_db_get_record_vector,vector_buf, &actual_count, rec_size, ez_false, ez_false);
-    //EZ_STATUS status = ez_db_get_record_vector(h, vector_buf, &actual_count, rec_size, ez_false, ez_false);
+    /* 🟢 TLS UPDATE: Execute physical vectorized batch extraction with (tag_id=0, tag_name=NULL) */
+    EZ_STATUS status = TRACE_EXEC(h, ez_db_get_record_vector, 0, NULL, vector_buf, &actual_count, rec_size, ez_false, ez_false);
     
     dbg_print("  ├─► Requested Vector Count : %u", req_count);
     dbg_print("  ├─► Actual Extracted Count : %u", actual_count);
@@ -410,47 +389,47 @@ void test_verify_vector_batch_read(u64 h, u32 req_count) {
 
 /**
  * test_verify_delete_and_pack
- * Group C Verification: Validates soft deletion and physical packing (ez_dbpack).
+ * Group C Verification: Validates soft deletion and physical packing (ez_db_pack).
  */
 void test_verify_delete_and_pack(u64 h) {
     dbg_print("\n=== [TEST 3] Soft Delete & Pack Verification ===");
     
-    u64 initial_del_cnt = ez_dbget_delete_count(h);
+    u64 initial_del_cnt = ez_db_get_delete_count(h);
     dbg_print("  ├─► Initial Deleted Count: %llu", initial_del_cnt);
 
-    /* Move to Record 2 and execute soft delete */
-    ez_dbgoto(h, 2);
-    ez_dbdelete(h);
+    /* 🟢 TLS UPDATE: Move to Record 2 in Natural order, then execute explicit row_id soft delete */
+    ez_db_goto(h, 0, NULL, 2);
+    ez_db_delete(h, 2);
     
-    u64 post_del_cnt = ez_dbget_delete_count(h);
-    ez_bool is_deleted = TRACE_EXEC(h,ez_dbdeleted);
+    u64 post_del_cnt = ez_db_get_delete_count(h);
+    ez_bool is_deleted = TRACE_EXEC(h, ez_db_is_deleted, 2);
     dbg_print("  ├─► Post Delete Count   : %llu (Is Rec #2 Deleted: %s)", 
               post_del_cnt, is_deleted ? "TRUE" : "FALSE");
 
-    /* Restore deleted status for test integrity */
-    TRACE_EXEC(h,ez_dbrecall);
-    dbg_print("  └─► Post Recall Count   : %llu", ez_dbget_delete_count(h));
-    (void)post_del_cnt;(void)is_deleted;(void)initial_del_cnt;
+    /* 🟢 TLS UPDATE: Restore deleted status for test integrity by explicit row_id */
+    TRACE_EXEC(h, ez_db_recall, 2);
+    dbg_print("  └─► Post Recall Count   : %llu", ez_db_get_delete_count(h));
+    (void)post_del_cnt; (void)is_deleted; (void)initial_del_cnt;
 }
 
 /**
  * test_verify_tags
  * Group F-2 Verification: Validates EDX Index Tag creation, metadata reflection, and tag-based seek.
  */
-void test_verify_tags(u64 h,ez_bool create_edx) {
+void test_verify_tags(u64 h, ez_bool create_edx) {
     dbg_print("\n=== [TEST 4] EDX Index Tag Reflection & Verification ===");
 
-    /* 0. Locate function test */
-    
-    EZ_STATUS locate_res = TRACE_EXEC(h,ez_dblocate,"code", "2330",false);   
+    /* 0. Locate function test (Operates on Natural Order) */
+    EZ_STATUS locate_res = TRACE_EXEC(h, ez_db_locate, "code", "2330", false);   
     dbg_print("  ├─► Locate ('code', '2330') Result -> Status: %d (%s)", 
               locate_res, locate_res == EZ_SUCCESS ? "FOUND" : "NOT FOUND");
     if (locate_res == EZ_SUCCESS) {
-        u32 rec_size = get_record_size(h);
+        u32 rec_size = ez_db_recsize(h);
         char *record_buf = (char *)malloc(rec_size);
         if (record_buf) {
             memset(record_buf, 0, rec_size);
-            if (ez_get_record(h, record_buf, rec_size, false) == EZ_SUCCESS) {
+            /* 🟢 TLS UPDATE: get_record on Natural sequence (tag_id=0, tag_name=NULL) */
+            if (ez_db_get_record(h, 0, NULL, record_buf, rec_size, false) == EZ_SUCCESS) {
                 DAILY_RECORD buf;
                 data_to_rec(record_buf, &buf);
                 dbg_print("\n  [Tag Locate Hit Result]");
@@ -462,38 +441,39 @@ void test_verify_tags(u64 h,ez_bool create_edx) {
         }
     }
 
-    (void)locate_res;
-
     /* 1. Create primary and secondary index tags */
     if (create_edx) {
         ez_sleep_ms(100);
-        EZ_STATUS status1 = TRACE_EXEC(h,ez_dbcreate_index, "idx_code", "code", ez_true);
+        EZ_STATUS status1 = TRACE_EXEC(h, ez_db_create_index, "idx_code", "code", ez_true);
         ez_sleep_ms(100);
-        EZ_STATUS status2 = TRACE_EXEC(h,ez_dbcreate_index, "idx_date", "date", ez_false);
+        EZ_STATUS status2 = TRACE_EXEC(h, ez_db_create_index, "idx_date", "date", ez_false);
 
-        dbg_print("  ├─► ez_dbcreate_index ('idx_code', 'code', unique=1) -> Status: %d", status1);
-        dbg_print("  ├─► ez_dbcreate_index ('idx_date', 'date', unique=0) -> Status: %d", status2);
+        dbg_print("  ├─► ez_db_create_index ('idx_code', 'code', unique=1) -> Status: %d", status1);
+        dbg_print("  ├─► ez_db_create_index ('idx_date', 'date', unique=0) -> Status: %d", status2);
         (void)status1; (void)status2;
     }
+
     /* 2. Verify Index Seek via Tag Name */
-    EZ_STATUS seek_code_res = TRACE_EXEC(h,ez_dbseek_by_tag, "idx_code", "0050");
+    EZ_STATUS seek_code_res = TRACE_EXEC(h, ez_db_seek_by_tag, "idx_code", "0050");
     dbg_print("  ├─► Tag Seek ('idx_code', '0050') Result -> Status: %d (%s)", 
               seek_code_res, seek_code_res == EZ_SUCCESS ? "FOUND" : "NOT FOUND");
 
-    seek_code_res = TRACE_EXEC(h,ez_dbseek_by_tag, "idx_code", "2330");
+    seek_code_res = TRACE_EXEC(h, ez_db_seek_by_tag, "idx_code", "2330");
     dbg_print("  ├─► Tag Seek ('idx_code', '2330') Result -> Status: %d (%s)", 
               seek_code_res, seek_code_res == EZ_SUCCESS ? "FOUND" : "NOT FOUND");
 
-    EZ_STATUS seek_date_res = TRACE_EXEC(h,ez_dbseek_by_tag,"idx_date", "2026-03-19");
+    EZ_STATUS seek_date_res = TRACE_EXEC(h, ez_db_seek_by_tag, "idx_date", "2026-03-19");
     dbg_print("  └─► Tag Seek ('idx_date', '2026-03-19') Result -> Status: %d (%s)", 
               seek_date_res, seek_date_res == EZ_SUCCESS ? "FOUND" : "NOT FOUND");
     (void)seek_date_res;
+
     if (seek_code_res == EZ_SUCCESS) {
-        u32 rec_size = get_record_size(h);
+        u32 rec_size = ez_db_recsize(h);
         char *record_buf = (char *)malloc(rec_size);
         if (record_buf) {
             memset(record_buf, 0, rec_size);
-            if (TRACE_EXEC(h,ez_get_record,record_buf, rec_size, false) == EZ_SUCCESS) {
+            /* 🟢 TLS UPDATE: Extract record via anchored Tag track (tag_id=0, tag_name="idx_code") */
+            if (TRACE_EXEC(h, ez_db_get_record, 0, "idx_code", record_buf, rec_size, false) == EZ_SUCCESS) {
                 DAILY_RECORD buf;
                 data_to_rec(record_buf, &buf);
                 dbg_print("\n  [Tag Seek Hit Result]");
@@ -504,16 +484,19 @@ void test_verify_tags(u64 h,ez_bool create_edx) {
             free(record_buf);
         }
     }
-    ez_dbgotop(h);
-    locate_res = TRACE_EXEC(h,ez_dblocate,"code", "2330",true);   
+
+    /* 🟢 TLS UPDATE: Rewind Natural cursor */
+    ez_db_gotop(h, 0, NULL);
+    locate_res = TRACE_EXEC(h, ez_db_locate, "code", "2330", true);   
     dbg_print("  ├─► Partial match locate ('code', '2330') Result -> Status: %d (%s)", 
               locate_res, locate_res == EZ_SUCCESS ? "FOUND" : "NOT FOUND");
     if (locate_res == EZ_SUCCESS) {
-        u32 rec_size = get_record_size(h);
+        u32 rec_size = ez_db_recsize(h);
         char *record_buf = (char *)malloc(rec_size);
         if (record_buf) {
             memset(record_buf, 0, rec_size);
-            if (TRACE_EXEC(h,ez_get_record, record_buf, rec_size, false) == EZ_SUCCESS) {
+            /* 🟢 TLS UPDATE: get_record on Natural sequence */
+            if (TRACE_EXEC(h, ez_db_get_record, 0, NULL, record_buf, rec_size, false) == EZ_SUCCESS) {
                 DAILY_RECORD buf;
                 data_to_rec(record_buf, &buf);
                 dbg_print("\n  [Tag Locate Hit Result]");
@@ -524,7 +507,6 @@ void test_verify_tags(u64 h,ez_bool create_edx) {
             free(record_buf);
         }
     }
-
 }
 
 FILE* g_debug_log_out = NULL;
@@ -534,8 +516,8 @@ int main() {
     EZ_TICK t_start, t_end;
 
     remove(TEST_DB);
-    remove("ez_full_stress_dx_code.edx");
-    remove("ez_full_stress_dx_date.edx");
+    remove("ez_full_stress_idx_code.edx");
+    remove("ez_full_stress_idx_date.edx");
 
     get_tick(&t_start);    
 
@@ -557,8 +539,8 @@ int main() {
     dbg_print("=== EDB 2.0 Physical Core API Calibration Suite ===");
     
     if (!file_exists(TEST_DB)) {
-        EZ_STATUS status = ez_dbcreate(TEST_DB, fdt);    
-        dbg_print("[DEBUG] ez_dbcreate: %d", status);
+        EZ_STATUS status = ez_db_create(TEST_DB, fdt);    
+        dbg_print("[DEBUG] ez_db_create: %d", status);
         if (status != EZ_SUCCESS) exit(-1);
     }
 
@@ -568,7 +550,7 @@ int main() {
     usleep(10 * 1000);
 #endif    
 
-    u64 h = ez_dbuse(TEST_DB, &m_rep); 
+    u64 h = ez_db_open(TEST_DB, &m_rep); 
     if (!h) {
         dbg_print("🚨 [FATAL] Cannot open DB handle!");
         return -1;
@@ -587,10 +569,10 @@ int main() {
     test_verify_delete_and_pack(h);
 
     /* Step 5: EDX Index Tag Creation & Tag Seek Inspection */
-    test_verify_tags(h,true);
+    test_verify_tags(h, true);
 
     /* Step 6: Close All WorkAreas */
-    ez_dbclose_all();
+    ez_db_close_all();
 
     get_tick(&t_end);
     dbg_print("\nTotal Calibration Execution Time: %10.3f ms\n", get_ms(t_start, t_end));

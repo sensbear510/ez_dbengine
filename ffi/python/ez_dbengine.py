@@ -108,121 +108,118 @@ OBSERVER_CALLBACK_TYPE = ctypes.CFUNCTYPE(
 # --- [3. C API Function Signatures (1:1 Binding with ez_engine.h & ez_relation_mgr.h)] ---
 
 # Group A: Creation & Schema Evolution
-_lib.ez_dbcreate.argtypes = [ctypes.c_char_p, ctypes.POINTER(_EZ_FIELD_NODE)]
-_lib.ez_dbcreate.restype = ctypes.c_int32
+_lib.ez_db_create.argtypes = [ctypes.c_char_p, ctypes.POINTER(_EZ_FIELD_NODE)]
+_lib.ez_db_create.restype = ctypes.c_int32
 
-_lib.ez_dbalter.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.POINTER(_EZ_FIELD_NODE), ctypes.POINTER(_EZ_MIGRATE_REPORT)]
-_lib.ez_dbalter.restype = ctypes.c_int32
+_lib.ez_db_alter.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.POINTER(_EZ_FIELD_NODE), ctypes.POINTER(_EZ_MIGRATE_REPORT)]
+_lib.ez_db_alter.restype = ctypes.c_int32
 
 _lib.ez_db_reconstruct.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.POINTER(_EZ_MIGRATE_REPORT)]
 _lib.ez_db_reconstruct.restype = ctypes.c_int32
 
-_lib.ez_dbuse.argtypes = [ctypes.c_char_p, ctypes.POINTER(_EZ_MIGRATE_REPORT)]
-_lib.ez_dbuse.restype = ctypes.c_uint64
+_lib.ez_db_use.argtypes = [ctypes.c_char_p, ctypes.POINTER(_EZ_MIGRATE_REPORT)]
+_lib.ez_db_use.restype = ctypes.c_uint64
 
-_lib.ez_dbclose.argtypes = [ctypes.c_uint64]
-_lib.ez_dbclose.restype = ctypes.c_int32
+_lib.ez_db_open.argtypes = [ctypes.c_char_p, ctypes.POINTER(_EZ_MIGRATE_REPORT)]
+_lib.ez_db_open.restype = ctypes.c_uint64
 
-_lib.ez_dbclose_all.argtypes = []
-_lib.ez_dbclose_all.restype = ctypes.c_int32
+_lib.ez_db_close.argtypes = [ctypes.c_uint64]
+_lib.ez_db_close.restype = ctypes.c_int32
 
-_lib.ez_db_set_vacumm.argtypes = [ctypes.c_uint64, ctypes.c_float, ctypes.c_uint32]
-_lib.ez_db_set_vacumm.restype = None
+_lib.ez_db_close_all.argtypes = []
+_lib.ez_db_close_all.restype = ctypes.c_int32
+
+_lib.ez_db_set_vacuum.argtypes = [ctypes.c_uint64, ctypes.c_float, ctypes.c_uint32]
+_lib.ez_db_set_vacuum.restype = None
 
 # Group B: Navigation & State (Clipper Semantics)
-_lib.ez_dbgotop.argtypes = [ctypes.c_uint64]
-_lib.ez_dbgotop.restype = ctypes.c_int32
+_lib.ez_db_gotop.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.c_char_p]
+_lib.ez_db_gotop.restype = ctypes.c_int32
 
-_lib.ez_dbgobottom.argtypes = [ctypes.c_uint64]
-_lib.ez_dbgobottom.restype = ctypes.c_int32
+_lib.ez_db_gobottom.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.c_char_p]
+_lib.ez_db_gobottom.restype = ctypes.c_int32
 
-_lib.ez_dbskip.argtypes = [ctypes.c_uint64, ctypes.c_int32]
-_lib.ez_dbskip.restype = ctypes.c_int32
+_lib.ez_db_skip.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_int32]
+_lib.ez_db_skip.restype = ctypes.c_int32
 
-_lib.ez_db_eof.argtypes = [ctypes.c_uint64]
-_lib.ez_db_eof.restype = ctypes.c_bool
+_lib.ez_db_is_eof.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.c_char_p]
+_lib.ez_db_is_eof.restype = ctypes.c_bool
 
-_lib.ez_db_bof.argtypes = [ctypes.c_uint64]
-_lib.ez_db_bof.restype = ctypes.c_bool
+_lib.ez_db_is_bof.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.c_char_p]
+_lib.ez_db_is_bof.restype = ctypes.c_bool
 
-_lib.ez_db_found.argtypes = [ctypes.c_uint64]
-_lib.ez_db_found.restype = ctypes.c_bool
+_lib.ez_db_is_found.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.c_char_p]
+_lib.ez_db_is_found.restype = ctypes.c_bool
 
-_lib.ez_db_recno.argtypes = [ctypes.c_uint64]
+_lib.ez_db_recno.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.c_char_p]
 _lib.ez_db_recno.restype = ctypes.c_int64
 
-_lib.ez_db_lastrec.argtypes = [ctypes.c_uint64]
+_lib.ez_db_lastrec.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.c_char_p]
 _lib.ez_db_lastrec.restype = ctypes.c_int64
 
-_lib.ez_dbgoto.argtypes = [ctypes.c_uint64, ctypes.c_uint64]
-_lib.ez_dbgoto.restype = ctypes.c_int32
+_lib.ez_db_goto.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint64]
+_lib.ez_db_goto.restype = ctypes.c_int32
 
-_lib.ez_db_recsiz.argtypes = [ctypes.c_uint64]
-_lib.ez_db_recsiz.restype = ctypes.c_int32
+_lib.ez_db_recsize.argtypes = [ctypes.c_uint64]
+_lib.ez_db_recsize.restype = ctypes.c_uint32
 
-_lib.get_record_size.argtypes = [ctypes.c_uint64]
-_lib.get_record_size.restype = ctypes.c_uint32
-
-_lib.get_record_count.argtypes = [ctypes.c_uint64]
-_lib.get_record_count.restype = ctypes.c_uint64
-
-_lib.get_current_rec.argtypes = [ctypes.c_uint64]
-_lib.get_current_rec.restype = ctypes.c_uint64
+_lib.ez_db_record_count.argtypes = [ctypes.c_uint64]
+_lib.ez_db_record_count.restype = ctypes.c_uint64
 
 # Group C: Data Manipulation & Search
-_lib.ez_dbseek_by_tag_array.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p)]
-_lib.ez_dbseek_by_tag_array.restype = ctypes.c_int32
+_lib.ez_db_seek_by_tag_array.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p)]
+_lib.ez_db_seek_by_tag_array.restype = ctypes.c_int32
 
-_lib.ez_dbseek_by_tag_id_array.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)]
-_lib.ez_dbseek_by_tag_id_array.restype = ctypes.c_int32
+_lib.ez_db_seek_by_tag_id_array.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)]
+_lib.ez_db_seek_by_tag_id_array.restype = ctypes.c_int32
 
-_lib.ez_dblocate.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_bool]
-_lib.ez_dblocate.restype = ctypes.c_int32
+_lib.ez_db_locate.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_bool]
+_lib.ez_db_locate.restype = ctypes.c_int32
 
-_lib.ez_dbappend.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p]
-_lib.ez_dbappend.restype = ctypes.c_int32
+_lib.ez_db_append.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p]
+_lib.ez_db_append.restype = ctypes.c_int32
 
-_lib.ez_dbrowreplace.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_char_p]
-_lib.ez_dbrowreplace.restype = ctypes.c_int32
+_lib.ez_db_row_replace.argtypes = [ctypes.c_uint64, ctypes.c_uint64, ctypes.c_char_p, ctypes.c_char_p]
+_lib.ez_db_row_replace.restype = ctypes.c_int32
 
-_lib.ez_dbinsert.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p]
-_lib.ez_dbinsert.restype = ctypes.c_int32
+_lib.ez_db_insert.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p]
+_lib.ez_db_insert.restype = ctypes.c_int32
 
-_lib.ez_dbreplace.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_void_p]
-_lib.ez_dbreplace.restype = ctypes.c_int32
+_lib.ez_db_replace.argtypes = [ctypes.c_uint64, ctypes.c_uint64, ctypes.c_char_p, ctypes.c_void_p]
+_lib.ez_db_replace.restype = ctypes.c_int32
 
-_lib.ez_get_record.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_bool]
-_lib.ez_get_record.restype = ctypes.c_int32
+_lib.ez_db_get_record.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_bool]
+_lib.ez_db_get_record.restype = ctypes.c_int32
 
-_lib.ez_dbdeleted.argtypes = [ctypes.c_uint64]
-_lib.ez_dbdeleted.restype = ctypes.c_bool
+_lib.ez_db_is_deleted.argtypes = [ctypes.c_uint64, ctypes.c_uint64]
+_lib.ez_db_is_deleted.restype = ctypes.c_bool
 
-_lib.ez_dbdelete.argtypes = [ctypes.c_uint64]
-_lib.ez_dbdelete.restype = ctypes.c_int32
+_lib.ez_db_delete.argtypes = [ctypes.c_uint64, ctypes.c_uint64]
+_lib.ez_db_delete.restype = ctypes.c_int32
 
-_lib.ez_dbrecall.argtypes = [ctypes.c_uint64]
-_lib.ez_dbrecall.restype = ctypes.c_int32
+_lib.ez_db_recall.argtypes = [ctypes.c_uint64, ctypes.c_uint64]
+_lib.ez_db_recall.restype = ctypes.c_int32
 
-_lib.ez_dbpack.argtypes = [ctypes.c_uint64, ctypes.c_char_p]
-_lib.ez_dbpack.restype = ctypes.c_int32
+_lib.ez_db_pack.argtypes = [ctypes.c_uint64, ctypes.c_char_p]
+_lib.ez_db_pack.restype = ctypes.c_int32
 
-_lib.ez_dbzap.argtypes = [ctypes.c_uint64]
-_lib.ez_dbzap.restype = ctypes.c_int32
+_lib.ez_db_zap.argtypes = [ctypes.c_uint64]
+_lib.ez_db_zap.restype = ctypes.c_int32
 
-_lib.ez_dbcommit.argtypes = [ctypes.c_uint64]
-_lib.ez_dbcommit.restype = ctypes.c_int32
+_lib.ez_db_commit.argtypes = [ctypes.c_uint64]
+_lib.ez_db_commit.restype = ctypes.c_int32
 
 # Group E & F: Schema Reflection & Batch Reading
 _lib.ez_db_get_field_names.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p]
 _lib.ez_db_get_field_names.restype = ctypes.c_int32
 
-_lib.ez_dbgetfdt.argtypes = [ctypes.c_uint64]
-_lib.ez_dbgetfdt.restype = ctypes.POINTER(_EZ_FIELD_NODE)
+_lib.ez_db_get_fdt.argtypes = [ctypes.c_uint64]
+_lib.ez_db_get_fdt.restype = ctypes.POINTER(_EZ_FIELD_NODE)
 
-_lib.ez_dbget_delete_count.argtypes = [ctypes.c_uint64]
-_lib.ez_dbget_delete_count.restype = ctypes.c_uint64
+_lib.ez_db_get_delete_count.argtypes = [ctypes.c_uint64]
+_lib.ez_db_get_delete_count.restype = ctypes.c_uint64
 
-_lib.ez_db_get_record_vector.argtypes = [ctypes.c_uint64, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint32, ctypes.c_bool, ctypes.c_bool]
+_lib.ez_db_get_record_vector.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint32, ctypes.c_bool, ctypes.c_bool]
 _lib.ez_db_get_record_vector.restype = ctypes.c_int32
 
 _lib._platform_write_raw.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_uint32]
@@ -232,21 +229,21 @@ _lib._platform_write_raw.restype = ctypes.c_int32
 _lib.ez_db_mount_index.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_uint32]
 _lib.ez_db_mount_index.restype = ctypes.c_int32
 
-_lib.ez_dbcreate_index.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_bool]
-_lib.ez_dbcreate_index.restype = ctypes.c_int32
+_lib.ez_db_create_index.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_bool]
+_lib.ez_db_create_index.restype = ctypes.c_int32
 
-_lib.ez_dbpurge_duplicates.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.c_uint64]
-_lib.ez_dbpurge_duplicates.restype = ctypes.c_int32
+_lib.ez_db_purge_duplicates.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.c_uint64]
+_lib.ez_db_purge_duplicates.restype = ctypes.c_int32
 
-_lib.ez_dbextract_duplicates.argtypes = [ctypes.c_uint64, ctypes.c_uint32]
-_lib.ez_dbextract_duplicates.restype = ctypes.c_int32
+_lib.ez_db_extract_duplicates.argtypes = [ctypes.c_uint64, ctypes.c_uint32]
+_lib.ez_db_extract_duplicates.restype = ctypes.c_int32
 
 # Group G: Observation & Debugging
 _lib.ez_set_state_observer.argtypes = [OBSERVER_CALLBACK_TYPE]
 _lib.ez_set_state_observer.restype = None
 
-_lib.ez_db_debug_dump_workarea.argtypes = [ctypes.c_uint64]
-_lib.ez_db_debug_dump_workarea.restype = None
+_lib.ez_db_dump_workarea.argtypes = [ctypes.c_uint64]
+_lib.ez_db_dump_workarea.restype = None
 
 _lib.ez_db_dump_record.argtypes = [ctypes.c_uint64, ctypes.c_void_p]
 _lib.ez_db_dump_record.restype = None
@@ -427,12 +424,12 @@ class EzDBEngine:
         c_fields = (_EZ_FIELD_NODE * (len(fields) + 1))()
         for i, f in enumerate(fields):
             c_fields[i] = f._to_c_node()
-        return _lib.ez_dbcreate(path.encode('utf-8'), c_fields) == 0
+        return _lib.ez_db_create(path.encode('utf-8'), c_fields) == 0
     
     @classmethod
     def close_all(cls) -> bool:
         """Close all active WorkAreas globally."""
-        return _lib.ez_dbclose_all() == 0
+        return _lib.ez_db_close_all() >= 0
 
     @classmethod
     def set_state_observer(cls, callback: Callable[[int, int, int, int, bytes], None]):
@@ -488,7 +485,7 @@ class EzDBEngine:
     def __init__(self, path: str):
         """Open database and obtain WorkArea Handle."""
         self._c_report = _EZ_MIGRATE_REPORT()
-        self._handle = _lib.ez_dbuse(path.encode('utf-8'), ctypes.byref(self._c_report))
+        self._handle = _lib.ez_db_open(path.encode('utf-8'), ctypes.byref(self._c_report))
         if self._handle == 0:
             report = MigrateReport(self._c_report)
             raise IOError(f"Failed to open database: {path} | {report}")
@@ -512,7 +509,7 @@ class EzDBEngine:
         for i, f in enumerate(new_fields):
             c_fields[i] = f._to_c_node()
         report = _EZ_MIGRATE_REPORT()
-        _lib.ez_dbalter(self._handle, new_path.encode('utf-8'), c_fields, ctypes.byref(report))
+        _lib.ez_db_alter(self._handle, new_path.encode('utf-8'), c_fields, ctypes.byref(report))
         return MigrateReport(report)
 
     def reconstruct(self, edx_path: str) -> MigrateReport:
@@ -523,79 +520,103 @@ class EzDBEngine:
 
     def set_vacuum(self, threshold: float, min_deleted: int):
         """Configure auto-vacuum threshold and trigger parameters."""
-        _lib.ez_db_set_vacumm(self._handle, ctypes.c_float(threshold), min_deleted)
+        _lib.ez_db_set_vacuum(self._handle, ctypes.c_float(threshold), min_deleted)
 
     # --- Group B: Navigation, State & Metrics (Clipper Semantics) ---
 
-    def go_top(self) -> bool:
+    def go_top(self, tag_id: int = 0, tag_name: str = "") -> bool:
         """Move record pointer to top (first record)."""
-        return _lib.ez_dbgotop(self._handle) == 0
+        b_tag = tag_name.encode('utf-8') if tag_name else None
+        return _lib.ez_db_gotop(self._handle, tag_id, b_tag) == 0
 
-    def go_bottom(self) -> bool:
+    def go_bottom(self, tag_id: int = 0, tag_name: str = "") -> bool:
         """Move record pointer to bottom (last record)."""
-        return _lib.ez_dbgobottom(self._handle) == 0
+        b_tag = tag_name.encode('utf-8') if tag_name else None
+        return _lib.ez_db_gobottom(self._handle, tag_id, b_tag) == 0
 
-    def skip(self, n: int = 1) -> bool:
+    def skip(self, n: int = 1, tag_id: int = 0, tag_name: str = "") -> bool:
         """Move record pointer relative by n records."""
-        return _lib.ez_dbskip(self._handle, n) == 0
+        b_tag = tag_name.encode('utf-8') if tag_name else None
+        return _lib.ez_db_skip(self._handle, tag_id, b_tag, n) == 0
 
-    def go_to(self, recno: int) -> bool:
+    def go_to(self, recno: int, tag_id: int = 0, tag_name: str = "") -> bool:
         """Move record pointer to absolute record number."""
-        return _lib.ez_dbgoto(self._handle, recno) == 0
+        b_tag = tag_name.encode('utf-8') if tag_name else None
+        return _lib.ez_db_goto(self._handle, tag_id, b_tag, recno) == 0
+
+    def is_eof(self, tag_id: int = 0, tag_name: str = "") -> bool:
+        """Check if pointer is at End-Of-File (EOF)."""
+        b_tag = tag_name.encode('utf-8') if tag_name else None
+        return _lib.ez_db_is_eof(self._handle, tag_id, b_tag)
+
+    def is_bof(self, tag_id: int = 0, tag_name: str = "") -> bool:
+        """Check if pointer is at Beginning-Of-File (BOF)."""
+        b_tag = tag_name.encode('utf-8') if tag_name else None
+        return _lib.ez_db_is_bof(self._handle, tag_id, b_tag)
+
+    def is_found(self, tag_id: int = 0, tag_name: str = "") -> bool:
+        """Check if the previous seek operation was successful."""
+        b_tag = tag_name.encode('utf-8') if tag_name else None
+        return _lib.ez_db_is_found(self._handle, tag_id, b_tag)
+
+    def get_recno(self, tag_id: int = 0, tag_name: str = "") -> int:
+        """Get current record position (1-based)."""
+        b_tag = tag_name.encode('utf-8') if tag_name else None
+        return _lib.ez_db_recno(self._handle, tag_id, b_tag)
+
+    def get_lastrec(self, tag_id: int = 0, tag_name: str = "") -> int:
+        """Get total number of valid records for track."""
+        b_tag = tag_name.encode('utf-8') if tag_name else None
+        return _lib.ez_db_lastrec(self._handle, tag_id, b_tag)
 
     @property
     def eof(self) -> bool:
-        """Check if pointer is at End-Of-File (EOF)."""
-        return _lib.ez_db_eof(self._handle)
+        return self.is_eof()
 
     @property
     def bof(self) -> bool:
-        """Check if pointer is at Beginning-Of-File (BOF)."""
-        return _lib.ez_db_bof(self._handle)
+        return self.is_bof()
 
     @property
     def found(self) -> bool:
-        """Check if the previous seek operation was successful."""
-        return _lib.ez_db_found(self._handle)
+        return self.is_found()
 
     @property
     def recno(self) -> int:
-        """Get current record position (1-based)."""
-        return _lib.ez_db_recno(self._handle)
+        return self.get_recno()
 
     @property
     def total_records(self) -> int:
-        """Get total number of valid records."""
-        return _lib.ez_db_lastrec(self._handle)
+        return self.get_lastrec()
 
     @property
     def record_count(self) -> int:
         """Get total record count."""
-        return _lib.get_record_count(self._handle)
+        return _lib.ez_db_record_count(self._handle)
 
     @property
     def current_rec(self) -> int:
         """Get current record number."""
-        return _lib.get_current_rec(self._handle)
+        return self.get_recno()
 
     @property
     def record_size(self) -> int:
         """Get physical size of a single record in bytes."""
-        return _lib.get_record_size(self._handle)
+        return _lib.ez_db_recsize(self._handle)
 
     @property
     def db_recsiz(self) -> int:
-        """Get record size via ez_db_recsiz."""
-        return _lib.ez_db_recsiz(self._handle)
+        """Get record size via ez_db_recsize."""
+        return self.record_size
 
     @property
     def delete_count(self) -> int:
         """Get count of soft-deleted records."""
-        return _lib.ez_dbget_delete_count(self._handle)
+        return _lib.ez_db_get_delete_count(self._handle)
 
     def get_fdt(self) -> List[Field]:
         """Reflect and fetch FDT Schema field array (Field[]) directly from internal C WorkArea."""
-        fdt_ptr = _lib.ez_dbgetfdt(self._handle)
+        fdt_ptr = _lib.ez_db_get_fdt(self._handle)
         if not fdt_ptr:
             return []
 
@@ -607,7 +628,7 @@ class EzDBEngine:
             if not raw_name:
                 break
 
-            field_type = chr(ord(node.type)) if isinstance(node.type, int) else node.type.decode('ascii')
+            field_type = chr(node.type) if isinstance(node.type, int) else node.type.decode('ascii')
             fields.append(Field(raw_name, field_type, node.len, node.dec))
             i += 1
             if i >= 94:  # EZ_MAX_FDT_NODES safeguard
@@ -627,15 +648,20 @@ class EzDBEngine:
         self,
         count: int,
         struct_size: int,
+        tag_id: int = 0,
+        tag_name: str = "",
         strip_str: bool = True,
         include_deleted: bool = False
     ) -> List[bytes]:
         """High-speed vectorized batch record payload extraction."""
         buf = (ctypes.c_char * (count * struct_size))()
         p_count = ctypes.c_uint32(count)
+        b_tag = tag_name.encode('utf-8') if tag_name else None
 
         res = _lib.ez_db_get_record_vector(
             self._handle,
+            tag_id,
+            b_tag,
             buf,
             ctypes.byref(p_count),
             struct_size,
@@ -654,89 +680,97 @@ class EzDBEngine:
 
     def append(self, csv_data: str, rec_count: int = 1, delimiter: str = ",") -> bool:
         """Atomic append data formatted as CSV string."""
-        return _lib.ez_dbappend(
+        return _lib.ez_db_append(
             self._handle,
             csv_data.encode('utf-8'),
             rec_count,
             delimiter.encode('utf-8')
         ) == 0
 
-    def row_replace(self, csv_data: str, delimiter: str = ",") -> bool:
-        """Replace current entire record payload."""
-        return _lib.ez_dbrowreplace(
+    def row_replace(self, csv_data: str, row_id: int = 0, delimiter: str = ",") -> bool:
+        """Replace entire record payload by row_id (default to current recno)."""
+        target_row = self.get_recno() if row_id == 0 else row_id
+        return _lib.ez_db_row_replace(
             self._handle,
+            target_row,
             csv_data.encode('utf-8'),
             delimiter.encode('utf-8')
         ) == 0
 
     def insert(self, csv_data: str, rec_count: int = 1, delimiter: str = ",") -> bool:
         """Insert data at current position."""
-        return _lib.ez_dbinsert(
+        return _lib.ez_db_insert(
             self._handle,
             csv_data.encode('utf-8'),
             rec_count,
             delimiter.encode('utf-8')
         ) == 0
 
-    def replace_field(self, fieldname: str, value: Union[str, int, float]) -> bool:
-        """Update single field value with field-level isolation."""
+    def replace_field(self, fieldname: str, value: Union[str, int, float], row_id: int = 0) -> bool:
+        """Update single field value with field-level isolation by row_id (default to current recno)."""
+        target_row = self.get_recno() if row_id == 0 else row_id
         val_buf, ptr = self._encode_val_to_ptr(value)
-        return _lib.ez_dbreplace(self._handle, fieldname.encode('utf-8'), ptr) == 0
+        return _lib.ez_db_replace(self._handle, target_row, fieldname.encode('utf-8'), ptr) == 0
 
-    def get_record(self, buffer_size: int = 4096, include_deleted: bool = False) -> bytes:
+    def get_record(self, buffer_size: int = 4096, include_deleted: bool = False, tag_id: int = 0, tag_name: str = "") -> bytes:
         """Fetch raw byte payload at current position."""
         buf = ctypes.create_string_buffer(buffer_size)
-        res = _lib.ez_get_record(self._handle, buf, buffer_size, include_deleted)
+        b_tag = tag_name.encode('utf-8') if tag_name else None
+        res = _lib.ez_db_get_record(self._handle, tag_id, b_tag, buf, buffer_size, include_deleted)
         if res == 0:
             return buf.raw[:buffer_size]
         return b""
 
-    def is_deleted(self) -> bool:
-        """Check if current record is marked as deleted."""
-        return _lib.ez_dbdeleted(self._handle)
+    def is_deleted(self, row_id: int = 0) -> bool:
+        """Check if record is marked as deleted by row_id (default to current recno)."""
+        target_row = self.get_recno() if row_id == 0 else row_id
+        return _lib.ez_db_is_deleted(self._handle, target_row)
 
-    def delete(self) -> bool:
-        """Mark current record as logically deleted."""
-        return _lib.ez_dbdelete(self._handle) == 0
+    def delete(self, row_id: int = 0) -> bool:
+        """Mark record as logically deleted by row_id (default to current recno)."""
+        target_row = self.get_recno() if row_id == 0 else row_id
+        return _lib.ez_db_delete(self._handle, target_row) == 0
 
-    def recall(self) -> bool:
-        """Restore soft-deleted record at current WorkArea cursor position."""
-        return _lib.ez_dbrecall(self._handle) == 0
+    def recall(self, row_id: int = 0) -> bool:
+        """Restore soft-deleted record by row_id (default to current recno)."""
+        target_row = self.get_recno() if row_id == 0 else row_id
+        return _lib.ez_db_recall(self._handle, target_row) == 0
 
     def pack(self, temp_path: str = "") -> bool:
         """Physical purge (PACK) deleted records."""
-        return _lib.ez_dbpack(self._handle, temp_path.encode('utf-8')) == 0
+        b_path = temp_path.encode('utf-8') if temp_path else None
+        return _lib.ez_db_pack(self._handle, b_path) == 0
 
     def zap(self) -> bool:
         """Physical truncation of database payload (ZAP)."""
-        return _lib.ez_dbzap(self._handle) == 0
+        return _lib.ez_db_zap(self._handle) == 0
 
     def commit(self) -> bool:
         """Physical commit/flush data to storage."""
-        return _lib.ez_dbcommit(self._handle) == 0
+        return _lib.ez_db_commit(self._handle) == 0
 
     # --- Group C-2: High-Level Search APIs (Seek & Locate) ---
 
     def seek_by_tag(self, tag_name: str, values: List[Union[str, int, float]]) -> bool:
         """High-level seek operation by Tag name."""
         ptr_array, keep_alive = self._build_void_ptr_array(values)
-        return _lib.ez_dbseek_by_tag_array(self._handle, tag_name.encode('utf-8'), ptr_array) == 0
+        return _lib.ez_db_seek_by_tag_array(self._handle, tag_name.encode('utf-8'), ptr_array) == 0
 
     def seek_by_tag_id(self, tag_id: int, values: List[Union[str, int, float]]) -> bool:
         """High-level seek operation by Tag ID."""
         ptr_array, keep_alive = self._build_void_ptr_array(values)
-        return _lib.ez_dbseek_by_tag_id_array(self._handle, tag_id, ptr_array) == 0
+        return _lib.ez_db_seek_by_tag_id_array(self._handle, tag_id, ptr_array) == 0
 
     def locate(self, fieldname: str, value: Union[str, int, float], partial_match: bool = False) -> bool:
         """Sequential search without index (Locate)."""
         val_buf, ptr = self._encode_val_to_ptr(value)
-        return _lib.ez_dblocate(self._handle, fieldname.encode('utf-8'), ptr, partial_match) == 0
+        return _lib.ez_db_locate(self._handle, fieldname.encode('utf-8'), ptr, partial_match) == 0
 
     # --- Group F: Index Management ---
 
     def create_index(self, tag_name: str, fields_str: str, is_unique: bool = False) -> bool:
         """Build an index Tag (EDX)."""
-        return _lib.ez_dbcreate_index(
+        return _lib.ez_db_create_index(
             self._handle,
             tag_name.encode('utf-8'),
             fields_str.encode('utf-8'),
@@ -749,17 +783,17 @@ class EzDBEngine:
 
     def purge_duplicates(self, tag_id: int, keep_row_id: int) -> bool:
         """Purge duplicate records based on Tag ID."""
-        return _lib.ez_dbpurge_duplicates(self._handle, tag_id, keep_row_id) == 0
+        return _lib.ez_db_purge_duplicates(self._handle, tag_id, keep_row_id) == 0
 
     def extract_duplicates(self, tag_id: int) -> bool:
         """Extract duplicate records based on Tag ID."""
-        return _lib.ez_dbextract_duplicates(self._handle, tag_id) == 0
+        return _lib.ez_db_extract_duplicates(self._handle, tag_id) == 0
 
     # --- Group G: Debugging & Inspection ---
 
     def debug_dump_workarea(self):
         """Dump physical internal state of current WorkArea."""
-        _lib.ez_db_debug_dump_workarea(self._handle)
+        _lib.ez_db_dump_workarea(self._handle)
 
     def dump_record(self, raw_payload: bytes):
         """Decode and dump physical payload structure."""
@@ -797,7 +831,7 @@ class EzDBEngine:
     def close(self):
         """Close WorkArea handle safely."""
         if self._handle != 0:
-            _lib.ez_dbclose(self._handle)
+            _lib.ez_db_close(self._handle)
             self._handle = 0
 
     def __enter__(self):

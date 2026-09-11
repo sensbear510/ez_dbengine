@@ -1,9 +1,11 @@
 @echo off
 setlocal
 
+set "BUILD_DIR=build_windows"
+
 echo [1/3] Setting up build directory for CLI (Windows)...
-if not exist "build" mkdir build
-cd build
+if not exist "%BUILD_DIR%" mkdir "%BUILD_DIR%"
+cd "%BUILD_DIR%"
 
 echo [2/3] Running CMake configuration...
 cmake -G "Visual Studio 17 2022" -A x64 ..

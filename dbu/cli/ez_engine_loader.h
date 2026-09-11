@@ -28,7 +28,10 @@
     #define GETCWD(buf, size) getcwd(buf, size)
 #endif
 
-#include <strings.h>
+#ifndef _WIN32
+    #include <strings.h>
+#endif
+
 #include <string.h>
 
 #ifndef _WIN32
@@ -42,67 +45,70 @@
 
 /* --- 1. 定義所有 API 的函式指標型態 (Function Pointer Typedefs) --- */
 
-typedef int (*pfn_ez_dbcreate)(ez_pcstr path, const EZ_FIELD_NODE* map);
-typedef int (*pfn_ez_dbalter)(const u64 h, ez_pcstr path, EZ_FIELD_NODE* new_map, EZ_MIGRATE_REPORT* report);
+typedef int (*pfn_ez_db_create)(ez_pcstr path, const EZ_FIELD_NODE* map);
+typedef int (*pfn_ez_db_alter)(const u64 h, ez_pcstr path, EZ_FIELD_NODE* new_map, EZ_MIGRATE_REPORT* report);
 typedef int (*pfn_ez_db_reconstruct)(const u64 h, ez_pcstr path, EZ_MIGRATE_REPORT* report);
-typedef u64 (*pfn_ez_dbuse)(ez_pcstr path, EZ_MIGRATE_REPORT* report);
+typedef u64 (*pfn_ez_db_use)(ez_pcstr path, EZ_MIGRATE_REPORT* report);
+typedef u64 (*pfn_ez_db_open)(ez_pcstr path, EZ_MIGRATE_REPORT* report);
 
-typedef int (*pfn_ez_dbclose)(const u64 h);
-typedef int (*pfn_ez_dbclose_all)(void);
-typedef void (*pfn_ez_db_set_vacumm)(const u64 h, f32 threshold, u32 min_deleted);
+typedef int (*pfn_ez_db_close)(const u64 h);
+typedef int (*pfn_ez_db_close_all)(void);
+typedef void (*pfn_ez_db_set_vacuum)(const u64 h, f32 threshold, u32 min_deleted);
+typedef void (*pfn_ez_db_get_name_from_path)(ez_pcstr path, ez_pchar out_name, u32 max_len);
 
 /* Group B: Navigation and State */
-typedef int (*pfn_ez_dbgotop)(const u64 h);
-typedef int (*pfn_ez_dbgobottom)(const u64 h);
-typedef int (*pfn_ez_dbskip)(const u64 h, s32 n);
-typedef ez_bool (*pfn_ez_db_eof)(const u64 h);
-typedef ez_bool (*pfn_ez_db_bof)(const u64 h);
-typedef ez_bool (*pfn_ez_db_found)(const u64 h);
-typedef s64 (*pfn_ez_db_recno)(const u64 h);
-typedef s64 (*pfn_ez_db_lastrec)(const u64 h);
-typedef int (*pfn_ez_dbgoto)(const u64 h, u64 recno);
-typedef int (*pfn_ez_db_recsiz)(const u64 h);
-typedef u32 (*pfn_get_record_size)(const u64 h);
-typedef u64 (*pfn_get_current_rec)(const u64 h);
+typedef int (*pfn_ez_db_gotop)(const u64 h, u32 tag_id, ez_pcstr tag_name);
+typedef int (*pfn_ez_db_gobottom)(const u64 h, u32 tag_id, ez_pcstr tag_name);
+typedef int (*pfn_ez_db_skip)(const u64 h, u32 tag_id, ez_pcstr tag_name, s32 n);
+typedef ez_bool (*pfn_ez_db_is_eof)(const u64 h, u32 tag_id, ez_pcstr tag_name);
+typedef ez_bool (*pfn_ez_db_is_bof)(const u64 h, u32 tag_id, ez_pcstr tag_name);
+typedef ez_bool (*pfn_ez_db_is_found)(const u64 h, u32 tag_id, ez_pcstr tag_name);
+typedef s64 (*pfn_ez_db_recno)(const u64 h, u32 tag_id, ez_pcstr tag_name);
+typedef s64 (*pfn_ez_db_lastrec)(const u64 h, u32 tag_id, ez_pcstr tag_name);
+typedef int (*pfn_ez_db_goto)(const u64 h, u32 tag_id, ez_pcstr tag_name, u64 recno);
+typedef u32 (*pfn_ez_db_recsize)(const u64 h);
+typedef u64 (*pfn_ez_db_record_count)(const u64 h);
 
 /* Group C: Data Manipulation & Seek */
-typedef int (*pfn_ez_dbseek_by_tag_array)(const u64 h, ez_pcstr tag_name, ez_pcvoid* values);
-typedef int (*pfn_ez_dbseek_by_tag_id_array)(const u64 h, u32 tag_id, ez_pcvoid* values);
-typedef int (*pfn_ez_dblocate)(const u64 h, ez_pcstr fieldname, ez_pcvoid target_value, ez_bool partial_match);
+typedef int (*pfn_ez_db_seek_by_tag)(const u64 h, ez_pcstr tag_name, ...);
+typedef int (*pfn_ez_db_seek_by_tag_id)(const u64 h, u32 tag_id, ...);
+typedef int (*pfn_ez_db_seek_by_tag_array)(const u64 h, ez_pcstr tag_name, ez_pcvoid* values);
+typedef int (*pfn_ez_db_seek_by_tag_id_array)(const u64 h, u32 tag_id, ez_pcvoid* values);
+typedef int (*pfn_ez_db_locate)(const u64 h, ez_pcstr fieldname, ez_pcvoid target_value, ez_bool partial_match);
 
-typedef int (*pfn_ez_dbappend)(const u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim);
-typedef int (*pfn_ez_dbrowreplace)(const u64 h, ez_pcvoid data, ez_pcstr delim);
-typedef int (*pfn_ez_dbinsert)(const u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim);
-typedef int (*pfn_ez_dbreplace)(const u64 h, ez_pcstr fieldname, ez_pcvoid val);
+typedef int (*pfn_ez_db_append)(const u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim);
+typedef int (*pfn_ez_db_row_replace)(const u64 h, u64 row_id, ez_pcvoid data, ez_pcstr delim);
+typedef int (*pfn_ez_db_insert)(const u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim);
+typedef int (*pfn_ez_db_replace)(const u64 h, u64 row_id, ez_pcstr fieldname, ez_pcvoid val);
 
-typedef int (*pfn_ez_get_record)(const u64 h, ez_pvoid buffer, u32 buffer_size, ez_bool include_deleted);
-typedef ez_bool (*pfn_ez_dbdeleted)(const u64 h);
-typedef int (*pfn_ez_dbdelete)(const u64 h);
-typedef int (*pfn_ez_dbpack)(const u64 h, ez_pcstr path);
-typedef int (*pfn_ez_dbzap)(u64 handle);
-typedef int (*pfn_ez_dbrecall)(const u64 h);
-typedef int (*pfn_ez_dbcommit)(const u64 h);
+typedef int (*pfn_ez_db_get_record)(const u64 h, u32 tag_id, ez_pcstr tag_name, ez_pvoid buffer, u32 buffer_size, ez_bool include_deleted);
+typedef ez_bool (*pfn_ez_db_is_deleted)(const u64 h, u64 row_id);
+typedef int (*pfn_ez_db_delete)(const u64 h, u64 row_id);
+typedef int (*pfn_ez_db_pack)(const u64 h, ez_pcstr path);
+typedef int (*pfn_ez_db_zap)(u64 handle);
+typedef int (*pfn_ez_db_recall)(const u64 h, u64 row_id);
+typedef int (*pfn_ez_db_commit)(const u64 h);
+typedef int (*pfn_ez_db_get_blob_data)(const u64 h, const EZ_BLOB_PTR* blob_ptr, ez_pvoid out_buf, u32 out_buf_size);
 
 /* Group E & F: Utility, Indexing & Vector */
-typedef int (*pfn_ez_db_verify_schema)(EZ_WORKAREA* wa, u32 expected_hash);
 typedef int (*pfn_ez_db_get_field_names)(const u64 h, ez_pchar out_buf, u32 buf_size, ez_pcstr delim);
-typedef const EZ_FIELD_NODE* (*pfn_ez_dbgetfdt)(const u64 h);
-typedef const EZ_TAG_INFO* (*pfn_ez_dbget_tags)(const u64 h);
-typedef u64 (*pfn_ez_dbget_delete_count)(const u64 h);
+typedef const EZ_FIELD_NODE* (*pfn_ez_db_get_fdt)(const u64 h);
+typedef const EZ_TAG_INFO* (*pfn_ez_db_get_tags)(const u64 h);
+typedef u64 (*pfn_ez_db_get_delete_count)(const u64 h);
 
 typedef int (*pfn__platform_write_raw)(ez_pvoid hFile, u64 offset, ez_pcvoid buf, u32 len);
 typedef int (*pfn_ez_db_mount_index)(const u64 h, ez_pcstr edx_path, u32 slot_id);
-typedef int (*pfn_ez_db_get_record_vector)(const u64 h, ez_pvoid out_struct_array, u32* p_count, u32 struct_size, ez_bool strip_str, ez_bool include_deleted);
+typedef int (*pfn_ez_db_get_record_vector)(const u64 h, u32 tag_id, ez_pcstr tag_name, ez_pvoid out_struct_array, u32* p_count, u32 struct_size, ez_bool strip_str, ez_bool include_deleted);
 
-typedef int (*pfn_ez_dbcreate_index)(const u64 h, ez_pcstr tag_name, ez_pcstr fields_str, ez_bool is_unique);
+typedef int (*pfn_ez_db_create_index)(const u64 h, ez_pcstr tag_name, ez_pcstr fields_str, ez_bool is_unique);
 typedef void (*pfn__internal_build_node)(EZ_TAG_INFO* tag, void* p_rec, ez_pchar p_node);
 
 /* Group G: Observer & Maintenance */
 typedef void (*EZ_STATE_OBSERVER)(u32 slot, u32 event, u64 offset, u32 len, ez_pcvoid buffer);
 typedef void (*pfn_ez_set_state_observer)(EZ_STATE_OBSERVER cb);
-typedef void (*pfn_ez_db_debug_dump_workarea)(const u64 h);
-typedef int (*pfn_ez_dbpurge_duplicates)(const u64 h, u32 tag_id, u64 keep_row_id);
-typedef int (*pfn_ez_dbextract_duplicates)(const u64 h, u32 tag_id);
+typedef void (*pfn_ez_db_dump_workarea)(const u64 h);
+typedef int (*pfn_ez_db_purge_duplicates)(const u64 h, u32 tag_id, u64 keep_row_id);
+typedef int (*pfn_ez_db_extract_duplicates)(const u64 h, u32 tag_id);
 typedef void (*pfn_ez_db_dump_record)(const u64 h, ez_pcvoid record_payload);
 
 /* Relation Manager (ERL) Subsystem Function Pointers */
@@ -119,57 +125,60 @@ typedef u64 (*pfn_ez_rl_load_view_file)(const ez_char* erl_path, const u64* h_eb
 
 /* --- 2. 宣告全域函式指標變數結構 (Global Function Pointers Bundle) --- */
 typedef struct {
-    pfn_ez_dbcreate               ez_dbcreate;
-    pfn_ez_dbalter                ez_dbalter;
+    pfn_ez_db_create              ez_db_create;
+    pfn_ez_db_alter               ez_db_alter;
     pfn_ez_db_reconstruct         ez_db_reconstruct;
-    pfn_ez_dbuse                  ez_dbuse;
-    pfn_ez_dbclose                ez_dbclose;
-    pfn_ez_dbclose_all            ez_dbclose_all;
-    pfn_ez_db_set_vacumm          ez_db_set_vacumm;
+    pfn_ez_db_use                 ez_db_use;
+    pfn_ez_db_open                ez_db_open;
+    pfn_ez_db_close               ez_db_close;
+    pfn_ez_db_close_all           ez_db_close_all;
+    pfn_ez_db_set_vacuum          ez_db_set_vacuum;
+    pfn_ez_db_get_name_from_path  ez_db_get_name_from_path;
     
-    pfn_ez_dbgotop                ez_dbgotop;
-    pfn_ez_dbgobottom             ez_dbgobottom;
-    pfn_ez_dbskip                 ez_dbskip;
-    pfn_ez_db_eof                 ez_db_eof;
-    pfn_ez_db_bof                 ez_db_bof;
-    pfn_ez_db_found               ez_db_found;
+    pfn_ez_db_gotop               ez_db_gotop;
+    pfn_ez_db_gobottom            ez_db_gobottom;
+    pfn_ez_db_skip                ez_db_skip;
+    pfn_ez_db_is_eof              ez_db_is_eof;
+    pfn_ez_db_is_bof              ez_db_is_bof;
+    pfn_ez_db_is_found            ez_db_is_found;
     pfn_ez_db_recno               ez_db_recno;
     pfn_ez_db_lastrec             ez_db_lastrec;
-    pfn_ez_dbgoto                 ez_dbgoto;
-    pfn_ez_db_recsiz              ez_db_recsiz;
-    pfn_get_record_size           get_record_size;
-    pfn_get_current_rec           get_current_rec;
+    pfn_ez_db_goto                ez_db_goto;
+    pfn_ez_db_recsize             ez_db_recsize;
+    pfn_ez_db_record_count        ez_db_record_count;
 
-    pfn_ez_dbseek_by_tag_array    ez_dbseek_by_tag_array;
-    pfn_ez_dbseek_by_tag_id_array ez_dbseek_by_tag_id_array;
-    pfn_ez_dblocate               ez_dblocate;
-    pfn_ez_dbappend               ez_dbappend;
-    pfn_ez_dbrowreplace           ez_dbrowreplace;
-    pfn_ez_dbinsert               ez_dbinsert;
-    pfn_ez_dbreplace              ez_dbreplace;
-    pfn_ez_get_record             ez_get_record;
-    pfn_ez_dbdeleted              ez_dbdeleted;
-    pfn_ez_dbdelete               ez_dbdelete;
-    pfn_ez_dbpack                 ez_dbpack;
-    pfn_ez_dbzap                  ez_dbzap;
-    pfn_ez_dbrecall               ez_dbrecall;
-    pfn_ez_dbcommit               ez_dbcommit;
+    pfn_ez_db_seek_by_tag         ez_db_seek_by_tag;
+    pfn_ez_db_seek_by_tag_id      ez_db_seek_by_tag_id;
+    pfn_ez_db_seek_by_tag_array   ez_db_seek_by_tag_array;
+    pfn_ez_db_seek_by_tag_id_array ez_db_seek_by_tag_id_array;
+    pfn_ez_db_locate              ez_db_locate;
+    pfn_ez_db_append              ez_db_append;
+    pfn_ez_db_row_replace         ez_db_row_replace;
+    pfn_ez_db_insert              ez_db_insert;
+    pfn_ez_db_replace             ez_db_replace;
+    pfn_ez_db_get_record          ez_db_get_record;
+    pfn_ez_db_is_deleted          ez_db_is_deleted;
+    pfn_ez_db_delete              ez_db_delete;
+    pfn_ez_db_pack                ez_db_pack;
+    pfn_ez_db_zap                 ez_db_zap;
+    pfn_ez_db_recall              ez_db_recall;
+    pfn_ez_db_commit              ez_db_commit;
+    pfn_ez_db_get_blob_data       ez_db_get_blob_data;
 
-    pfn_ez_db_verify_schema       ez_db_verify_schema;
     pfn_ez_db_get_field_names     ez_db_get_field_names;
-    pfn_ez_dbgetfdt               ez_dbgetfdt;
-    pfn_ez_dbget_tags             ez_dbget_tags;
-    pfn_ez_dbget_delete_count     ez_dbget_delete_count;
+    pfn_ez_db_get_fdt             ez_db_get_fdt;
+    pfn_ez_db_get_tags            ez_db_get_tags;
+    pfn_ez_db_get_delete_count    ez_db_get_delete_count;
     pfn__platform_write_raw       _platform_write_raw;
     pfn_ez_db_mount_index         ez_db_mount_index;
     pfn_ez_db_get_record_vector   ez_db_get_record_vector;
-    pfn_ez_dbcreate_index         ez_dbcreate_index;
+    pfn_ez_db_create_index        ez_db_create_index;
     pfn__internal_build_node      _internal_build_node;
 
     pfn_ez_set_state_observer     ez_set_state_observer;
-    pfn_ez_db_debug_dump_workarea ez_db_debug_dump_workarea;
-    pfn_ez_dbpurge_duplicates     ez_dbpurge_duplicates;
-    pfn_ez_dbextract_duplicates   ez_dbextract_duplicates;
+    pfn_ez_db_dump_workarea       ez_db_dump_workarea;
+    pfn_ez_db_purge_duplicates    ez_db_purge_duplicates;
+    pfn_ez_db_extract_duplicates  ez_db_extract_duplicates;
     pfn_ez_db_dump_record         ez_db_dump_record;
 
     /* Relation Manager (ERL) Subsystem Pointers */

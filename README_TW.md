@@ -7,15 +7,15 @@
 ![FFI Support](https://img.shields.io/badge/FFI-C%2B%2B%20%7C%20C%23%20%7C%20Rust%20%7C%20Python%20%7C%20Node.js%20%7C%20PHP%20%7C%20Flutter-brightgreen.svg)
 
 
-**ez_engine** 是一個輕量、高效能的資料庫操作套件 (Local Database Engine)，使用 C/C++ 語言打造，專為極致 I/O 效能與跨平台 FFI,Python  (如 Flutter/Dart,Python...) 整合 對於 Edge 端的 AI 資料處理 而設計。
+**ez_engine** 是一個輕量、高效能的資料庫操作套件 使用 C 語言打造，專為極致 I/O 效能與跨平台 FFI,Python  (如 Flutter/Dart,Python...) 整合 對於 Edge 端的 AI 資料處理或高併發多工多緒 無鎖的後端資料皆可適用 而設計。
 
 本專案的核心目標，是採用直覺、方便的資料庫操作哲學帶入現代 AI 應用中。我們保留了資料處理常用的邏輯語義，同時在底層替換了現代化的自定義索引結構與高併發 I/O 與多工多執行緒模型，徹底解決了傳統桌面資料庫的歷史痛點。
 
 ---
 
 📄 License / 授權聲明
-Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.  
-本專案採用 MIT 授權條款。您可以自由地使用、修改及商業化，唯須保留原作者之版權聲明。
+Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the Privacy License.
+本軟體為專有機密資訊。未經著作權人事前書面許可，嚴禁任意複製、散布、修改、反向工程或作任何商業用途。
 
 ---
 
@@ -96,9 +96,20 @@ ffi/
 本系統將支援多工多緒的 操作 並新增了一些符合這些新增特性的函數功能 
 
 ---
+
+### 📂 適用場景 (Suitable Use Cases)
+
+本引擎最適合應用於：
+* **Edge AI 資料注入 (Edge AI Data Ingestion)**：在進行進一步分析前，高速緩衝高頻感測器數據。
+* **Host 端高併發微服務與後端核心 (Host-Side High-Concurrency Microservices)**：基於底層無鎖與多工多緒模型，在伺服器端或主機端充當極速資料運算核心與本機高吞吐快取儲存層。
+* **嵌入式 / 本地儲存 (Embedded/Local Storage)**：無法部署笨重資料庫系統，但極度需要強健、具索引且高可靠本地儲存的場景。
+* **效能關鍵核心元件 (Performance-Critical Components)**：對每毫秒延遲與每位元組記憶體佔用皆斤斤計較的極致系統。
+
+---
+
 ## 🏗️ 系統架構圖
 
-![ez_engine 0.9 系統架構圖](./docs/ebf_architecture05.png)
+![ez_engine 0.9 系統架構圖](./docs/ez_dbengine_architecture.png)
 
 > **Figure 1**: ez_engine 物理儲存與非同步 I/O 引擎架構。展示了從前端 FFI (Flutter/Python/Rust) 到核心 16 個 WorkArea Slots，再透過 64-Slot Ring Buffer 噴射至各平台原生 I/O (io_uring/kqueue/IOCP/epoll/POSIX ) 的完整流程。
 
@@ -124,7 +135,6 @@ ffi/
 
 ```text
 .
-├── source/           # 核心引擎 (.c, .h)
 ├── test/             # 壓力測試與測試數據 (.ebf, .edx)
 ├── include/          # 公開標頭檔 (選用)
 ├── build_win/        # Windows 建構輸出
@@ -132,8 +142,9 @@ ffi/
 ├── build_android/    # Android 建構輸出
 ├── build_macos/      # Macos/iOS 建構輸出
 ├── ffi/              # Python & Flutter & Rust 操作介面 
-├── docs/             # 文件/圖檔
-└── CMakeLists.txt    # 全域跨平台編譯設定
+├── dbu/cli           # ez_shell 工具
+├── dbu/gui           # ez_dbutility 工具
+└── docs/             # 文件/圖檔
 
 ```
 
@@ -175,6 +186,7 @@ ffi/
 | `ez_dbrowreplace`     | `REPLACE`        | 更新整筆內容，並觸發 指紋重鑄。
 | `ez_get_record`       | `Scatter Memvar` | 讀取當前紀錄的純淨 用戶數據，自帶 Hash 攔截防禦。 
 | `ez_dbdelete`         | `DELETE`         | 邏輯刪除 (標記 `_row_id` 最高位元)。 
+| `ez_dbrecall`         | `RECALL`         | 去除刪除 (標記 `_row_id` 最高位元)。 
 | `ez_dbget_batch_alloc`| (現代擴充)        | 向量化批量交割，一次性提取大量匹配資料 (支援 1% 物理抽樣校驗)。 
 
 ### 🏗️ 4. 結構演進與維護 
@@ -251,17 +263,6 @@ ffi/
 減少系統調用 (Syscall)：ez_dbappend 直接將完整數據包送入 統一的io高併發無鎖底層，避免了多次小筆寫入導致的內核上下文切換。  
 物理指紋保護：整筆處理確保了 SHA-256 握手與 FNV-1a 雜湊能涵蓋完整的數據生命週期。 
 數據一致性物理鎖：ez_dbappend 最終校驗索引控點，若索引缺失將強制拒絕寫入，從根源確保數據與索引絕對同步。  
-
-
-## 須知公告 : 
-
-**【Windows 11 IoRing 效能與完整性處理說明】**
-
-* 雖然 Windows 11 引入了 IoRing API（模式 0 / 噴射模式）來對標 Linux 的 io_uring，但本引擎實作了嚴格的物理完整性握手機制，而非盲目信任作業系統的可用性標記。
-* 核心問題：
-*   Windows 11 的 IoRing 需在寫入的位址 偏移 長度都需要嚴格的對齊在 512B 的倍數限制, 就是寫入的資料不論長短 都須在這個前提下才可以使用
-*   這就代表引擎結構必需犧牲空間來換取效率, 但即始修改架構去符合操作 所換得的效率比 IOCP 差距甚微, 這是後來決定不支援的原因
-* 所謂的 IORing 其實就是以前常用的 DMA 不透過 CPU 搬運的模式 所以叫做Zero Copy 是MS 對標 linux 的 io_uring 做出來的, 但是有安全性的 issue 這點是必需要說明的。
 
 
 ## 🖥️ 開發與基準測試環境 (Development & Benchmark Environment)

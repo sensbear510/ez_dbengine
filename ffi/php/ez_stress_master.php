@@ -90,17 +90,17 @@ $ffi = FFI::cdef("
         u32  trade_count;
     } DAILY_RECORD;
 
-    EZ_STATUS ez_dbcreate(const char* filename, EZ_FIELD_NODE* fdt);
-    u64       ez_dbuse(const char* filename, EZ_MIGRATE_REPORT* rep);
-    void      ez_db_debug_dump_workarea(u64 handle);
-    EZ_STATUS ez_dbappend(u64 handle, const char* line, u32 count, const char* delim);
-    EZ_STATUS ez_dbcommit(u64 handle);
-    EZ_STATUS ez_dbcreate_index(u64 handle, const char* idx_name, const char* field_name, int is_unique);
-    EZ_STATUS ez_dbseek_by_tag(u64 handle, const char* idx_name, const char* key);
-    u32       get_record_size(u64 handle);
-    EZ_STATUS ez_get_record(u64 handle, char* record_buf, u32 rec_size, int include_deleted);
-    EZ_STATUS ez_dbskip(u64 handle, int step);
-    void      ez_dbclose_all(void);
+    EZ_STATUS ez_db_create(const char* filename, EZ_FIELD_NODE* fdt);
+    u64       ez_db_open(const char* filename, EZ_MIGRATE_REPORT* rep);
+    void      ez_db_dump_workarea(u64 handle);
+    EZ_STATUS ez_db_append(u64 handle, const char* line, u32 count, const char* delim);
+    EZ_STATUS ez_db_commit(u64 handle);
+    EZ_STATUS ez_db_create_index(u64 handle, const char* idx_name, const char* field_name, int is_unique);
+    EZ_STATUS ez_db_seek_by_tag(u64 handle, const char* idx_name, const char* key);
+    u32       ez_db_recsize(u64 handle);
+    EZ_STATUS ez_db_get_record(u64 handle, u32 tag_id, const char* tag_name, char* record_buf, u32 rec_size, int include_deleted);
+    EZ_STATUS ez_db_skip(u64 handle, u32 tag_id, const char* tag_name, int step);
+    int       ez_db_close_all(void);
 ", $lib_path);
 
 // 物理常數與全域設定
@@ -192,7 +192,7 @@ function run_4bucket_stress_test(FFI $ffi, int $h, string $csv_filename): void {
         dbg_print("  ├─► Bucket [%d] loaded with %d records", $i, count($buckets[$i]));
     }
 
-    dbg_print("=== [4-Bucket Stress] Executing Workers for ez_dbappend ===");
+    dbg_print("=== [4-Bucket Stress] Executing Workers for ez_db_append ===");
 
     $total_start = get_tick();
     $worker_times = [];
@@ -201,7 +201,7 @@ function run_4bucket_stress_test(FFI $ffi, int $h, string $csv_filename): void {
     for ($t = 0; $t < NUM_THREADS; $t++) {
         $ts = get_tick();
         foreach ($buckets[$t] as $line) {
-            $ffi->ez_dbappend($h, $line, 1, ",");
+            $ffi->ez_db_append($h, $line, 1, ",");
         }
         $te = get_tick();
         $worker_times[$t] = $te - $ts;
@@ -226,7 +226,7 @@ function run_4bucket_stress_test(FFI $ffi, int $h, string $csv_filename): void {
     dbg_print("  │ Overall Throughput     : %8.2f TPS", $tps);
     dbg_print("╚═══════════════════════════════════════════════════════════════════╝");
 
-    $ffi->ez_dbcommit($h);
+    $ffi->ez_db_commit($h);
 }
 
 // ---------------------------------------------------------------------
@@ -263,25 +263,25 @@ $fdt[11]->type = 0; // Null terminator
 dbg_print("=== EDB 2.0 Physical Stress Test: Calibration & API Alignment ===");
 
 if (!file_exists(TEST_DB)) {
-    $status = $ffi->ez_dbcreate(TEST_DB, $fdt);
-    dbg_print("[DEBUG] ez_dbcreate: %d", $status);
+    $status = $ffi->ez_db_create(TEST_DB, $fdt);
+    dbg_print("[DEBUG] ez_db_create: %d", $status);
     if ($status !== EZ_SUCCESS) exit(-1);
 }
 
 usleep(10 * 1000); // 10ms
 
 $m_rep = $ffi->new("EZ_MIGRATE_REPORT");
-$h = $ffi->ez_dbuse(TEST_DB, FFI::addr($m_rep));
+$h = $ffi->ez_db_open(TEST_DB, FFI::addr($m_rep));
 if (!$h) die("[ERROR] Cannot open DB handle.\n");
 
-$ffi->ez_db_debug_dump_workarea($h);
+$ffi->ez_db_dump_workarea($h);
 
 run_4bucket_stress_test($ffi, $h, CSV_FILE);
 
-TRACE_EXEC($ffi, $h, "ez_dbcreate_index", "idx_code", "code", 1);
+TRACE_EXEC($ffi, $h, "ez_db_create_index", "idx_code", "code", 1);
 
-if ($ffi->ez_dbseek_by_tag($h, "idx_code", "0050") === EZ_SUCCESS) {
-    $rec_size = $ffi->get_record_size($h);
+if ($ffi->ez_db_seek_by_tag($h, "idx_code", "0050") === EZ_SUCCESS) {
+    $rec_size = $ffi->ez_db_recsize($h);
     if ($rec_size <= 0) {
         dbg_print("[ERROR] record size not available!!");
         exit(-1);
@@ -291,7 +291,8 @@ if ($ffi->ez_dbseek_by_tag($h, "idx_code", "0050") === EZ_SUCCESS) {
     $buf_rec    = $ffi->new("DAILY_RECORD");
     $count      = 0;
 
-    while ($ffi->ez_get_record($h, $raw_buffer, $rec_size, 0) === EZ_SUCCESS) {
+    // 指定使用 idx_code 軌道依節點順序讀取記錄
+    while ($ffi->ez_db_get_record($h, 0, "idx_code", $raw_buffer, $rec_size, 0) === EZ_SUCCESS) {
         $php_raw_str = FFI::string($raw_buffer, $rec_size);
         data_to_rec($php_raw_str, $buf_rec);
 
@@ -300,13 +301,14 @@ if ($ffi->ez_dbseek_by_tag($h, "idx_code", "0050") === EZ_SUCCESS) {
         dump_daily_record($buf_rec);
         $count++;
 
-        if ($ffi->ez_dbskip($h, 1) !== EZ_SUCCESS) break;
+        // 依據 idx_code 軌道跳至下一個節點
+        if ($ffi->ez_db_skip($h, 0, "idx_code", 1) !== EZ_SUCCESS) break;
     }
 
     dbg_print(">>> 0050 Rolling Read Count: %d", $count);
 }
 
-$ffi->ez_dbclose_all();
+$ffi->ez_db_close_all();
 
 $t_end = get_tick();
 dbg_print("Total Performance: %10.3f ms", $t_end - $t_start);

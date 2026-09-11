@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\Users\user\work\ez_dbengine\dbu\cli\build_windows\CMakeFiles\f10aaa7c140ea01e338e155c813f3d61\generate.stamp.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{C463D4DE-9ED3-346C-B0E7-953926F2FDBF}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

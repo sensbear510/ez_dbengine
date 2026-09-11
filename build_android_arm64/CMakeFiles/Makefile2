@@ -63,9 +63,6 @@ CMAKE_BINARY_DIR = C:\Users\user\work\ez_dbengine\build_android_arm64
 
 # The main recursive "all" target.
 all: CMakeFiles/ez_dbengine.dir/all
-all: CMakeFiles/ez_stress_master.dir/all
-all: CMakeFiles/test_quant.dir/all
-all: CMakeFiles/ez_stress_master_cpp.dir/all
 .PHONY : all
 
 # The main recursive "preinstall" target.
@@ -74,9 +71,6 @@ preinstall:
 
 # The main recursive "clean" target.
 clean: CMakeFiles/ez_dbengine.dir/clean
-clean: CMakeFiles/ez_stress_master.dir/clean
-clean: CMakeFiles/test_quant.dir/clean
-clean: CMakeFiles/ez_stress_master_cpp.dir/clean
 .PHONY : clean
 
 #=============================================================================
@@ -104,84 +98,6 @@ ez_dbengine: CMakeFiles/ez_dbengine.dir/rule
 CMakeFiles/ez_dbengine.dir/clean:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_dbengine.dir\build.make CMakeFiles/ez_dbengine.dir/clean
 .PHONY : CMakeFiles/ez_dbengine.dir/clean
-
-#=============================================================================
-# Target rules for target CMakeFiles/ez_stress_master.dir
-
-# All Build rule for target.
-CMakeFiles/ez_stress_master.dir/all: CMakeFiles/ez_dbengine.dir/all
-	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master.dir\build.make CMakeFiles/ez_stress_master.dir/depend
-	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master.dir\build.make CMakeFiles/ez_stress_master.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles --progress-num=9,10 "Built target ez_stress_master"
-.PHONY : CMakeFiles/ez_stress_master.dir/all
-
-# Build rule for subdir invocation for target.
-CMakeFiles/ez_stress_master.dir/rule: cmake_check_build_system
-	$(CMAKE_COMMAND) -E cmake_progress_start C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles 10
-	$(MAKE) $(MAKESILENT) -f CMakeFiles\Makefile2 CMakeFiles/ez_stress_master.dir/all
-	$(CMAKE_COMMAND) -E cmake_progress_start C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles 0
-.PHONY : CMakeFiles/ez_stress_master.dir/rule
-
-# Convenience name for target.
-ez_stress_master: CMakeFiles/ez_stress_master.dir/rule
-.PHONY : ez_stress_master
-
-# clean rule for target.
-CMakeFiles/ez_stress_master.dir/clean:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master.dir\build.make CMakeFiles/ez_stress_master.dir/clean
-.PHONY : CMakeFiles/ez_stress_master.dir/clean
-
-#=============================================================================
-# Target rules for target CMakeFiles/test_quant.dir
-
-# All Build rule for target.
-CMakeFiles/test_quant.dir/all: CMakeFiles/ez_dbengine.dir/all
-	$(MAKE) $(MAKESILENT) -f CMakeFiles\test_quant.dir\build.make CMakeFiles/test_quant.dir/depend
-	$(MAKE) $(MAKESILENT) -f CMakeFiles\test_quant.dir\build.make CMakeFiles/test_quant.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles --progress-num=14,15 "Built target test_quant"
-.PHONY : CMakeFiles/test_quant.dir/all
-
-# Build rule for subdir invocation for target.
-CMakeFiles/test_quant.dir/rule: cmake_check_build_system
-	$(CMAKE_COMMAND) -E cmake_progress_start C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles 10
-	$(MAKE) $(MAKESILENT) -f CMakeFiles\Makefile2 CMakeFiles/test_quant.dir/all
-	$(CMAKE_COMMAND) -E cmake_progress_start C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles 0
-.PHONY : CMakeFiles/test_quant.dir/rule
-
-# Convenience name for target.
-test_quant: CMakeFiles/test_quant.dir/rule
-.PHONY : test_quant
-
-# clean rule for target.
-CMakeFiles/test_quant.dir/clean:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles\test_quant.dir\build.make CMakeFiles/test_quant.dir/clean
-.PHONY : CMakeFiles/test_quant.dir/clean
-
-#=============================================================================
-# Target rules for target CMakeFiles/ez_stress_master_cpp.dir
-
-# All Build rule for target.
-CMakeFiles/ez_stress_master_cpp.dir/all: CMakeFiles/ez_dbengine.dir/all
-	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master_cpp.dir\build.make CMakeFiles/ez_stress_master_cpp.dir/depend
-	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master_cpp.dir\build.make CMakeFiles/ez_stress_master_cpp.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles --progress-num=11,12,13 "Built target ez_stress_master_cpp"
-.PHONY : CMakeFiles/ez_stress_master_cpp.dir/all
-
-# Build rule for subdir invocation for target.
-CMakeFiles/ez_stress_master_cpp.dir/rule: cmake_check_build_system
-	$(CMAKE_COMMAND) -E cmake_progress_start C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles 11
-	$(MAKE) $(MAKESILENT) -f CMakeFiles\Makefile2 CMakeFiles/ez_stress_master_cpp.dir/all
-	$(CMAKE_COMMAND) -E cmake_progress_start C:\Users\user\work\ez_dbengine\build_android_arm64\CMakeFiles 0
-.PHONY : CMakeFiles/ez_stress_master_cpp.dir/rule
-
-# Convenience name for target.
-ez_stress_master_cpp: CMakeFiles/ez_stress_master_cpp.dir/rule
-.PHONY : ez_stress_master_cpp
-
-# clean rule for target.
-CMakeFiles/ez_stress_master_cpp.dir/clean:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles\ez_stress_master_cpp.dir\build.make CMakeFiles/ez_stress_master_cpp.dir/clean
-.PHONY : CMakeFiles/ez_stress_master_cpp.dir/clean
 
 #=============================================================================
 # Special targets to cleanup operation of make.

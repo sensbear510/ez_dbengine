@@ -1,63 +1,40 @@
 @echo off
-:: 切換至專案目錄 (使用你確認的環境變數)
+setlocal
 cd /d "%USERPROFILE%\work\ez_dbengine\"
 
-:: 檢查目錄是否存在，不存在才建立，確保零警告
 if not exist build_win mkdir build_win
 
-set BUILD_TYPE=OFF
-if "%1"=="test" set BUILD_TYPE=ON
+:: 配置 Windows 專案 (純核心，無 TEST 參數干擾)
+cmake -B build_win
 
-:: 根據參數配置專案
-cmake -B build_win -DBUILD_TESTS=%BUILD_TYPE%
+echo 🚀 Building Core Library (Windows)...
+cmake --build build_win --config Debug --target ez_dbengine --clean-first
+cmake --build build_win --config Release --target ez_dbengine --clean-first
 
-if "%1"=="test" (
-    echo 🚀 Building All Targets Core + Tests...
-    cmake --build build_win --config Debug --clean-first
-    cmake --build build_win --config Release --clean-first
-) else (
-    echo 🚀 Building Core Library Only ez_dbengine...
-    cmake --build build_win --config Debug --target ez_dbengine --clean-first
-    cmake --build build_win --config Release --target ez_dbengine --clean-first
-)
-
-:: 檢查上一行指令（通常是 cmake --build 或 make）的執行結果
-if %ERRORLEVEL% EQU 0 (
-    echo -----------------------------------------------
-    echo 🚀 ez_engine build debug mode successful!
-    :: %CD% 是 Windows 中對應 $(pwd) 的環境變數
-    echo 📍 Library location: %CD%\ez_engine.dll
-    echo -----------------------------------------------
-) else (
-    echo ❌ Build failed. Please check the logs.
-    :: 離開並傳回錯誤碼 1
-    cd /d "%USERPROFILE%\work\ez_dbengine\"
+if %ERRORLEVEL% NEQ 0 (
+    echo ❌ Windows Build failed. Please check the logs.
     exit /b 1
 )
 
+echo -----------------------------------------------
+echo 🚀 ez_dbengine Windows build successful!
+echo -----------------------------------------------
 echo.
 
-:: 切換至 android 須要配合 NDK 位置 請注意
-cd /d "%USERPROFILE%\work\ez_dbengine\build_android_arm64"
-cmake --build . --clean-first
+:: Android NDK 建置
+if exist "%USERPROFILE%\work\ez_dbengine\build_android_arm64" (
+    cd /d "%USERPROFILE%\work\ez_dbengine\build_android_arm64"
+    cmake --build . --target ez_dbengine --clean-first
 
-:: 檢查上一行指令（通常是 cmake --build 或 make）的執行結果
-if %ERRORLEVEL% EQU 0 (
+    if %ERRORLEVEL% NEQ 0 (
+        echo ❌ Android Build failed. Please check the logs.
+        exit /b 1
+    )
     echo -----------------------------------------------
-    echo 🚀 ez_engine build android mode successful!
-    :: %CD% 是 Windows 中對應 $(pwd) 的環境變數
-    echo 📍 Library location: %CD%\ez_engine.so
+    echo 🚀 ez_dbengine Android build successful!
     echo -----------------------------------------------
-) else (
-    echo ❌ Build failed. Please check the logs.
-    :: 離開並傳回錯誤碼 1
-    cd /d "%USERPROFILE%\work\ez_dbengine\"
-    exit /b 1
 )
 
-echo.
-
-:: 切換回專案根目錄
 cd /d "%USERPROFILE%\work\ez_dbengine\"
 
 :: =================================================================
@@ -69,32 +46,47 @@ if exist ffi (
 )
 
 :: =================================================================
-:: 📦 步驟 2: 複製 DLL/LIB/SO 及 CSV 至所有 FFI 子目錄 (強制覆蓋 /Y)
+:: 📦 步驟 2: 複製 DLL/LIB/SO 及 CSV 至所有 FFI 與 test 子目錄 (強制覆蓋 /Y)
 :: =================================================================
-echo 📦 Copying build artifacts and test data to FFI directories...
+echo 📦 Copying build artifacts and test data to FFI and test directories...
 
+:: 派發至 test 目錄
+if not exist "test\debug" mkdir "test\debug"
+if not exist "test\release" mkdir "test\release"
+if exist "build_win\bin\Debug\ez_dbengine.dll" copy /y "build_win\bin\Debug\ez_dbengine.dll" "test\debug\" >nul
+if exist "build_win\lib\Debug\ez_dbengine.lib" copy /y "build_win\lib\Debug\ez_dbengine.lib" "test\debug\" >nul
+if exist "build_win\bin\Release\ez_dbengine.dll" copy /y "build_win\bin\Release\ez_dbengine.dll" "test\release\" >nul
+if exist "build_win\lib\Release\ez_dbengine.lib" copy /y "build_win\lib\Release\ez_dbengine.lib" "test\release\" >nul
+if exist "daily_2026-03-19.csv" copy /y "daily_2026-03-19.csv" "test\debug\" >nul
+if exist "daily_2026-03-19.csv" copy /y "daily_2026-03-19.csv" "test\release\" >nul
+
+:: 派發至各 FFI 目錄
 for %%D in (ffi\cpp ffi\cs ffi\node.js ffi\php ffi\python ffi\rust ffi\webassembly) do (
     if not exist "%%D" mkdir "%%D"
     if not exist "%%D\debug" mkdir "%%D\debug"
     if not exist "%%D\release" mkdir "%%D\release"
-    :: 🟢 派發 Debug 資源
     if exist "build_win\bin\Debug\ez_dbengine.dll" copy /y "build_win\bin\Debug\ez_dbengine.dll" "%%D\debug\" >nul
     if exist "build_win\lib\Debug\ez_dbengine.lib" copy /y "build_win\lib\Debug\ez_dbengine.lib" "%%D\debug\" >nul
     if exist "build_linux\lib\libez_dbengine.so"     copy /y "build_linux\lib\libez_dbengine.so"     "%%D\debug\" >nul
     if exist "daily_2026-03-19.csv"                 copy /y "daily_2026-03-19.csv"                 "%%D\debug\" >nul
 
-    :: 🔴 派發 Release 資源
     if exist "build_win\bin\Release\ez_dbengine.dll" copy /y "build_win\bin\Release\ez_dbengine.dll" "%%D\release\" >nul
     if exist "build_win\lib\Release\ez_dbengine.lib" copy /y "build_win\lib\Release\ez_dbengine.lib" "%%D\release\" >nul
     if exist "build_linux\lib\libez_dbengine.so"     copy /y "build_linux\lib\libez_dbengine.so"     "%%D\release\" >nul
     if exist "daily_2026-03-19.csv"                 copy /y "daily_2026-03-19.csv"                 "%%D\release\" >nul
-    :: 🟠 派發 Source 資源
+
     if exist "source\ez_engine.h"                 copy /y "source\ez_engine.h"                 "%%D\" >nul
-    if exist "source\ez_relation_mgr.h"           copy /y "source\ez_relation_mgr.h"                 "%%D\" >nul
+    if exist "source\ez_relation_mgr.h"           copy /y "source\ez_relation_mgr.h"           "%%D\" >nul
 )
-:: 🟤 派發 DBU 資源
-if exist "build_win\bin\Debug\ez_dbengine.dll" copy /y "build_win\bin\Debug\ez_dbengine.dll" "dbu\gui\windows" >nul
-if exist "build_win\bin\Debug\ez_dbengine.dll" copy /y "build_win\bin\Debug\ez_dbengine.dll" "dbu\cli\" >nul
+
+:: 派發 DBU 資源
+if exist "build_win\bin\Debug\ez_dbengine.dll" (
+    if not exist "dbu\gui\windows" mkdir "dbu\gui\windows"
+    if not exist "dbu\cli" mkdir "dbu\cli"
+    copy /y "build_win\bin\Debug\ez_dbengine.dll" "dbu\gui\windows\" >nul
+    copy /y "build_win\bin\Debug\ez_dbengine.dll" "dbu\cli\" >nul
+)
+
 echo -----------------------------------------------
-echo ✨ All files copied and overwrite completed!
+echo ✨ Core build and artifact deployment completed!
 echo -----------------------------------------------

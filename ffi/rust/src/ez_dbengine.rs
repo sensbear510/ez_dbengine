@@ -95,67 +95,65 @@ pub mod ffi {
 
     extern "C" {
         // --- Group A: Database & Lifecycle Management ---
-        pub fn ez_dbcreate(path: *const c_char, map: *const RawFieldNode) -> i32;
-        pub fn ez_dbalter(h: u64, path: *const c_char, new_map: *const RawFieldNode, report: *mut RawMigrateReport) -> i32;
+        pub fn ez_db_create(path: *const c_char, map: *const RawFieldNode) -> i32;
+        pub fn ez_db_alter(h: u64, path: *const c_char, new_map: *const RawFieldNode, report: *mut RawMigrateReport) -> i32;
         pub fn ez_db_reconstruct(h: u64, path: *const c_char, report: *mut RawMigrateReport) -> i32;
-        pub fn ez_dbuse(path: *const c_char, report: *mut RawMigrateReport) -> u64;
-        pub fn ez_dbclose(h: u64) -> i32;
-        pub fn ez_dbclose_all() -> i32;
-        pub fn ez_db_set_vacumm(h: u64, threshold: f32, min_deleted: u32);
+        pub fn ez_db_use(path: *const c_char, report: *mut RawMigrateReport) -> u64;
+        pub fn ez_db_open(path: *const c_char, report: *mut RawMigrateReport) -> u64;
+        pub fn ez_db_close(h: u64) -> i32;
+        pub fn ez_db_close_all() -> i32;
+        pub fn ez_db_set_vacuum(h: u64, threshold: f32, min_deleted: u32);
 
         // --- Group B: Cursor Navigation & Status Metrics ---
-        pub fn ez_dbgotop(h: u64) -> i32;
-        pub fn ez_dbgobottom(h: u64) -> i32;
-        pub fn ez_dbskip(h: u64, n: i32) -> i32;
-        pub fn ez_db_eof(h: u64) -> bool;
-        pub fn ez_db_bof(h: u64) -> bool;
-        pub fn ez_db_found(h: u64) -> bool;
-        pub fn ez_db_recno(h: u64) -> i64;
-        pub fn ez_db_lastrec(h: u64) -> i64;
-        pub fn ez_dbgoto(h: u64, recno: u64) -> i32;
-        pub fn ez_db_recsiz(h: u64) -> i32;
-        pub fn get_record_size(h: u64) -> u32;
-        pub fn get_record_count(h: u64) -> u64;
-        pub fn get_current_rec(h: u64) -> u64;
+        pub fn ez_db_gotop(h: u64, tag_id: u32, tag_name: *const c_char) -> i32;
+        pub fn ez_db_gobottom(h: u64, tag_id: u32, tag_name: *const c_char) -> i32;
+        pub fn ez_db_skip(h: u64, tag_id: u32, tag_name: *const c_char, n: i32) -> i32;
+        pub fn ez_db_is_eof(h: u64, tag_id: u32, tag_name: *const c_char) -> bool;
+        pub fn ez_db_is_bof(h: u64, tag_id: u32, tag_name: *const c_char) -> bool;
+        pub fn ez_db_is_found(h: u64, tag_id: u32, tag_name: *const c_char) -> bool;
+        pub fn ez_db_recno(h: u64, tag_id: u32, tag_name: *const c_char) -> i64;
+        pub fn ez_db_lastrec(h: u64, tag_id: u32, tag_name: *const c_char) -> i64;
+        pub fn ez_db_goto(h: u64, tag_id: u32, tag_name: *const c_char, recno: u64) -> i32;
+        pub fn ez_db_recsize(h: u64) -> u32;
+        pub fn ez_db_record_count(h: u64) -> u64;
 
         // --- Group C: Search & Data Manipulation ---
-        pub fn ez_dbseek_by_tag(h: u64, tag_name: *const c_char, ...) -> i32;
-        pub fn ez_dbseek_by_tag_id(h: u64, tag_id: u32, ...) -> i32;
-        pub fn ez_dbseek_by_tag_array(h: u64, tag_name: *const c_char, values: *const *const c_void) -> i32;
-        pub fn ez_dbseek_by_tag_id_array(h: u64, tag_id: u32, values: *const *const c_void) -> i32;
-        pub fn ez_dblocate(h: u64, fieldname: *const c_char, target_value: *const c_void, partial_match: bool) -> i32;
+        pub fn ez_db_seek_by_tag(h: u64, tag_name: *const c_char, ...) -> i32;
+        pub fn ez_db_seek_by_tag_id(h: u64, tag_id: u32, ...) -> i32;
+        pub fn ez_db_seek_by_tag_array(h: u64, tag_name: *const c_char, values: *const *const c_void) -> i32;
+        pub fn ez_db_seek_by_tag_id_array(h: u64, tag_id: u32, values: *const *const c_void) -> i32;
+        pub fn ez_db_locate(h: u64, fieldname: *const c_char, target_value: *const c_void, partial_match: bool) -> i32;
 
-        pub fn ez_dbappend(h: u64, data: *const c_char, rec_count: u32, delim: *const c_char) -> i32;
-        pub fn ez_dbrowreplace(h: u64, data: *const c_char, delim: *const c_char) -> i32;
-        pub fn ez_dbinsert(h: u64, data: *const c_char, rec_count: u32, delim: *const c_char) -> i32;
-        pub fn ez_dbreplace(h: u64, fieldname: *const c_char, val: *const c_void) -> i32;
+        pub fn ez_db_append(h: u64, data: *const c_char, rec_count: u32, delim: *const c_char) -> i32;
+        pub fn ez_db_row_replace(h: u64, row_id: u64, data: *const c_char, delim: *const c_char) -> i32;
+        pub fn ez_db_insert(h: u64, data: *const c_char, rec_count: u32, delim: *const c_char) -> i32;
+        pub fn ez_db_replace(h: u64, row_id: u64, fieldname: *const c_char, val: *const c_void) -> i32;
 
-        pub fn ez_get_record(h: u64, buffer: *mut u8, buffer_size: u32, include_deleted: bool) -> i32;
-        pub fn ez_dbdeleted(h: u64) -> bool;
-        pub fn ez_dbdelete(h: u64) -> i32;
-        pub fn ez_dbrecall(h: u64) -> i32;
-        pub fn ez_dbpack(h: u64, temp_path: *const c_char) -> i32;
-        pub fn ez_dbzap(h: u64) -> i32;
-        pub fn ez_dbcommit(h: u64) -> i32;
+        pub fn ez_db_get_record(h: u64, tag_id: u32, tag_name: *const c_char, buffer: *mut u8, buffer_size: u32, include_deleted: bool) -> i32;
+        pub fn ez_db_is_deleted(h: u64, row_id: u64) -> bool;
+        pub fn ez_db_delete(h: u64, row_id: u64) -> i32;
+        pub fn ez_db_recall(h: u64, row_id: u64) -> i32;
+        pub fn ez_db_pack(h: u64, temp_path: *const c_char) -> i32;
+        pub fn ez_db_zap(h: u64) -> i32;
+        pub fn ez_db_commit(h: u64) -> i32;
 
         // --- Group E & F: Schema Reflection & Batch Reading ---
-        pub fn ez_db_verify_schema(wa: *mut c_void, expected_hash: u32) -> i32;
         pub fn ez_db_get_field_names(h: u64, out_buf: *mut c_char, buf_size: u32, delim: *const c_char) -> i32;
-        pub fn ez_dbgetfdt(h: u64) -> *const RawFieldNode;
-        pub fn ez_dbget_tags(h: u64) -> *const RawTagInfo;
-        pub fn ez_dbget_delete_count(h: u64) -> u64;
+        pub fn ez_db_get_fdt(h: u64) -> *const RawFieldNode;
+        pub fn ez_db_get_tags(h: u64) -> *const RawTagInfo;
+        pub fn ez_db_get_delete_count(h: u64) -> u64;
 
         pub fn _platform_write_raw(hFile: *mut c_void, offset: u64, buf: *const c_void, len: u32) -> i32;
         pub fn ez_db_mount_index(h: u64, edx_path: *const c_char, slot_id: u32) -> i32;
-        pub fn ez_db_get_record_vector(h: u64, out_struct_array: *mut c_void, p_count: *mut u32, struct_size: u32, strip_str: bool, include_deleted: bool) -> i32;
+        pub fn ez_db_get_record_vector(h: u64, tag_id: u32, tag_name: *const c_char, out_struct_array: *mut c_void, p_count: *mut u32, struct_size: u32, strip_str: bool, include_deleted: bool) -> i32;
 
-        pub fn ez_dbcreate_index(h: u64, tag_name: *const c_char, fields_str: *const c_char, is_unique: bool) -> i32;
-        pub fn ez_dbpurge_duplicates(h: u64, tag_id: u32, keep_row_id: u64) -> i32;
-        pub fn ez_dbextract_duplicates(h: u64, tag_id: u32) -> i32;
+        pub fn ez_db_create_index(h: u64, tag_name: *const c_char, fields_str: *const c_char, is_unique: bool) -> i32;
+        pub fn ez_db_purge_duplicates(h: u64, tag_id: u32, keep_row_id: u64) -> i32;
+        pub fn ez_db_extract_duplicates(h: u64, tag_id: u32) -> i32;
 
         // --- Group G: Observation & Debugging ---
         pub fn ez_set_state_observer(cb: ObserverCallback);
-        pub fn ez_db_debug_dump_workarea(h: u64);
+        pub fn ez_db_dump_workarea(h: u64);
         pub fn ez_db_dump_record(h: u64, record_payload: *const c_void);
 
         // --- Relation Studio Subsystem APIs (ez_relation_mgr.h) ---
@@ -417,7 +415,7 @@ impl EzDbEngine {
         // 🎯 補上全 0 Terminal Node 哨兵，告知 C 引擎 Schema 在此結束
         raw_fdt.push(unsafe { std::mem::zeroed() });
 
-        let status = unsafe { ffi::ez_dbcreate(c_filename.as_ptr(), raw_fdt.as_ptr()) };
+        let status = unsafe { ffi::ez_db_create(c_filename.as_ptr(), raw_fdt.as_ptr()) };
         if status == 0 {
             Ok(())
         } else {
@@ -431,7 +429,7 @@ impl EzDbEngine {
         let c_filename = CString::new(path_str).map_err(|_| EzDbError::StringConversionError)?;
 
         let mut raw_report = unsafe { std::mem::zeroed::<ffi::RawMigrateReport>() };
-        let handle = unsafe { ffi::ez_dbuse(c_filename.as_ptr(), &mut raw_report) };
+        let handle = unsafe { ffi::ez_db_open(c_filename.as_ptr(), &mut raw_report) };
 
         if handle == 0 {
             return Err(EzDbError::DatabaseOpenFailed);
@@ -447,7 +445,7 @@ impl EzDbEngine {
 
     /// Closes all active database handles managed by the C engine across the process.
     pub fn close_all() {
-        unsafe { ffi::ez_dbclose_all() };
+        unsafe { ffi::ez_db_close_all() };
     }
 
     /// Attach global I/O state observer callback.
@@ -538,7 +536,7 @@ impl EzDbEngine {
 
     pub fn close(&mut self) -> Result<(), EzDbError> {
         if self.handle != 0 {
-            let status = unsafe { ffi::ez_dbclose(self.handle) };
+            let status = unsafe { ffi::ez_db_close(self.handle) };
             self.handle = 0;
             if status != 0 {
                 return Err(EzDbError::OperationFailed(status));
@@ -556,7 +554,7 @@ impl EzDbEngine {
         raw_fdt.push(unsafe { std::mem::zeroed() }); // 補上 Terminal Node
 
         let mut raw_report = unsafe { std::mem::zeroed::<ffi::RawMigrateReport>() };
-        let status = unsafe { ffi::ez_dbalter(self.handle, c_path.as_ptr(), raw_fdt.as_ptr(), &mut raw_report) };
+        let status = unsafe { ffi::ez_db_alter(self.handle, c_path.as_ptr(), raw_fdt.as_ptr(), &mut raw_report) };
 
         if status == 0 {
             Ok(MigrateReport::from_raw(&raw_report))
@@ -580,69 +578,88 @@ impl EzDbEngine {
     }
 
     pub fn set_vacuum(&self, threshold: f32, min_deleted: u32) {
-        unsafe { ffi::ez_db_set_vacumm(self.handle, threshold, min_deleted) };
+        unsafe { ffi::ez_db_set_vacuum(self.handle, threshold, min_deleted) };
     }
 
     // --- Group B: Cursor Navigation & Status Metrics ---
 
-    pub fn go_top(&self) -> Result<(), EzDbError> {
-        self.check_status(unsafe { ffi::ez_dbgotop(self.handle) })
+    pub fn go_top(&self, tag_id: u32, tag_name: Option<&str>) -> Result<(), EzDbError> {
+        let c_tag = tag_name.map(CString::new).transpose().map_err(|_| EzDbError::StringConversionError)?;
+        let p_tag = c_tag.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
+        self.check_status(unsafe { ffi::ez_db_gotop(self.handle, tag_id, p_tag) })
     }
 
-    pub fn go_bottom(&self) -> Result<(), EzDbError> {
-        self.check_status(unsafe { ffi::ez_dbgobottom(self.handle) })
+    pub fn go_bottom(&self, tag_id: u32, tag_name: Option<&str>) -> Result<(), EzDbError> {
+        let c_tag = tag_name.map(CString::new).transpose().map_err(|_| EzDbError::StringConversionError)?;
+        let p_tag = c_tag.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
+        self.check_status(unsafe { ffi::ez_db_gobottom(self.handle, tag_id, p_tag) })
     }
 
-    pub fn skip(&self, step: i32) -> Result<(), EzDbError> {
-        self.check_status(unsafe { ffi::ez_dbskip(self.handle, step) })
+    pub fn skip(&self, step: i32, tag_id: u32, tag_name: Option<&str>) -> Result<(), EzDbError> {
+        let c_tag = tag_name.map(CString::new).transpose().map_err(|_| EzDbError::StringConversionError)?;
+        let p_tag = c_tag.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
+        self.check_status(unsafe { ffi::ez_db_skip(self.handle, tag_id, p_tag, step) })
     }
 
-    pub fn go_to(&self, record_number: u64) -> Result<(), EzDbError> {
-        self.check_status(unsafe { ffi::ez_dbgoto(self.handle, record_number) })
+    pub fn go_to(&self, record_number: u64, tag_id: u32, tag_name: Option<&str>) -> Result<(), EzDbError> {
+        let c_tag = tag_name.map(CString::new).transpose().map_err(|_| EzDbError::StringConversionError)?;
+        let p_tag = c_tag.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
+        self.check_status(unsafe { ffi::ez_db_goto(self.handle, tag_id, p_tag, record_number) })
     }
 
-    pub fn is_eof(&self) -> bool {
-        unsafe { ffi::ez_db_eof(self.handle) }
+    pub fn is_eof(&self, tag_id: u32, tag_name: Option<&str>) -> bool {
+        let c_tag = tag_name.and_then(|s| CString::new(s).ok());
+        let p_tag = c_tag.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
+        unsafe { ffi::ez_db_is_eof(self.handle, tag_id, p_tag) }
     }
 
-    pub fn is_bof(&self) -> bool {
-        unsafe { ffi::ez_db_bof(self.handle) }
+    pub fn is_bof(&self, tag_id: u32, tag_name: Option<&str>) -> bool {
+        let c_tag = tag_name.and_then(|s| CString::new(s).ok());
+        let p_tag = c_tag.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
+        unsafe { ffi::ez_db_is_bof(self.handle, tag_id, p_tag) }
     }
 
-    pub fn is_found(&self) -> bool {
-        unsafe { ffi::ez_db_found(self.handle) }
+    pub fn is_found(&self, tag_id: u32, tag_name: Option<&str>) -> bool {
+        let c_tag = tag_name.and_then(|s| CString::new(s).ok());
+        let p_tag = c_tag.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
+        unsafe { ffi::ez_db_is_found(self.handle, tag_id, p_tag) }
     }
 
-    pub fn record_no(&self) -> i64 {
-        unsafe { ffi::ez_db_recno(self.handle) }
+    pub fn record_no(&self, tag_id: u32, tag_name: Option<&str>) -> i64 {
+        let c_tag = tag_name.and_then(|s| CString::new(s).ok());
+        let p_tag = c_tag.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
+        unsafe { ffi::ez_db_recno(self.handle, tag_id, p_tag) }
     }
 
-    pub fn last_rec(&self) -> i64 {
-        unsafe { ffi::ez_db_lastrec(self.handle) }
+    pub fn last_rec(&self, tag_id: u32, tag_name: Option<&str>) -> i64 {
+        let c_tag = tag_name.and_then(|s| CString::new(s).ok());
+        let p_tag = c_tag.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
+        unsafe { ffi::ez_db_lastrec(self.handle, tag_id, p_tag) }
     }
 
     pub fn total_records(&self) -> u64 {
-        unsafe { ffi::get_record_count(self.handle) }
+        unsafe { ffi::ez_db_record_count(self.handle) }
     }
 
     pub fn current_rec(&self) -> u64 {
-        unsafe { ffi::get_current_rec(self.handle) }
+        let r = self.record_no(0, None);
+        if r > 0 { r as u64 } else { 0 }
     }
 
     pub fn record_size(&self) -> u32 {
-        unsafe { ffi::get_record_size(self.handle) }
+        unsafe { ffi::ez_db_recsize(self.handle) }
     }
 
-    pub fn db_recsiz(&self) -> i32 {
-        unsafe { ffi::ez_db_recsiz(self.handle) }
+    pub fn db_recsiz(&self) -> u32 {
+        self.record_size()
     }
 
     pub fn delete_count(&self) -> u64 {
-        unsafe { ffi::ez_dbget_delete_count(self.handle) }
+        unsafe { ffi::ez_db_get_delete_count(self.handle) }
     }
 
     pub fn get_fdt(&self) -> Vec<FieldDefinition> {
-        let fdt_ptr = unsafe { ffi::ez_dbgetfdt(self.handle) };
+        let fdt_ptr = unsafe { ffi::ez_db_get_fdt(self.handle) };
         if fdt_ptr.is_null() {
             return Vec::new();
         }
@@ -688,15 +705,21 @@ impl EzDbEngine {
         &self,
         count: u32,
         struct_size: u32,
+        tag_id: u32,
+        tag_name: Option<&str>,
         strip_str: bool,
         include_deleted: bool,
     ) -> Result<Vec<Vec<u8>>, EzDbError> {
         let mut buffer = vec![0u8; (count * struct_size) as usize];
         let mut actual_count = count;
+        let c_tag = tag_name.map(CString::new).transpose().map_err(|_| EzDbError::StringConversionError)?;
+        let p_tag = c_tag.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
 
         let status = unsafe {
             ffi::ez_db_get_record_vector(
                 self.handle,
+                tag_id,
+                p_tag,
                 buffer.as_mut_ptr() as *mut c_void,
                 &mut actual_count,
                 struct_size,
@@ -725,17 +748,18 @@ impl EzDbEngine {
         let c_delim = CString::new(delimiter).map_err(|_| EzDbError::StringConversionError)?;
 
         let status = unsafe {
-            ffi::ez_dbappend(self.handle, c_csv.as_ptr(), rec_count, c_delim.as_ptr())
+            ffi::ez_db_append(self.handle, c_csv.as_ptr(), rec_count, c_delim.as_ptr())
         };
         self.check_status(status)
     }
 
-    pub fn row_replace(&self, csv_data: &str, delimiter: &str) -> Result<(), EzDbError> {
+    pub fn row_replace(&self, row_id: u64, csv_data: &str, delimiter: &str) -> Result<(), EzDbError> {
+        let target_row = if row_id == 0 { self.current_rec() } else { row_id };
         let c_csv = CString::new(csv_data).map_err(|_| EzDbError::StringConversionError)?;
         let c_delim = CString::new(delimiter).map_err(|_| EzDbError::StringConversionError)?;
 
         let status = unsafe {
-            ffi::ez_dbrowreplace(self.handle, c_csv.as_ptr(), c_delim.as_ptr())
+            ffi::ez_db_row_replace(self.handle, target_row, c_csv.as_ptr(), c_delim.as_ptr())
         };
         self.check_status(status)
     }
@@ -745,27 +769,30 @@ impl EzDbEngine {
         let c_delim = CString::new(delimiter).map_err(|_| EzDbError::StringConversionError)?;
 
         let status = unsafe {
-            ffi::ez_dbinsert(self.handle, c_csv.as_ptr(), rec_count, c_delim.as_ptr())
+            ffi::ez_db_insert(self.handle, c_csv.as_ptr(), rec_count, c_delim.as_ptr())
         };
         self.check_status(status)
     }
 
-    pub fn replace_field_str(&self, fieldname: &str, value: &str) -> Result<(), EzDbError> {
+    pub fn replace_field_str(&self, row_id: u64, fieldname: &str, value: &str) -> Result<(), EzDbError> {
+        let target_row = if row_id == 0 { self.current_rec() } else { row_id };
         let c_field = CString::new(fieldname).map_err(|_| EzDbError::StringConversionError)?;
         let c_val = CString::new(value).map_err(|_| EzDbError::StringConversionError)?;
 
         let status = unsafe {
-            ffi::ez_dbreplace(self.handle, c_field.as_ptr(), c_val.as_ptr() as *const c_void)
+            ffi::ez_db_replace(self.handle, target_row, c_field.as_ptr(), c_val.as_ptr() as *const c_void)
         };
         self.check_status(status)
     }
 
-    pub fn get_record(&self, include_deleted: bool) -> Result<Vec<u8>, EzDbError> {
+    pub fn get_record(&self, include_deleted: bool, tag_id: u32, tag_name: Option<&str>) -> Result<Vec<u8>, EzDbError> {
         let rec_size = self.record_size();
         let mut buffer = vec![0u8; rec_size as usize];
+        let c_tag = tag_name.map(CString::new).transpose().map_err(|_| EzDbError::StringConversionError)?;
+        let p_tag = c_tag.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
 
         let status = unsafe {
-            ffi::ez_get_record(self.handle, buffer.as_mut_ptr(), rec_size, include_deleted)
+            ffi::ez_db_get_record(self.handle, tag_id, p_tag, buffer.as_mut_ptr(), rec_size, include_deleted)
         };
 
         if status == 0 {
@@ -775,30 +802,34 @@ impl EzDbEngine {
         }
     }
 
-    pub fn is_deleted(&self) -> bool {
-        unsafe { ffi::ez_dbdeleted(self.handle) }
+    pub fn is_deleted(&self, row_id: u64) -> bool {
+        let target_row = if row_id == 0 { self.current_rec() } else { row_id };
+        unsafe { ffi::ez_db_is_deleted(self.handle, target_row) }
     }
 
-    pub fn delete(&self) -> Result<(), EzDbError> {
-        self.check_status(unsafe { ffi::ez_dbdelete(self.handle) })
+    pub fn delete(&self, row_id: u64) -> Result<(), EzDbError> {
+        let target_row = if row_id == 0 { self.current_rec() } else { row_id };
+        self.check_status(unsafe { ffi::ez_db_delete(self.handle, target_row) })
     }
 
-    pub fn recall(&self) -> Result<(), EzDbError> {
-        self.check_status(unsafe { ffi::ez_dbrecall(self.handle) })
+    pub fn recall(&self, row_id: u64) -> Result<(), EzDbError> {
+        let target_row = if row_id == 0 { self.current_rec() } else { row_id };
+        self.check_status(unsafe { ffi::ez_db_recall(self.handle, target_row) })
     }
 
     pub fn pack(&self, temp_path: impl AsRef<Path>) -> Result<(), EzDbError> {
         let path_str = temp_path.as_ref().to_str().unwrap_or("");
         let c_path = CString::new(path_str).map_err(|_| EzDbError::StringConversionError)?;
-        self.check_status(unsafe { ffi::ez_dbpack(self.handle, c_path.as_ptr()) })
+        let p_path = if path_str.is_empty() { std::ptr::null() } else { c_path.as_ptr() };
+        self.check_status(unsafe { ffi::ez_db_pack(self.handle, p_path) })
     }
 
     pub fn zap(&self) -> Result<(), EzDbError> {
-        self.check_status(unsafe { ffi::ez_dbzap(self.handle) })
+        self.check_status(unsafe { ffi::ez_db_zap(self.handle) })
     }
 
     pub fn commit(&self) -> Result<(), EzDbError> {
-        self.check_status(unsafe { ffi::ez_dbcommit(self.handle) })
+        self.check_status(unsafe { ffi::ez_db_commit(self.handle) })
     }
 
     // --- Group C-2: Search APIs ---
@@ -808,7 +839,7 @@ impl EzDbEngine {
         let c_val = CString::new(target_value).map_err(|_| EzDbError::StringConversionError)?;
 
         let status = unsafe {
-            ffi::ez_dblocate(
+            ffi::ez_db_locate(
                 self.handle,
                 c_field.as_ptr(),
                 c_val.as_ptr() as *const c_void,
@@ -826,7 +857,7 @@ impl EzDbEngine {
         let ptrs: Vec<*const c_void> = c_keys.iter().map(|k| k.as_ptr() as *const c_void).collect();
 
         let status = unsafe {
-            ffi::ez_dbseek_by_tag_array(self.handle, c_tag.as_ptr(), ptrs.as_ptr())
+            ffi::ez_db_seek_by_tag_array(self.handle, c_tag.as_ptr(), ptrs.as_ptr())
         };
         self.check_status(status)
     }
@@ -838,7 +869,7 @@ impl EzDbEngine {
         let ptrs: Vec<*const c_void> = c_keys.iter().map(|k| k.as_ptr() as *const c_void).collect();
 
         let status = unsafe {
-            ffi::ez_dbseek_by_tag_id_array(self.handle, tag_id, ptrs.as_ptr())
+            ffi::ez_db_seek_by_tag_id_array(self.handle, tag_id, ptrs.as_ptr())
         };
         self.check_status(status)
     }
@@ -850,7 +881,7 @@ impl EzDbEngine {
         let c_fields = CString::new(fields_str).map_err(|_| EzDbError::StringConversionError)?;
 
         let status = unsafe {
-            ffi::ez_dbcreate_index(self.handle, c_idx.as_ptr(), c_fields.as_ptr(), is_unique)
+            ffi::ez_db_create_index(self.handle, c_idx.as_ptr(), c_fields.as_ptr(), is_unique)
         };
         self.check_status(status)
     }
@@ -864,17 +895,17 @@ impl EzDbEngine {
     }
 
     pub fn purge_duplicates(&self, tag_id: u32, keep_row_id: u64) -> Result<(), EzDbError> {
-        self.check_status(unsafe { ffi::ez_dbpurge_duplicates(self.handle, tag_id, keep_row_id) })
+        self.check_status(unsafe { ffi::ez_db_purge_duplicates(self.handle, tag_id, keep_row_id) })
     }
 
     pub fn extract_duplicates(&self, tag_id: u32) -> Result<(), EzDbError> {
-        self.check_status(unsafe { ffi::ez_dbextract_duplicates(self.handle, tag_id) })
+        self.check_status(unsafe { ffi::ez_db_extract_duplicates(self.handle, tag_id) })
     }
 
     // --- Group G: Diagnostics ---
 
     pub fn debug_dump_workarea(&self) {
-        unsafe { ffi::ez_db_debug_dump_workarea(self.handle) };
+        unsafe { ffi::ez_db_dump_workarea(self.handle) };
     }
 
     pub fn dump_record(&self, raw_payload: &[u8]) {

@@ -5,9 +5,7 @@
 ![Architecture](https://img.shields.io/badge/Arch-64--bit-critical.svg)
 ![FFI Support](https://img.shields.io/badge/FFI-C%2B%2B%20%7C%20C%23%20%7C%20Rust%20%7C%20Python%20%7C%20Node.js%20%7C%20PHP%20%7C%20Flutter-brightgreen.svg)
 
-**ez_dbengine** is a High-Throughput Embedded Storage Engine engineered for extreme I/O performance, ultra-low latency record retrieval, and seamless multi-language FFI integration.
-
-Designed specifically for Edge AI data pipelines, high-frequency financial ingestion, and resource-constrained embedded systems, ez_dbengine delivers bare-metal storage speeds while providing a developer-friendly, zero-copy API surface.
+**ez_dbengine** is a lightweight, high-performance database engine built with C. Engineered for bare-metal I/O throughput and seamless cross-platform FFI integration (such as Flutter/Dart, Python, and more), it is purpose-built for edge AI data processing and high-concurrency, lock-free backend workloads.
 
 ---
 
@@ -114,9 +112,10 @@ Through a **64-Slot Ring Buffer** and a **Lock-free atomic polling mechanism**, 
 
 ## This engine is best suited for:
 
-* Edge AI Data Ingestion: Rapidly buffering high-frequency sensor data before further analysis.
-* Embedded/Local Storage: Scenarios where a heavy database system is impractical, but robust, indexed, and reliable local storage is essential.
-* Performance-Critical Components: Systems where every millisecond of latency and every byte of memory footprint matters.
+* **Edge AI Data Ingestion**: Rapidly buffering high-frequency sensor data before further analysis.
+* **Host-Side High-Concurrency Microservices & Backend Cores**: Leveraging the underlying lock-free and multitasking multi-threaded architecture to serve as an ultra-fast data compute core and local high-throughput caching/storage tier on host and server environments.
+* **Embedded/Local Storage**: Scenarios where a heavy database system is impractical, but robust, indexed, and reliable local storage is essential.
+* **Performance-Critical Components**: Systems where every millisecond of latency and every byte of memory footprint matters.
 
 ### 🚀 Compatibility Notice
 ez_dbengine implements an adaptive I/O strategy. For advanced features like Windows IoRing or Linux io_uring, the engine performs runtime probes. If the OS environment does not support efficient zero-copy buffer registration, it gracefully falls back to highly-optimized IOCP or epoll modes, ensuring reliable performance regardless of the target machine's configuration.
@@ -144,15 +143,16 @@ To extract the maximum throughput from modern processors, `ez_dbengine` implemen
 
 ```text
 .
-├── source/           # Core Engine Source Code (.c, .h)
 ├── test/             # Unit Tests & Sample Data (.ebf, .edx)
 ├── include/          # Public API Headers (Optional)
 ├── build_win/        # Build Artifacts & Binaries in Windows
 ├── build_linux/      # Build Artifacts & Binaries in Linux
 ├── build_android/    # Build Artifacts & Binaries in Android
-├── ffi/              # interface with Python & Flutter & rust
-├── docs/             # Documentation & README images
-└── CMakeLists.txt    # Global Build Configuration
+├── ffi/              # interface with Python & Flutter & rust & C++ , C#, PHP, WebAssembler ..etc
+├── dbu/cli           # ez_shell interative client shell 
+├── dbu/gui           # ez_dbutility a gui ez_dbengine manage tool
+└── docs/             # Documentation & README images
+
 
 ```
 
@@ -198,6 +198,7 @@ All read and write operations are protected by **Physical Fingerprints**, ensuri
 | `ez_dbrowreplace`     | `REPLACE`                         | Updates an entire record and triggers a **Fingerprint Recast**.                                           |
 | `ez_get_record`       | `Scatter Memvar`                  | Retrieves raw user data with built-in Hash interception defense.                                          |
 | `ez_dbdelete`         | `DELETE`                          | Performs logical deletion by marking the MSB of the `_row_id`.                                            |
+| `ez_dbrecall`         | `RECALL`                          | Performs logical undeletion by marking the MSB of the `_row_id`.                                            |
 | `ez_dbget_batch_alloc`| `N/A`                             | Vectorized batch delivery; extracts large volumes of matching data with 1% sampling validation.           |
 
 ### 🏗️ 4. Schema Evolution & Maintenance
@@ -278,19 +279,6 @@ Reduction of System Calls (Syscalls): ez_dbappend dispatches the complete data p
 Physical Fingerprint Protection: Full-record processing ensures that SHA-256 handshakes and FNV-1a hashes cover the entire data lifecycle.  
 Physical Consistency Lock: ez_dbappend strictly validates index handles; if an index is missing, the write is forcibly rejected to ensure absolute synchronization between data and indices.  
 Zero-Copy Friendly: These recommended APIs perfectly interface with IOCP (Windows) and io_uring (Linux) buffer registration mechanisms, achieving a "near-instant" data transfer from memory to disk.
-
-
-### Notice : 
-
-## Windows 11 IoRing Performance & Integrity Handlings
-
-* Although Windows 11 introduced the IoRing subsystem to establish an asynchronous framework comparable to Linux io_uring, this engine implements an explicit hardware compliance verification layer rather than implicitly relying on the operational environment flags.
-* Core Architectural Trade-offs and Alignment Boundaries:
-The Windows NT kernel enforces rigorous validation constraints on IoRing operations, requiring the physical memory address, block file offset, and structural payload length to be strictly aligned to integer multiples of the 512-byte sector grain (512B boundaries). Consequently, any synchronous or asynchronous write payload, regardless of its logical scale, must conform to this physical alignment constraint to bypass internal kernel-level rejection.
-* This operational prerequisite implies that the data engine layout must deliberately sacrifice raw storage volume capacity (introducing extensive structural padding gaps) to satisfy hardware-driven efficiency constraints. However, even when the data infrastructure is heavily mutated to accommodate these strict 512B block geometries, empirical profiling indicates that the finalized operational throughput yields negligible performance divergence compared to highly-optimized, legacy asynchronous I/O Completion Ports (IOCP). This performance bottleneck and the mandatory layout degradation are the primary rationales for the deprecation and removal of the Windows IoRing driver track.
-* Hardware Interface Characteristics and Security Layer Considerations:
-The IoRing subsystem fundamentally wraps the legacy Direct Memory Access (DMA) operational model, which bypasses host CPU pipeline execution during memory-to-disk transposition to establish zero-copy memory operations. Although engineered by Microsoft as a direct functional counterpart to the Linux io_uring ecosystem, the Windows kernel-level implementation introduces critical security boundaries and exploitation vectors regarding registered buffer management, which necessitates explicit isolation from high-reliability commercial database infrastructure.
-* where I/O performance is actually worse than traditional IOCP due to internal memory copying overhead.
 
 **【 Our Implementation Strategy】**
 * Capability Probing: During ez_io_init, the engine dynamically loads BuildIoRingRegisterBuffers.

@@ -217,7 +217,7 @@ def main():
     # Create database if not exists inside ffi/python/
     if not os.path.exists(TEST_DB):
         status = EzDBEngine.create(TEST_DB, fdt)
-        print(f"[DEBUG] ez_dbcreate: {status}")
+        print(f"[DEBUG] ez_db_create: {status}")
         if not status:
             sys.exit(-1)
 
@@ -235,9 +235,9 @@ def main():
         res_idx = db.create_index("idx_code", "code", is_unique=True)
         t_idx_end = time.perf_counter()
         idx_ms = (t_idx_end - t_idx_start) * 1000.0
-        print(f"<<< ez_dbcreate_index  | Res: {res_idx} | Time: {idx_ms:10.3f} ms")
+        print(f"<<< ez_db_create_index  | Res: {res_idx} | Time: {idx_ms:10.3f} ms")
 
-        # ez_dbseek_by_tag automated navigation test
+        # ez_db_seek_by_tag automated navigation test
         if db.seek_by_tag("idx_code", ["0050"]):
             rec_size = db.record_size
             if rec_size <= 0:
@@ -246,7 +246,8 @@ def main():
 
             count = 0
             while True:
-                record_payload = db.get_record(buffer_size=rec_size, include_deleted=False)
+                # 指定使用 idx_code 軌道依節點順序讀取記錄
+                record_payload = db.get_record(buffer_size=rec_size, include_deleted=False, tag_id=0, tag_name="idx_code")
                 if not record_payload:
                     break
 
@@ -257,7 +258,8 @@ def main():
                 dump_daily_record(rec)
                 count += 1
 
-                if not db.skip(1):
+                # 依據 idx_code 軌道跳至下一個節點
+                if not db.skip(1, tag_id=0, tag_name="idx_code"):
                     break
 
             print(f">>> 0050 Rolling Read Count: {count}\n")

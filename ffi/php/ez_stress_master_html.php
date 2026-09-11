@@ -64,8 +64,6 @@ if (isset($_GET['action'])) {
         exit;
     }
 
-    //$lib_path = PHP_OS_FAMILY === 'Windows' ? __DIR__ . '/ez_engine.dll' : __DIR__ . '/libez_engine.so';
-
     // 檢查 FFI 擴充與共享庫
     if (!extension_loaded('ffi')) {
         ob_end_clean();
@@ -79,7 +77,7 @@ if (isset($_GET['action'])) {
         exit;
     }
 
-    $files = ['ez_full_stress.ebf', 'ez_full_stress_dx_code.edx', 'ez_full_stress_dx_date.edx'];
+    $files = ['ez_full_stress.ebf', 'ez_full_stress_idx_code.edx', 'ez_full_stress_idx_date.edx'];
 
     foreach ($files as $file) {     
         if (file_exists($file)) {            
@@ -88,7 +86,7 @@ if (isset($_GET['action'])) {
     }
 
     try {
-        // 初始化 FFI
+        // 初始化 FFI (完全對齊 ez_engine.h)
         $ffi = FFI::cdef("
             typedef uint64_t u64;
             typedef uint32_t u32;
@@ -108,16 +106,16 @@ if (isset($_GET['action'])) {
 
             typedef struct { u64 total_records; u32 field_count; u32 record_size; } EZ_MIGRATE_REPORT;
 
-            EZ_STATUS ez_dbcreate(const char* filename, EZ_FIELD_NODE* fdt);
-            u64       ez_dbuse(const char* filename, EZ_MIGRATE_REPORT* rep);
-            EZ_STATUS ez_dbappend(u64 handle, const char* line, u32 count, const char* delim);
-            EZ_STATUS ez_dbcommit(u64 handle);
-            EZ_STATUS ez_dbcreate_index(u64 handle, const char* idx_name, const char* field_name, int is_unique);
-            EZ_STATUS ez_dbseek_by_tag(u64 handle, const char* idx_name, const char* key);
-            u32       get_record_size(u64 handle);
-            EZ_STATUS ez_get_record(u64 handle, char* record_buf, u32 rec_size, int include_deleted);
-            EZ_STATUS ez_dbskip(u64 handle, int step);
-            void      ez_dbclose_all(void);
+            EZ_STATUS ez_db_create(const char* filename, EZ_FIELD_NODE* fdt);
+            u64       ez_db_open(const char* filename, EZ_MIGRATE_REPORT* rep);
+            EZ_STATUS ez_db_append(u64 handle, const char* line, u32 count, const char* delim);
+            EZ_STATUS ez_db_commit(u64 handle);
+            EZ_STATUS ez_db_create_index(u64 handle, const char* idx_name, const char* field_name, int is_unique);
+            EZ_STATUS ez_db_seek_by_tag(u64 handle, const char* idx_name, const char* key);
+            u32       ez_db_recsize(u64 handle);
+            EZ_STATUS ez_db_get_record(u64 handle, u32 tag_id, const char* tag_name, char* record_buf, u32 rec_size, int include_deleted);
+            EZ_STATUS ez_db_skip(u64 handle, u32 tag_id, const char* tag_name, int step);
+            int       ez_db_close_all(void);
         ", $lib_path);
 
         if ($action === 'run_stress') {
@@ -129,12 +127,12 @@ if (isset($_GET['action'])) {
             $fields = [
                 ["date",         'C', 10, 0], 
                 ["code",         'C', 12, 0], 
-                ["name",         'C', 36, 0],
+                ["name",         'C', 36, 0], 
                 ["trade_volume", 'N', 10, 0], 
-                ["trade_amount", 'N', 12, 2],
+                ["trade_amount", 'N', 12, 2], 
                 ["open",         'N',  8, 2], 
                 ["high",         'N',  8, 2], 
-                ["low",          'N',  8, 2],
+                ["low",          'N',  8, 2], 
                 ["close",        'N',  8, 2], 
                 ["diff",         'N',  8, 2], 
                 ["trade_count",  'N',  8, 0]
@@ -151,11 +149,11 @@ if (isset($_GET['action'])) {
             $fdt[11]->type = 0;
 
             if (!file_exists($test_db)) {
-                $ffi->ez_dbcreate($test_db, $fdt);
+                $ffi->ez_db_create($test_db, $fdt);
             }
 
             $m_rep = $ffi->new("EZ_MIGRATE_REPORT");
-            $h = $ffi->ez_dbuse($test_db, FFI::addr($m_rep));
+            $h = $ffi->ez_db_open($test_db, FFI::addr($m_rep));
 
             // 2. 讀取 CSV 並分配至 4 Bucket
             $buckets = [[], [], [], []];
@@ -183,7 +181,7 @@ if (isset($_GET['action'])) {
             for ($t = 0; $t < 4; $t++) {
                 $ts = hrtime(true);
                 foreach ($buckets[$t] as $line) {
-                    $ffi->ez_dbappend($h, $line, 1, ",");
+                    $ffi->ez_db_append($h, $line, 1, ",");
                 }
                 $te = hrtime(true);
                 $thread_times[$t] = ($te - $ts) / 1e6; // ms
@@ -191,15 +189,15 @@ if (isset($_GET['action'])) {
 
             $t_end = hrtime(true);
             $total_ms = ($t_end - $t_start) / 1e6;
-            $ffi->ez_dbcommit($h);
+            $ffi->ez_db_commit($h);
 
             // 4. 建立索引測試
             $ts_idx = hrtime(true);
-            $ffi->ez_dbcreate_index($h, "idx_code", "code", 1);
+            $ffi->ez_db_create_index($h, "idx_code", "code", 1);
             $te_idx = hrtime(true);
             $index_ms = ($te_idx - $ts_idx) / 1e6;
 
-            $ffi->ez_dbclose_all();
+            $ffi->ez_db_close_all();
 
             $tps = $total_ms > 0 ? ($total_records * 1000.0) / $total_ms : 0;
 

@@ -294,49 +294,49 @@ class DbService {
   // 🚀 GROUP B: Navigation and State
   // =========================================================================
 
-  int goTop({int? iHandle}) {
+  int goTop({int? iHandle, int tagId = 0, String tagName = ''}) {
     final int h = _resolveHandle(iHandle, 'goTop');
-    return h == 0 ? -1 : m_ezDb.goTop(h);
+    return h == 0 ? -1 : m_ezDb.goTop(h, tagId: tagId, tagName: tagName);
   }
 
-  int goBottom({int? iHandle}) {
+  int goBottom({int? iHandle, int tagId = 0, String tagName = ''}) {
     final int h = _resolveHandle(iHandle, 'goBottom');
-    return h == 0 ? -1 : m_ezDb.goBottom(h);
+    return h == 0 ? -1 : m_ezDb.goBottom(h, tagId: tagId, tagName: tagName);
   }
 
-  int skip(int iCount, {int? iHandle}) {
+  int skip(int iCount, {int? iHandle, int tagId = 0, String tagName = ''}) {
     final int h = _resolveHandle(iHandle, 'skip');
-    return h == 0 ? -1 : m_ezDb.skip(h, iCount);
+    return h == 0 ? -1 : m_ezDb.skip(h, iCount, tagId: tagId, tagName: tagName);
   }
 
-  int goTo(int iRecNo, {int? iHandle}) {
+  int goTo(int iRecNo, {int? iHandle, int tagId = 0, String tagName = ''}) {
     final int h = _resolveHandle(iHandle, 'goTo');
-    return h == 0 ? -1 : m_ezDb.goTo(h, iRecNo);
+    return h == 0 ? -1 : m_ezDb.goTo(h, iRecNo, tagId: tagId, tagName: tagName);
   }
 
-  bool isEof({int? iHandle}) {
+  bool isEof({int? iHandle, int tagId = 0, String tagName = ''}) {
     final int h = _resolveHandle(iHandle, 'isEof');
-    return h == 0 ? true : m_ezDb.isEof(h);
+    return h == 0 ? true : m_ezDb.isEof(h, tagId: tagId, tagName: tagName);
   }
 
-  bool isBof({int? iHandle}) {
+  bool isBof({int? iHandle, int tagId = 0, String tagName = ''}) {
     final int h = _resolveHandle(iHandle, 'isBof');
-    return h == 0 ? true : m_ezDb.isBof(h);
+    return h == 0 ? true : m_ezDb.isBof(h, tagId: tagId, tagName: tagName);
   }
 
-  bool isFound({int? iHandle}) {
+  bool isFound({int? iHandle, int tagId = 0, String tagName = ''}) {
     final int h = _resolveHandle(iHandle, 'isFound');
-    return h == 0 ? false : m_ezDb.isFound(h);
+    return h == 0 ? false : m_ezDb.isFound(h, tagId: tagId, tagName: tagName);
   }
 
-  int getRecNo({int? iHandle}) {
+  int getRecNo({int? iHandle, int tagId = 0, String tagName = ''}) {
     final int h = _resolveHandle(iHandle, 'getRecNo');
-    return h == 0 ? 0 : m_ezDb.getRecNo(h);
+    return h == 0 ? 0 : m_ezDb.getRecNo(h, tagId: tagId, tagName: tagName);
   }
 
-  int getLastRec({int? iHandle}) {
+  int getLastRec({int? iHandle, int tagId = 0, String tagName = ''}) {
     final int h = _resolveHandle(iHandle, 'getLastRec');
-    return h == 0 ? 0 : m_ezDb.getLastRec(h);
+    return h == 0 ? 0 : m_ezDb.getLastRec(h, tagId: tagId, tagName: tagName);
   }
 
   int getRecSiz({int? iHandle}) {
@@ -435,11 +435,12 @@ class DbService {
     return m_ezDb.append(h, strData, recCount: iRecCount, delimiter: strDelimiter);
   }
 
-  /// Replaces current row with delimited text record (ez_dbrowreplace)
-  int rowReplace(String strData, {String strDelimiter = ',', int? iHandle}) {
+  /// Replaces current row with delimited text record (ez_db_row_replace)
+  int rowReplace(String strData, {String strDelimiter = ',', int? rowId, int? iHandle}) {
     final int h = _resolveHandle(iHandle, 'rowReplace');
     if (h == 0) return -1;
-    return m_ezDb.rowReplace(h, strData, delimiter: strDelimiter);
+    final int targetRow = rowId ?? getRecNo(iHandle: h);
+    return m_ezDb.rowReplace(h, targetRow, strData, delimiter: strDelimiter);
   }
 
   /// Inserts delimited text record at current position
@@ -450,36 +451,57 @@ class DbService {
   }
 
   /// Field-level update: Updates a specific field by name
-  int replace(String strFieldName, String strValue, {int? iHandle}) {
+  int replace(String strFieldName, String strValue, {int? rowId, int? iHandle}) {
     final int h = _resolveHandle(iHandle, 'replace');
     if (h == 0) return -1;
-    return m_ezDb.replace(h, strFieldName, strValue);
+    final int targetRow = rowId ?? getRecNo(iHandle: h);
+    return m_ezDb.replace(h, targetRow, strFieldName, strValue);
   }
 
   /// Low-level record fetch into native buffer
-  int getRecord(Pointer<Void> ptrBuffer, int iBufferSize, {bool bIncludeDeleted = false, int? iHandle}) {
+  int getRecord(
+    Pointer<Void> ptrBuffer,
+    int iBufferSize, {
+    bool bIncludeDeleted = false,
+    int tagId = 0,
+    String tagName = '',
+    int? iHandle,
+  }) {
     final int h = _resolveHandle(iHandle, 'getRecord');
     if (h == 0) return -1;
-    return m_ezDb.getRecord(h, ptrBuffer, iBufferSize, includeDeleted: bIncludeDeleted);
+    return m_ezDb.getRecord(h, ptrBuffer, iBufferSize, includeDeleted: bIncludeDeleted, tagId: tagId, tagName: tagName);
   }
 
   /// Reads physical record and maps directly to a custom Dart Model Class
-  T? readModel<T>(T Function(EzRecordReader reader) fnMapper, {bool bIncludeDeleted = false, int? iHandle}) {
+  T? readModel<T>(
+    T Function(EzRecordReader reader) fnMapper, {
+    bool bIncludeDeleted = false,
+    int tagId = 0,
+    String tagName = '',
+    int? iHandle,
+  }) {
     final int h = _resolveHandle(iHandle, 'readModel');
     if (h == 0) return null;
-    return m_ezDb.readModel<T>(h, fnMapper, includeDeleted: bIncludeDeleted);
+    return m_ezDb.readModel<T>(h, fnMapper, includeDeleted: bIncludeDeleted, tagId: tagId, tagName: tagName);
   }
 
   /// Reads current physical record directly as a pure Dart EzRecordReader
-  EzRecordReader? readRecord({bool includeDeleted = false, int? iHandle}) {
+  EzRecordReader? readRecord({
+    bool includeDeleted = false,
+    int tagId = 0,
+    String tagName = '',
+    int? iHandle,
+  }) {
     final int h = _resolveHandle(iHandle, 'readRecord');
     if (h == 0) return null;
-    return m_ezDb.readRecord(h, includeDeleted: includeDeleted);
+    return m_ezDb.readRecord(h, includeDeleted: includeDeleted, tagId: tagId, tagName: tagName);
   }
 
   /// Reads batch physical records directly as EzRecordReader list with strict physical stride inspection
   List<EzRecordReader> readRecordVector({
     int iCount = 200,
+    int tagId = 0,
+    String tagName = '',
     bool bStripStr = true,
     bool bIncludeDeleted = true,
     int? iHandle,
@@ -487,22 +509,11 @@ class DbService {
     final int h = _resolveHandle(iHandle, 'readRecordVector');
     if (h == 0) return <EzRecordReader>[];
 
-    final List<EzField> lstFdt = getFdt(iHandle: h);
-    int iVectorStructSize = 0;
-    for (final EzField f in lstFdt) {
-      if (f.type == 'N') {
-        iVectorStructSize += 8; // f64 double in C vector struct
-      } else if (f.type == 'L') {
-        iVectorStructSize += 1; // u8 in C vector struct
-      } else {
-        iVectorStructSize += f.len;
-      }
-    }
-    if (iVectorStructSize == 0) iVectorStructSize = m_ezDb.getRecordSize(h);
-
     final List<EzRecordReader> lstReaders = m_ezDb.readRecordVector(
       h,
       count: iCount,
+      tagId: tagId,
+      tagName: tagName,
       stripStr: bStripStr,
       includeDeleted: bIncludeDeleted,
     );
@@ -515,24 +526,26 @@ class DbService {
     final int h = _resolveHandle(iHandle, 'isDeleted');
     if (h == 0) return false;
 
-    if (iRecNo != null) {
-      goTo(iRecNo, iHandle: h);
-    }
-    return m_ezDb.isDeleted(h);
+    final int targetRow = iRecNo ?? getRecNo(iHandle: h);
+    return m_ezDb.isDeleted(h, targetRow);
   }
 
-  /// Soft deletes current record (ez_dbdelete)
-  int deleteRecord({int? iHandle}) {
+  /// Soft deletes current record (ez_db_delete)
+  int deleteRecord({int? rowId, int? iHandle}) {
     final int h = _resolveHandle(iHandle, 'deleteRecord');
-    return h == 0 ? -1 : m_ezDb.deleteRecord(h);
+    if (h == 0) return -1;
+    final int targetRow = rowId ?? getRecNo(iHandle: h);
+    return m_ezDb.deleteRecord(h, targetRow);
   }
 
-  int recallRecord({int? iHandle}) {
+  int recallRecord({int? rowId, int? iHandle}) {
     final int h = _resolveHandle(iHandle, 'recallRecord');
-    return h == 0 ? -1 : m_ezDb.recallRecord(h);
+    if (h == 0) return -1;
+    final int targetRow = rowId ?? getRecNo(iHandle: h);
+    return m_ezDb.recallRecord(h, targetRow);
   }
 
-  /// Purges soft-deleted records from database file (ez_dbpack)
+  /// Purges soft-deleted records from database file (ez_db_pack)
   int pack(String strPath, {int? iHandle}) {
     final int h = _resolveHandle(iHandle, 'pack');
     if (h == 0) return -1;
@@ -604,6 +617,8 @@ class DbService {
     Pointer<Void> ptrOutStructArray,
     Pointer<Uint32> ptrPCount,
     int iStructSize, {
+    int tagId = 0,
+    String tagName = '',
     bool bStripStr = true,
     bool include_deleted = true,
     int? iHandle,
@@ -616,6 +631,8 @@ class DbService {
       ptrOutStructArray,
       ptrPCount,
       iStructSize,
+      tagId: tagId,
+      tagName: tagName,
       stripStr: bStripStr,
       include_deleted: include_deleted,
     );

@@ -20,7 +20,10 @@ ANDROID_ABI:UNINITIALIZED=arm64-v8a
 //No help, variable specified on the command line.
 ANDROID_PLATFORM:UNINITIALIZED=android-24
 
-//Build stress test executables
+//Build FFI integration tests (C++, etc.)
+BUILD_FFI_TESTS:BOOL=OFF
+
+//Build core C stress test executables
 BUILD_TESTS:BOOL=ON
 
 //Path to a program.

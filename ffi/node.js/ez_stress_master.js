@@ -60,55 +60,54 @@ const lib = koffi.load(libPath);
 // ez_dbengine Function Signatures (100% Strict Mapping to ez_engine.h)
 const native = {
     // Database & WorkArea Lifecycle    
-    dbcreate: lib.func('int ez_dbcreate(const char *path, const EZ_FIELD_NODE *map)'),
-    dbalter: lib.func('int ez_dbalter(uint64_t h, const char *path, const EZ_FIELD_NODE *new_map, _Out_ EZ_MIGRATE_REPORT *report)'),
+    dbcreate: lib.func('int ez_db_create(const char *path, const EZ_FIELD_NODE *map)'),
+    dbalter: lib.func('int ez_db_alter(uint64_t h, const char *path, const EZ_FIELD_NODE *new_map, _Out_ EZ_MIGRATE_REPORT *report)'),
     dbReconstruct: lib.func('int ez_db_reconstruct(uint64_t h, const char *path, _Out_ EZ_MIGRATE_REPORT *report)'),
-    dbuse: lib.func('uint64_t ez_dbuse(const char *path, _Out_ EZ_MIGRATE_REPORT *report)'),
-    dbclose: lib.func('int ez_dbclose(uint64_t h)'),
-    dbcloseAll: lib.func('int ez_dbclose_all()'),
-    dbSetVacuum: lib.func('void ez_db_set_vacumm(uint64_t h, float threshold, uint32_t min_deleted)'),
+    dbuse: lib.func('uint64_t ez_db_use(const char *path, _Out_ EZ_MIGRATE_REPORT *report)'),
+    dbopen: lib.func('uint64_t ez_db_open(const char *path, _Out_ EZ_MIGRATE_REPORT *report)'),
+    dbclose: lib.func('int ez_db_close(uint64_t h)'),
+    dbcloseAll: lib.func('int ez_db_close_all()'),
+    dbSetVacuum: lib.func('void ez_db_set_vacuum(uint64_t h, float threshold, uint32_t min_deleted)'),
 
     // Group B: Navigation & State (Clipper Semantics)
-    dbgotop: lib.func('int ez_dbgotop(uint64_t h)'),
-    dbgobottom: lib.func('int ez_dbgobottom(uint64_t h)'),
-    dbskip: lib.func('int ez_dbskip(uint64_t h, int32_t n)'),
-    dbEof: lib.func('bool ez_db_eof(uint64_t h)'),
-    dbBof: lib.func('bool ez_db_bof(uint64_t h)'),
-    dbFound: lib.func('bool ez_db_found(uint64_t h)'),
-    dbRecno: lib.func('int64_t ez_db_recno(uint64_t h)'),
-    dbLastrec: lib.func('int64_t ez_db_lastrec(uint64_t h)'),
-    dbgoto: lib.func('int ez_dbgoto(uint64_t h, uint64_t recno)'),
-    dbRecsiz: lib.func('int ez_db_recsiz(uint64_t h)'),
-    getRecordSize: lib.func('uint32_t get_record_size(uint64_t h)'),
-    getRecordCount: lib.func('uint64_t get_record_count(uint64_t h)'),
-    getCurrentRec: lib.func('uint64_t get_current_rec(uint64_t h)'),
+    dbgotop: lib.func('int ez_db_gotop(uint64_t h, uint32_t tag_id, const char *tag_name)'),
+    dbgobottom: lib.func('int ez_db_gobottom(uint64_t h, uint32_t tag_id, const char *tag_name)'),
+    dbskip: lib.func('int ez_db_skip(uint64_t h, uint32_t tag_id, const char *tag_name, int32_t n)'),
+    dbEof: lib.func('bool ez_db_is_eof(uint64_t h, uint32_t tag_id, const char *tag_name)'),
+    dbBof: lib.func('bool ez_db_is_bof(uint64_t h, uint32_t tag_id, const char *tag_name)'),
+    dbFound: lib.func('bool ez_db_is_found(uint64_t h, uint32_t tag_id, const char *tag_name)'),
+    dbRecno: lib.func('int64_t ez_db_recno(uint64_t h, uint32_t tag_id, const char *tag_name)'),
+    dbLastrec: lib.func('int64_t ez_db_lastrec(uint64_t h, uint32_t tag_id, const char *tag_name)'),
+    dbgoto: lib.func('int ez_db_goto(uint64_t h, uint32_t tag_id, const char *tag_name, uint64_t recno)'),
+    dbRecsize: lib.func('uint32_t ez_db_recsize(uint64_t h)'),
+    dbRecordCount: lib.func('uint64_t ez_db_record_count(uint64_t h)'),
 
     // Group C: Data Manipulation & CRUD    
-    dbseekByTag: lib.func('int ez_dbseek_by_tag(uint64_t h, const char *tag_name, ...)'),
-    dbseekByTagId: lib.func('int ez_dbseek_by_tag_id(uint64_t h, uint32_t tag_id, ...)'),
-    dbseekByTagArray: lib.func('int ez_dbseek_by_tag_array(uint64_t h, const char *tag_name, const void **values)'),
-    dbseekByTagIdArray: lib.func('int ez_dbseek_by_tag_id_array(uint64_t h, uint32_t tag_id, const void **values)'),
-    dblocate: lib.func('int ez_dblocate(uint64_t h, const char *fieldname, const void *target_value, bool partial_match)'),
+    dbseekByTag: lib.func('int ez_db_seek_by_tag(uint64_t h, const char *tag_name, ...)'),
+    dbseekByTagId: lib.func('int ez_db_seek_by_tag_id(uint64_t h, uint32_t tag_id, ...)'),
+    dbseekByTagArray: lib.func('int ez_db_seek_by_tag_array(uint64_t h, const char *tag_name, const void **values)'),
+    dbseekByTagIdArray: lib.func('int ez_db_seek_by_tag_id_array(uint64_t h, uint32_t tag_id, const void **values)'),
+    dblocate: lib.func('int ez_db_locate(uint64_t h, const char *fieldname, const void *target_value, bool partial_match)'),
 
-    dbappend: lib.func('int ez_dbappend(uint64_t h, const void *data, uint32_t rec_count, const char *delim)'),
-    dbrowreplace: lib.func('int ez_dbrowreplace(uint64_t h, const void *data, const char *delim)'),
-    dbinsert: lib.func('int ez_dbinsert(uint64_t h, const void *data, uint32_t rec_count, const char *delim)'),
-    dbreplace: lib.func('int ez_dbreplace(uint64_t h, const char *fieldname, const void *val)'),
+    dbappend: lib.func('int ez_db_append(uint64_t h, const void *data, uint32_t rec_count, const char *delim)'),
+    dbrowreplace: lib.func('int ez_db_row_replace(uint64_t h, uint64_t row_id, const void *data, const char *delim)'),
+    dbinsert: lib.func('int ez_db_insert(uint64_t h, const void *data, uint32_t rec_count, const char *delim)'),
+    dbreplace: lib.func('int ez_db_replace(uint64_t h, uint64_t row_id, const char *fieldname, const void *val)'),
 
-    getRecord: lib.func('int ez_get_record(uint64_t h, _Out_ uint8_t *buffer, uint32_t buffer_size, bool include_deleted)'),
-    dbdeleted: lib.func('bool ez_dbdeleted(uint64_t h)'),
-    dbdelete: lib.func('int ez_dbdelete(uint64_t h)'),
-    dbpack: lib.func('int ez_dbpack(uint64_t h, const char *path)'),
-    dbzap: lib.func('int ez_dbzap(uint64_t h)'),
-    dbrecall: lib.func('int ez_dbrecall(uint64_t h)'),
-    dbcommit: lib.func('int ez_dbcommit(uint64_t h)'),
+    getRecord: lib.func('int ez_db_get_record(uint64_t h, uint32_t tag_id, const char *tag_name, _Out_ uint8_t *buffer, uint32_t buffer_size, bool include_deleted)'),
+    dbdeleted: lib.func('bool ez_db_is_deleted(uint64_t h, uint64_t row_id)'),
+    dbdelete: lib.func('int ez_db_delete(uint64_t h, uint64_t row_id)'),
+    dbpack: lib.func('int ez_db_pack(uint64_t h, const char *path)'),
+    dbzap: lib.func('int ez_db_zap(uint64_t h)'),
+    dbrecall: lib.func('int ez_db_recall(uint64_t h, uint64_t row_id)'),
+    dbcommit: lib.func('int ez_db_commit(uint64_t h)'),
 
     // Group F & G: Indexing, Diagnostics & Utilities
     dbMountIndex: lib.func('int ez_db_mount_index(uint64_t h, const char *edx_path, uint32_t slot_id)'),
-    dbcreateIndex: lib.func('int ez_dbcreate_index(uint64_t h, const char *tag_name, const char *fields_str, bool is_unique)'),
-    dbDebugDumpWorkarea: lib.func('void ez_db_debug_dump_workarea(uint64_t h)'),
-    dbPurgeDuplicates: lib.func('int ez_dbpurge_duplicates(uint64_t h, uint32_t tag_id, uint64_t keep_row_id)'),
-    dbExtractDuplicates: lib.func('int ez_dbextract_duplicates(uint64_t h, uint32_t tag_id)'),
+    dbcreateIndex: lib.func('int ez_db_create_index(uint64_t h, const char *tag_name, const char *fields_str, bool is_unique)'),
+    dbDumpWorkarea: lib.func('void ez_db_dump_workarea(uint64_t h)'),
+    dbPurgeDuplicates: lib.func('int ez_db_purge_duplicates(uint64_t h, uint32_t tag_id, uint64_t keep_row_id)'),
+    dbExtractDuplicates: lib.func('int ez_db_extract_duplicates(uint64_t h, uint32_t tag_id)'),
     dbDumpRecord: lib.func('void ez_db_dump_record(uint64_t h, const void *record_payload)')
 };
 
@@ -194,7 +193,7 @@ class EzDbEngine {
      */
     static open(filePath) {
         const report = {};
-        const handle = native.dbuse(filePath, report);
+        const handle = native.dbopen(filePath, report);
 
         if (!handle || handle === 0n) {
             throw new Error(`Failed to open database file at: ${filePath}`);
@@ -216,7 +215,7 @@ class EzDbEngine {
      * Closes all database instances across the process.
      */
     static closeAll() {
-        return native.dbcloseAll() === 0;
+        return native.dbcloseAll() >= 0;
     }
 
     /**
@@ -286,98 +285,99 @@ class EzDbEngine {
     }
 
     /**
-     * Replaces current row with new raw payload.
+     * Replaces row with new raw payload by rowId (default to current recno).
      */
-    rowReplace(line, delimiter = ',') {
-        return native.dbrowreplace(this.#handle, line, delimiter) === 0;
+    rowReplace(line, rowId = 0, delimiter = ',') {
+        const targetRow = (rowId === 0) ? this.getRecNo() : rowId;
+        return native.dbrowreplace(this.#handle, BigInt(targetRow), line, delimiter) === 0;
     }
 
     /**
-     * Updates specific field value at current cursor position.
+     * Updates specific field value by rowId (default to current recno).
      */
-    replace(fieldName, value) {
-        return native.dbreplace(this.#handle, fieldName, value) === 0;
+    replace(fieldName, value, rowId = 0) {
+        const targetRow = (rowId === 0) ? this.getRecNo() : rowId;
+        return native.dbreplace(this.#handle, BigInt(targetRow), fieldName, value) === 0;
     }
 
     /**
-     * Fetches current record into a Node.js Buffer.
+     * Fetches record into a Node.js Buffer with track-awareness.
      */
-    getRecord(includeDeleted = false) {
+    getRecord(includeDeleted = false, tagId = 0, tagName = null) {
         const recSize = this.getRecordSize();
         const buffer = Buffer.alloc(recSize);
-        const status = native.getRecord(this.#handle, buffer, recSize, includeDeleted);
+        const status = native.getRecord(this.#handle, tagId, tagName, buffer, recSize, includeDeleted);
         return status === 0 ? buffer : null;
     }
 
     /**
-     * Checks if current record is soft-deleted.
+     * Checks if record is soft-deleted by rowId (default to current recno).
      */
-    isDeleted() {
-        return native.dbdeleted(this.#handle);
+    isDeleted(rowId = 0) {
+        const targetRow = (rowId === 0) ? this.getRecNo() : rowId;
+        return native.dbdeleted(this.#handle, BigInt(targetRow));
     }
 
     /**
-     * Soft-deletes record at current position.
+     * Soft-deletes record by rowId (default to current recno).
      */
-    delete() {
-        return native.dbdelete(this.#handle) === 0;
+    delete(rowId = 0) {
+        const targetRow = (rowId === 0) ? this.getRecNo() : rowId;
+        return native.dbdelete(this.#handle, BigInt(targetRow)) === 0;
     }
 
     /**
-     * Restores (recalls) soft-deleted record at current position.
+     * Restores (recalls) soft-deleted record by rowId (default to current recno).
      */
-    recall() {
-        return native.dbrecall(this.#handle) === 0;
+    recall(rowId = 0) {
+        const targetRow = (rowId === 0) ? this.getRecNo() : rowId;
+        return native.dbrecall(this.#handle, BigInt(targetRow)) === 0;
     }
 
     // --- Cursor Navigation & State Queries ---
 
-    skip(step = 1) {
-        return native.dbskip(this.#handle, step) === 0;
+    skip(step = 1, tagId = 0, tagName = null) {
+        return native.dbskip(this.#handle, tagId, tagName, step) === 0;
     }
 
-    goTo(recordNumber) {
-        return native.dbgoto(this.#handle, BigInt(recordNumber)) === 0;
+    goTo(recordNumber, tagId = 0, tagName = null) {
+        return native.dbgoto(this.#handle, tagId, tagName, BigInt(recordNumber)) === 0;
     }
 
-    goTop() {
-        return native.dbgotop(this.#handle) === 0;
+    goTop(tagId = 0, tagName = null) {
+        return native.dbgotop(this.#handle, tagId, tagName) === 0;
     }
 
-    goBottom() {
-        return native.dbgobottom(this.#handle) === 0;
+    goBottom(tagId = 0, tagName = null) {
+        return native.dbgobottom(this.#handle, tagId, tagName) === 0;
     }
 
-    isEof() {
-        return native.dbEof(this.#handle);
+    isEof(tagId = 0, tagName = null) {
+        return native.dbEof(this.#handle, tagId, tagName);
     }
 
-    isBof() {
-        return native.dbBof(this.#handle);
+    isBof(tagId = 0, tagName = null) {
+        return native.dbBof(this.#handle, tagId, tagName);
     }
 
-    isFound() {
-        return native.dbFound(this.#handle);
+    isFound(tagId = 0, tagName = null) {
+        return native.dbFound(this.#handle, tagId, tagName);
     }
 
-    getRecNo() {
-        return Number(native.dbRecno(this.#handle));
+    getRecNo(tagId = 0, tagName = null) {
+        return Number(native.dbRecno(this.#handle, tagId, tagName));
     }
 
-    getLastRec() {
-        return Number(native.dbLastrec(this.#handle));
+    getLastRec(tagId = 0, tagName = null) {
+        return Number(native.dbLastrec(this.#handle, tagId, tagName));
     }
 
     getRecordSize() {
-        return native.getRecordSize(this.#handle);
+        return native.dbRecsize(this.#handle);
     }
 
     getRecordCount() {
-        return Number(native.getRecordCount(this.#handle));
-    }
-
-    getCurrentRec() {
-        return Number(native.getCurrentRec(this.#handle));
+        return Number(native.dbRecordCount(this.#handle));
     }
 
     // --- Indexing & Tag Search ---
@@ -409,7 +409,7 @@ class EzDbEngine {
     // --- Diagnostics ---
 
     debugDumpWorkarea() {
-        native.dbDebugDumpWorkarea(this.#handle);
+        native.dbDumpWorkarea(this.#handle);
     }
 
     dumpRecord(recordBuffer) {
@@ -418,11 +418,11 @@ class EzDbEngine {
 }
 
 async function cleanOldFiles() {
-    const files = ['ez_full_stress.ebf', 'ez_full_stress_dx_code.edx'];
+    const files = ['ez_full_stress.ebf', 'ez_full_stress_idx_code.edx', 'ez_full_stress_idx_date.edx'];
 
     for (const file of files) {
         try {
-            await fs.unlink(file); // 刪除檔案 (unlink 即為 remove file)
+            await fs.promises.unlink(file); // 刪除檔案 (unlink 即為 remove file)
             console.log(`已刪除: ${file}`);
         } catch (err) {
             if (err.code !== 'ENOENT') { // ENOENT 代表檔案原本就不存在，非 ENOENT 才印出錯誤
@@ -436,7 +436,7 @@ async function cleanOldFiles() {
 // =============================================================================
 
 async function main() {
-    cleanOldFiles();
+    await cleanOldFiles();
     console.log("=== EDB 2.0 Node.js Physical Stress Master (Aligned SDK) ===");
 
     const totalStart = performance.now();
@@ -472,14 +472,15 @@ async function main() {
     const idxStart = performance.now();
     db.createIndex("idx_code", "code", true);
     const idxElapsed = performance.now() - idxStart;
-    console.log(`<<< ez_dbcreate_index | Tag: idx_code | Time: ${idxElapsed.toFixed(3)} ms`);
+    console.log(`<<< ez_db_create_index | Tag: idx_code | Time: ${idxElapsed.toFixed(3)} ms`);
 
     // 6. Test Tag Seek & Iteration (0050)
     if (db.seekByTag("idx_code", "0050")) {
         let rollingCount = 0;
 
         while (true) {
-            const rawBuf = db.getRecord(false);
+            // 指定使用 "idx_code" 軌道讀取記錄
+            const rawBuf = db.getRecord(false, 0, "idx_code");
             if (!rawBuf) break;
 
             const codeStr = rawBuf.toString('utf8', 10, 22).replace(/\0/g, '').trim();
@@ -488,7 +489,8 @@ async function main() {
 
             rollingCount++;
 
-            if (!db.skip(1)) break;
+            // 指定使用 "idx_code" 軌道跳至下一個節點
+            if (!db.skip(1, 0, "idx_code")) break;
         }
 
         console.log(`>>> 0050 Rolling Read Count: ${rollingCount}`);
@@ -530,7 +532,7 @@ async function run4BucketStressTest(db, csvFilename) {
         console.log(`  ├─► Bucket [${i}] loaded with ${bucket.length.toLocaleString()} records`);
     });
 
-    console.log("\n=== [4-Bucket Stress] Executing Native ez_dbappend ===");
+    console.log("\n=== [4-Bucket Stress] Executing Native ez_db_append ===");
 
     const stressStart = performance.now();
     const workerTimes = new Array(NUM_THREADS);

@@ -87,37 +87,37 @@ namespace EzDbEngineBenchmark
         private const string LIB_NAME = "ez_dbengine"; // 自動匹配 ez_dbengine.dll 或 libez_dbengine.so
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern int ez_dbcreate(string filename, [In] EZ_FIELD_NODE[] fdt);
+        public static extern int ez_db_create(string filename, [In] EZ_FIELD_NODE[] fdt);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern ulong ez_dbuse(string filename, ref EZ_MIGRATE_REPORT rep);
+        public static extern ulong ez_db_open(string filename, ref EZ_MIGRATE_REPORT rep);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern void ez_db_debug_dump_workarea(ulong handle);
+        public static extern void ez_db_dump_workarea(ulong handle);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern int ez_dbappend(ulong handle, string line, uint count, string delim);
+        public static extern int ez_db_append(ulong handle, string line, uint count, string delim);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern int ez_dbcommit(ulong handle);
+        public static extern int ez_db_commit(ulong handle);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern int ez_dbcreate_index(ulong handle, string idx_name, string field_name, int is_unique);
+        public static extern int ez_db_create_index(ulong handle, string idx_name, string field_name, int is_unique);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern int ez_dbseek_by_tag(ulong handle, string idx_name, string key);
+        public static extern int ez_db_seek_by_tag(ulong handle, string idx_name, string key);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern uint get_record_size(ulong handle);
+        public static extern uint ez_db_recsize(ulong handle);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        public static extern int ez_db_get_record(ulong handle, uint tag_id, string tag_name, [Out] byte[] record_buf, uint rec_size, int include_deleted);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        public static extern int ez_db_skip(ulong handle, uint tag_id, string tag_name, int step);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern int ez_get_record(ulong handle, [Out] byte[] record_buf, uint rec_size, int include_deleted);
-
-        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern int ez_dbskip(ulong handle, int step);
-
-        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern void ez_dbclose_all();
+        public static extern int ez_db_close_all();
     }
 
     // -----------------------------------------------------------------
@@ -186,39 +186,40 @@ namespace EzDbEngineBenchmark
             // 2. 建立 EBF 物理資料庫檔案
             if (!File.Exists(TEST_DB))
             {
-                int status = NativeEngine.ez_dbcreate(TEST_DB, fdt);
-                Console.WriteLine($"[DEBUG] ez_dbcreate status: {status}");
+                int status = NativeEngine.ez_db_create(TEST_DB, fdt);
+                Console.WriteLine($"[DEBUG] ez_db_create status: {status}");
                 if (status != 0) return;
             }
 
             // 3. 掛載資料庫 Handle
             var mRep = new EZ_MIGRATE_REPORT();
-            ulong handle = NativeEngine.ez_dbuse(TEST_DB, ref mRep);
+            ulong handle = NativeEngine.ez_db_open(TEST_DB, ref mRep);
             if (handle == 0)
             {
                 Console.WriteLine("🚨 [ERROR] Cannot open DB handle via Native ez_dbengine.");
                 return;
             }
 
-            NativeEngine.ez_db_debug_dump_workarea(handle);
+            NativeEngine.ez_db_dump_workarea(handle);
 
             // 4. 執行 4-Bucket 壓力測試
             Run4BucketStressTest(handle, CSV_FILE);
 
             // 5. 建立 Tag 索引測試
             Stopwatch idxSw = Stopwatch.StartNew();
-            NativeEngine.ez_dbcreate_index(handle, "idx_code", "code", 1);
+            NativeEngine.ez_db_create_index(handle, "idx_code", "code", 1);
             idxSw.Stop();
-            Console.WriteLine($"<<< ez_dbcreate_index | Tag: idx_code | Time: {idxSw.Elapsed.TotalMilliseconds:F3} ms");
+            Console.WriteLine($"<<< ez_db_create_index | Tag: idx_code | Time: {idxSw.Elapsed.TotalMilliseconds:F3} ms");
 
             // 6. 測試 Tag 檢索與迴圈讀取 (Seeking 0050)
-            if (NativeEngine.ez_dbseek_by_tag(handle, "idx_code", "0050") == 0)
+            if (NativeEngine.ez_db_seek_by_tag(handle, "idx_code", "0050") == 0)
             {
-                uint recSize = NativeEngine.get_record_size(handle);
+                uint recSize = NativeEngine.ez_db_recsize(handle);
                 byte[] rawBuf = new byte[recSize];
                 int rollingCount = 0;
 
-                while (NativeEngine.ez_get_record(handle, rawBuf, recSize, 0) == 0)
+                // ✅ 透過指定的 Tag 軌道讀取資料 (tag_id = 0, tag_name = "idx_code")
+                while (NativeEngine.ez_db_get_record(handle, 0, "idx_code", rawBuf, recSize, 0) == 0)
                 {
                     // ✅ 解析股票代碼 (date 佔 10 Bytes，code 佔 12 Bytes，從 Offset 10 開始)
                     string code = Encoding.UTF8.GetString(rawBuf, 10, 12).TrimEnd('\0', ' ');
@@ -226,12 +227,13 @@ namespace EzDbEngineBenchmark
                     // ✅ 只要股票代碼不是 "0050"，代表索引相符區段已結束，立即退出迴圈！
                     if (!code.StartsWith("0050")) break;
                     rollingCount++;
-                    if (NativeEngine.ez_dbskip(handle, 1) != 0) break;
+                    // ✅ 依據該 Tag 軌道向下前進一個節點
+                    if (NativeEngine.ez_db_skip(handle, 0, "idx_code", 1) != 0) break;
                 }
                 Console.WriteLine($">>> 0050 Rolling Read Count: {rollingCount}");
             }
 
-            NativeEngine.ez_dbclose_all();
+            NativeEngine.ez_db_close_all();
             totalSw.Stop();
 
             Console.WriteLine($"\nTotal Performance: {totalSw.Elapsed.TotalMilliseconds:F3} ms");
@@ -273,7 +275,7 @@ namespace EzDbEngineBenchmark
                 Console.WriteLine($"  ├─► Bucket [{i}] loaded with {buckets[i].Count:N0} records");
             }
 
-            Console.WriteLine("\n=== [4-Bucket Stress] Executing Native ez_dbappend ===");
+            Console.WriteLine("\n=== [4-Bucket Stress] Executing Native ez_db_append ===");
 
             Stopwatch stressSw = Stopwatch.StartNew();
             double[] workerTimes = new double[NUM_THREADS];
@@ -283,14 +285,14 @@ namespace EzDbEngineBenchmark
                 Stopwatch wSw = Stopwatch.StartNew();
                 foreach (var line in buckets[t])
                 {
-                    NativeEngine.ez_dbappend(handle, line, 1, ",");
+                    NativeEngine.ez_db_append(handle, line, 1, ",");
                 }
                 wSw.Stop();
                 workerTimes[t] = wSw.Elapsed.TotalMilliseconds;
             }
 
             stressSw.Stop();
-            NativeEngine.ez_dbcommit(handle);
+            NativeEngine.ez_db_commit(handle);
 
             double totalMs = stressSw.Elapsed.TotalMilliseconds;
             double tps = totalMs > 0 ? (totalRecords * 1000.0) / totalMs : 0;

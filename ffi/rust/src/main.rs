@@ -67,7 +67,8 @@ fn main() {
     if engine.seek_by_tag("idx_code", &["2330"]).is_ok() {
         let mut rolling_count = 0;
 
-        while let Ok(raw_record) = engine.get_record(false) {
+        // 依據 idx_code 軌道順序提取資料
+        while let Ok(raw_record) = engine.get_record(false, 0, Some("idx_code")) {
             if raw_record.len() >= 22 {
                 let code_slice = &raw_record[10..22];
                 let code_str = String::from_utf8_lossy(code_slice);
@@ -81,7 +82,8 @@ fn main() {
 
             rolling_count += 1;
 
-            if engine.skip(1).is_err() {
+            // 依據 idx_code 軌道前進下一個節點
+            if engine.skip(1, 0, Some("idx_code")).is_err() {
                 break;
             }
         }

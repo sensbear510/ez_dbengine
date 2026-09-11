@@ -15,12 +15,9 @@ class EzTag {
   final String name;
   final String expression;
   final bool isUnique;
+  final int fieldCount;
 
-  const EzTag({
-    required this.name,
-    required this.expression,
-    required this.isUnique,
-  });
+  const EzTag({required this.name, required this.expression, required this.isUnique, this.fieldCount = 1});
 }
 
 class EzField {
@@ -32,15 +29,7 @@ class EzField {
   final int storage;
   final int zbfSequence;
 
-  const EzField(
-    this.name,
-    this.type,
-    this.len, [
-    this.dec = 0,
-    this.offset = 0,
-    this.storage = 0,
-    this.zbfSequence = 0,
-  ]);
+  const EzField(this.name, this.type, this.len, [this.dec = 0, this.offset = 0, this.storage = 0, this.zbfSequence = 0]);
 
   /// Factory constructor converting Native EzFieldMap struct directly into EzField
   factory EzField.fromNative(EzFieldMap map) {
@@ -51,15 +40,7 @@ class EzField {
     }
     final String fieldName = utf8.decode(nameBytes).trim();
 
-    return EzField(
-      fieldName,
-      String.fromCharCode(map.type),
-      map.len,
-      map.dec,
-      map.offset,
-      map.storage,
-      map.zbfSequence,
-    );
+    return EzField(fieldName, String.fromCharCode(map.type), map.len, map.dec, map.offset, map.storage, map.zbfSequence);
   }
 }
 
@@ -105,11 +86,7 @@ class RlNode {
   final String fieldName;
   final String aliasName;
 
-  const RlNode({
-    required this.ebfIndex,
-    required this.fieldName,
-    required this.aliasName,
-  });
+  const RlNode({required this.ebfIndex, required this.fieldName, required this.aliasName});
 }
 
 class RlLink {
@@ -274,23 +251,29 @@ sealed class EzRlViewDesc extends Struct {
 typedef NativeEzDbGetTags = Pointer<EzTagMap> Function(Uint64 h);
 typedef EzDbGetTags = Pointer<EzTagMap> Function(int h);
 
-typedef NativeEzDbGetRecordVector = Int32 Function(
-  Uint64 h,
-  Pointer<Void> outStructArray,
-  Pointer<Uint32> pCount,
-  Uint32 structSize,
-  Uint8 stripStr,
-  Uint8 binclude_deleted,
-);
+typedef NativeEzDbGetRecordVector =
+    Int32 Function(
+      Uint64 h,
+      Uint32 tagId,
+      Pointer<Utf8> tagName,
+      Pointer<Void> outStructArray,
+      Pointer<Uint32> pCount,
+      Uint32 structSize,
+      Uint8 stripStr,
+      Uint8 binclude_deleted,
+    );
 
-typedef EzDbGetRecordVector = int Function(
-  int h,
-  Pointer<Void> outStructArray,
-  Pointer<Uint32> pCount,
-  int structSize,
-  int stripStr,
-  int include_deleted,
-);
+typedef EzDbGetRecordVector =
+    int Function(
+      int h,
+      int tagId,
+      Pointer<Utf8> tagName,
+      Pointer<Void> outStructArray,
+      Pointer<Uint32> pCount,
+      int structSize,
+      int stripStr,
+      int include_deleted,
+    );
 
 typedef NativeEzDbGetFdt = Pointer<EzFieldMap> Function(Uint64 h);
 typedef EzDbGetFdt = Pointer<EzFieldMap> Function(int h);
@@ -311,18 +294,10 @@ typedef EzRlDestroyView = int Function(int hRel);
 typedef NativeEzGetRelationTable = Pointer<Void> Function(Uint64 hRel);
 typedef EzGetRelationTable = Pointer<Void> Function(int hRel);
 
-typedef NativeEzRlGetRecordVector = Int32 Function(
-  Pointer<Void> relTable,
-  Pointer<Uint8> outBuffer,
-  Uint32 requestCount,
-  Pointer<Uint32> actualCount,
-);
-typedef EzRlGetRecordVector = int Function(
-  Pointer<Void> relTable,
-  Pointer<Uint8> outBuffer,
-  int requestCount,
-  Pointer<Uint32> actualCount,
-);
+typedef NativeEzRlGetRecordVector =
+    Int32 Function(Pointer<Void> relTable, Pointer<Uint8> outBuffer, Uint32 requestCount, Pointer<Uint32> actualCount);
+typedef EzRlGetRecordVector =
+    int Function(Pointer<Void> relTable, Pointer<Uint8> outBuffer, int requestCount, Pointer<Uint32> actualCount);
 
 // Native FFI Signatures for .ERL view persistence
 typedef NativeEzRlSaveViewFile = Int32 Function(Pointer<EzRlViewDesc> desc, Pointer<Utf8> erlPath);
@@ -405,55 +380,52 @@ class EzDB {
   late DynamicLibrary _lib;
 
   // --- Group A: Initialization, Creation, and Storage Management ---
-  late int Function(int, int, int) _ezIoInit;
   late int Function(Pointer<Utf8>, Pointer<EzFieldMap>) _ezDbCreate;
   late int Function(int, Pointer<Utf8>, Pointer<Utf8>, bool) _ezDbCreateIndex;
   late int Function(int, Pointer<Utf8>, Pointer<EzFieldMap>, Pointer<EzMigrateReport>) _ezDbAlter;
   late int Function(int, Pointer<Utf8>, Pointer<EzMigrateReport>) _ezDbReconstruct;
-  late int Function(Pointer<Utf8>, Pointer<EzMigrateReport>) _ezDbUse;
+  late int Function(Pointer<Utf8>, Pointer<EzMigrateReport>) _ezDbOpen;
   late int Function(int) _ezDbClose;
   late int Function() _ezDbCloseAll;
-  late void Function(int, double, int) _ezDbSetVacumm;
+  late void Function(int, double, int) _ezDbSetVacuum;
 
   // --- Group B: Navigation and State ---
-  late int Function(int) _ezDbGoTop;
-  late int Function(int) _ezDbGoBottom;
-  late int Function(int, int) _ezDbSkip;
-  late int Function(int, int) _ezDbGoTo;
-  late bool Function(int) _ezDbEof;
-  late bool Function(int) _ezDbBof;
-  late bool Function(int) _ezDbFound;
-  late int Function(int) _ezDbRecNo;
-  late int Function(int) _ezDbLastRec;
-  late int Function(int) _ezDbRecSiz;
-  late int Function(int) _getRecordSize;
-  late int Function(int) _getRecordCount;
-  late int Function(int) _getCurrentRec;
+  late int Function(int, int, Pointer<Utf8>) _ezDbGoTop;
+  late int Function(int, int, Pointer<Utf8>) _ezDbGoBottom;
+  late int Function(int, int, Pointer<Utf8>, int) _ezDbSkip;
+  late int Function(int, int, Pointer<Utf8>, int) _ezDbGoTo;
+  late bool Function(int, int, Pointer<Utf8>) _ezDbIsEof;
+  late bool Function(int, int, Pointer<Utf8>) _ezDbIsBof;
+  late bool Function(int, int, Pointer<Utf8>) _ezDbIsFound;
+  late int Function(int, int, Pointer<Utf8>) _ezDbRecNo;
+  late int Function(int, int, Pointer<Utf8>) _ezDbLastRec;
+  late int Function(int) _ezDbRecSize;
+  late int Function(int) _ezDbRecordCount;
   late int Function(int) _getDeleteCount;
 
   // --- Group C: Data Manipulation and Search ---
   late int Function(int, Pointer<Utf8>, Pointer<Pointer<Void>>) _ezDbSeekByTagNameArray;
+  late int Function(int, Pointer<Utf8>, Pointer<Utf8>) _ezDbSeekByTag;
   late int Function(int, int, Pointer<Pointer<Void>>) _ezDbSeekByTagIdArray;
-  late int Function(int, Pointer<Utf8>, Pointer<Void>, bool) _ezDbLocate;
+  late int Function(int, Pointer<Utf8>, Pointer<Void>, int) _ezDbLocate;
   late int Function(int, Pointer<Void>, int, Pointer<Utf8>) _ezDbAppend;
-  late int Function(int, Pointer<Void>, Pointer<Utf8>) _ezDbRowReplace;
+  late int Function(int, int, Pointer<Void>, Pointer<Utf8>) _ezDbRowReplace;
   late int Function(int, Pointer<Void>, int, Pointer<Utf8>) _ezDbInsert;
-  late int Function(int, Pointer<Utf8>, Pointer<Void>) _ezDbReplace;
-  late int Function(int, Pointer<Void>, int, bool) _ezGetRecord;
+  late int Function(int, int, Pointer<Utf8>, Pointer<Void>) _ezDbReplace;
+  late int Function(int, int, Pointer<Utf8>, Pointer<Void>, int, bool) _ezDbGetRecord;
 
-  late bool Function(int) _ezDbDeleted;
-  late int Function(int) _ezDbDelete;
+  late bool Function(int, int) _ezDbIsDeleted;
+  late int Function(int, int) _ezDbDelete;
   late int Function(int, Pointer<Utf8>) _ezDbPack;
   late int Function(int) _ezDbCommit;
+  late int Function(int, int) _ezDbRecall;
 
   // --- Group D: Utility and Security Defense ---
-  late double Function() _ezCoreGetProgress;
-  late int Function(Pointer<Void>, int) _ezDbVerifySchema;
   late int Function(int, Pointer<Utf8>, int, Pointer<Utf8>) _ezDbGetFieldNames;
 
   // --- Group E: Event Observation and State Monitoring ---
   late void Function(Pointer<NativeFunction<EzStateObserverNative>>) _ezSetStateObserver;
-  late void Function(int) _ezDbDebugDumpWorkarea;
+  late void Function(int) _ezDbDumpWorkarea;
   late int Function(int, int, int) _ezDbPurgeDuplicates;
   late int Function(int, int) _ezDbExtractDuplicates;
   late void Function(int, Pointer<Void>) _ezDbDumpRecord;
@@ -483,91 +455,146 @@ class EzDB {
 
   void _initFunctions() {
     // Group A
-    _ezIoInit = _lib.lookupFunction<Int32 Function(Int32, Uint32, Uint32), int Function(int, int, int)>('ez_io_init');
-    _ezDbCreate =
-        _lib.lookupFunction<Int32 Function(Pointer<Utf8>, Pointer<EzFieldMap>), int Function(Pointer<Utf8>, Pointer<EzFieldMap>)>(
-      'ez_dbcreate',
-    );
-    _ezDbCreateIndex = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Pointer<Utf8>, Bool),
-        int Function(int, Pointer<Utf8>, Pointer<Utf8>, bool)>('ez_dbcreate_index');
-    _ezDbAlter = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Pointer<EzFieldMap>, Pointer<EzMigrateReport>),
-        int Function(int, Pointer<Utf8>, Pointer<EzFieldMap>, Pointer<EzMigrateReport>)>('ez_dbalter');
-    _ezDbReconstruct = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Pointer<EzMigrateReport>),
-        int Function(int, Pointer<Utf8>, Pointer<EzMigrateReport>)>('ez_db_reconstruct');
-    _ezDbUse = _lib.lookupFunction<Uint64 Function(Pointer<Utf8>, Pointer<EzMigrateReport>),
-        int Function(Pointer<Utf8>, Pointer<EzMigrateReport>)>('ez_dbuse');
-    _ezDbClose = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_dbclose');
-    _ezDbCloseAll = _lib.lookupFunction<Int32 Function(), int Function()>('ez_dbclose_all');
-    _ezDbSetVacumm = _lib.lookupFunction<Void Function(Uint64, Float, Uint32), void Function(int, double, int)>('ez_db_set_vacumm');
+    _ezDbCreate = _lib
+        .lookupFunction<Int32 Function(Pointer<Utf8>, Pointer<EzFieldMap>), int Function(Pointer<Utf8>, Pointer<EzFieldMap>)>(
+          'ez_db_create',
+        );
+    _ezDbCreateIndex = _lib
+        .lookupFunction<
+          Int32 Function(Uint64, Pointer<Utf8>, Pointer<Utf8>, Bool),
+          int Function(int, Pointer<Utf8>, Pointer<Utf8>, bool)
+        >('ez_db_create_index');
+    _ezDbAlter = _lib
+        .lookupFunction<
+          Int32 Function(Uint64, Pointer<Utf8>, Pointer<EzFieldMap>, Pointer<EzMigrateReport>),
+          int Function(int, Pointer<Utf8>, Pointer<EzFieldMap>, Pointer<EzMigrateReport>)
+        >('ez_db_alter');
+    _ezDbReconstruct = _lib
+        .lookupFunction<
+          Int32 Function(Uint64, Pointer<Utf8>, Pointer<EzMigrateReport>),
+          int Function(int, Pointer<Utf8>, Pointer<EzMigrateReport>)
+        >('ez_db_reconstruct');
+    _ezDbOpen = _lib
+        .lookupFunction<
+          Uint64 Function(Pointer<Utf8>, Pointer<EzMigrateReport>),
+          int Function(Pointer<Utf8>, Pointer<EzMigrateReport>)
+        >('ez_db_open');
+    _ezDbClose = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_db_close');
+    _ezDbCloseAll = _lib.lookupFunction<Int32 Function(), int Function()>('ez_db_close_all');
+    _ezDbSetVacuum = _lib.lookupFunction<Void Function(Uint64, Float, Uint32), void Function(int, double, int)>('ez_db_set_vacuum');
 
     // Group B
-    _ezDbGoTop = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_dbgotop');
-    _ezDbGoBottom = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_dbgobottom');
-    _ezDbSkip = _lib.lookupFunction<Int32 Function(Uint64, Int32), int Function(int, int)>('ez_dbskip');
-    _ezDbGoTo = _lib.lookupFunction<Int32 Function(Uint64, Uint64), int Function(int, int)>('ez_dbgoto');
-    _ezDbEof = _lib.lookupFunction<Bool Function(Uint64), bool Function(int)>('ez_db_eof');
-    _ezDbBof = _lib.lookupFunction<Bool Function(Uint64), bool Function(int)>('ez_db_bof');
-    _ezDbFound = _lib.lookupFunction<Bool Function(Uint64), bool Function(int)>('ez_db_found');
-    _ezDbRecNo = _lib.lookupFunction<Int64 Function(Uint64), int Function(int)>('ez_db_recno');
-    _ezDbLastRec = _lib.lookupFunction<Int64 Function(Uint64), int Function(int)>('ez_db_lastrec');
-    _ezDbRecSiz = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_db_recsiz');
-    _getRecordSize = _lib.lookupFunction<Uint32 Function(Uint64), int Function(int)>('get_record_size');
-    _getRecordCount = _lib.lookupFunction<Uint64 Function(Uint64), int Function(int)>('get_record_count');
-    _getCurrentRec = _lib.lookupFunction<Uint64 Function(Uint64), int Function(int)>('get_current_rec');
-    _getDeleteCount = _lib.lookupFunction<Uint64 Function(Uint64), int Function(int)>('ez_dbget_delete_count');
+    _ezDbGoTop = _lib.lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Utf8>), int Function(int, int, Pointer<Utf8>)>(
+      'ez_db_gotop',
+    );
+    _ezDbGoBottom = _lib.lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Utf8>), int Function(int, int, Pointer<Utf8>)>(
+      'ez_db_gobottom',
+    );
+    _ezDbSkip = _lib
+        .lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Utf8>, Int32), int Function(int, int, Pointer<Utf8>, int)>(
+          'ez_db_skip',
+        );
+    _ezDbGoTo = _lib
+        .lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Utf8>, Uint64), int Function(int, int, Pointer<Utf8>, int)>(
+          'ez_db_goto',
+        );
+    _ezDbIsEof = _lib.lookupFunction<Bool Function(Uint64, Uint32, Pointer<Utf8>), bool Function(int, int, Pointer<Utf8>)>(
+      'ez_db_is_eof',
+    );
+    _ezDbIsBof = _lib.lookupFunction<Bool Function(Uint64, Uint32, Pointer<Utf8>), bool Function(int, int, Pointer<Utf8>)>(
+      'ez_db_is_bof',
+    );
+    _ezDbIsFound = _lib.lookupFunction<Bool Function(Uint64, Uint32, Pointer<Utf8>), bool Function(int, int, Pointer<Utf8>)>(
+      'ez_db_is_found',
+    );
+    _ezDbRecNo = _lib.lookupFunction<Int64 Function(Uint64, Uint32, Pointer<Utf8>), int Function(int, int, Pointer<Utf8>)>(
+      'ez_db_recno',
+    );
+    _ezDbLastRec = _lib.lookupFunction<Int64 Function(Uint64, Uint32, Pointer<Utf8>), int Function(int, int, Pointer<Utf8>)>(
+      'ez_db_lastrec',
+    );
+    _ezDbRecSize = _lib.lookupFunction<Uint32 Function(Uint64), int Function(int)>('ez_db_recsize');
+    _ezDbRecordCount = _lib.lookupFunction<Uint64 Function(Uint64), int Function(int)>('ez_db_record_count');
+    _getDeleteCount = _lib.lookupFunction<Uint64 Function(Uint64), int Function(int)>('ez_db_get_delete_count');
 
     // Group C
-    _ezDbSeekByTagNameArray = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Pointer<Pointer<Void>>),
-        int Function(int, Pointer<Utf8>, Pointer<Pointer<Void>>)>('ez_dbseek_by_tag_array');
-    _ezDbSeekByTagIdArray =
-        _lib.lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Pointer<Void>>), int Function(int, int, Pointer<Pointer<Void>>)>(
-      'ez_dbseek_by_tag_id_array',
-    );
-    _ezDbLocate = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Pointer<Void>, Bool),
-        int Function(int, Pointer<Utf8>, Pointer<Void>, bool)>('ez_dblocate');
-    _ezDbAppend = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Void>, Uint32, Pointer<Utf8>),
-        int Function(int, Pointer<Void>, int, Pointer<Utf8>)>('ez_dbappend');
-    _ezDbRowReplace =
-        _lib.lookupFunction<Int32 Function(Uint64, Pointer<Void>, Pointer<Utf8>), int Function(int, Pointer<Void>, Pointer<Utf8>)>(
-      'ez_dbrowreplace',
-    );
-    _ezDbInsert = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Void>, Uint32, Pointer<Utf8>),
-        int Function(int, Pointer<Void>, int, Pointer<Utf8>)>('ez_dbinsert');
-    _ezDbReplace =
-        _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Pointer<Void>), int Function(int, Pointer<Utf8>, Pointer<Void>)>(
-      'ez_dbreplace',
-    );
-    _ezGetRecord =
-        _lib.lookupFunction<Int32 Function(Uint64, Pointer<Void>, Uint32, Bool), int Function(int, Pointer<Void>, int, bool)>(
-      'ez_get_record',
-    );
-    _ezDbDeleted = _lib.lookupFunction<Bool Function(Uint64), bool Function(int)>('ez_dbdeleted');
-    _ezDbDelete = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_dbdelete');
-    _ezDbPack = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>), int Function(int, Pointer<Utf8>)>('ez_dbpack');
-    _ezDbCommit = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_dbcommit');
+    _ezDbSeekByTagNameArray = _lib
+        .lookupFunction<
+          Int32 Function(Uint64, Pointer<Utf8>, Pointer<Pointer<Void>>),
+          int Function(int, Pointer<Utf8>, Pointer<Pointer<Void>>)
+        >('ez_db_seek_by_tag_array');
+    _ezDbSeekByTagIdArray = _lib
+        .lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Pointer<Void>>), int Function(int, int, Pointer<Pointer<Void>>)>(
+          'ez_db_seek_by_tag_id_array',
+        );
+    _ezDbSeekByTag = _lib
+        .lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Pointer<Utf8>), int Function(int, Pointer<Utf8>, Pointer<Utf8>)>(
+          'ez_db_seek_by_tag',
+        );
+    _ezDbLocate = _lib
+        .lookupFunction<
+          Int32 Function(Uint64, Pointer<Utf8>, Pointer<Void>, Uint8),
+          int Function(int, Pointer<Utf8>, Pointer<Void>, int)
+        >('ez_db_locate');
+    _ezDbAppend = _lib
+        .lookupFunction<
+          Int32 Function(Uint64, Pointer<Void>, Uint32, Pointer<Utf8>),
+          int Function(int, Pointer<Void>, int, Pointer<Utf8>)
+        >('ez_db_append');
+    _ezDbRowReplace = _lib
+        .lookupFunction<
+          Int32 Function(Uint64, Uint64, Pointer<Void>, Pointer<Utf8>),
+          int Function(int, int, Pointer<Void>, Pointer<Utf8>)
+        >('ez_db_row_replace');
+    _ezDbInsert = _lib
+        .lookupFunction<
+          Int32 Function(Uint64, Pointer<Void>, Uint32, Pointer<Utf8>),
+          int Function(int, Pointer<Void>, int, Pointer<Utf8>)
+        >('ez_db_insert');
+    _ezDbReplace = _lib
+        .lookupFunction<
+          Int32 Function(Uint64, Uint64, Pointer<Utf8>, Pointer<Void>),
+          int Function(int, int, Pointer<Utf8>, Pointer<Void>)
+        >('ez_db_replace');
+    _ezDbGetRecord = _lib
+        .lookupFunction<
+          Int32 Function(Uint64, Uint32, Pointer<Utf8>, Pointer<Void>, Uint32, Bool),
+          int Function(int, int, Pointer<Utf8>, Pointer<Void>, int, bool)
+        >('ez_db_get_record');
+    _ezDbIsDeleted = _lib.lookupFunction<Bool Function(Uint64, Uint64), bool Function(int, int)>('ez_db_is_deleted');
+    _ezDbDelete = _lib.lookupFunction<Int32 Function(Uint64, Uint64), int Function(int, int)>('ez_db_delete');
+    _ezDbPack = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>), int Function(int, Pointer<Utf8>)>('ez_db_pack');
+    _ezDbCommit = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_db_commit');
+    _ezDbRecall = _lib.lookupFunction<Int32 Function(Uint64, Uint64), int Function(int, int)>('ez_db_recall');
 
     // Group D
-    _ezDbGetFieldNames = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Uint32, Pointer<Utf8>),
-        int Function(int, Pointer<Utf8>, int, Pointer<Utf8>)>('ez_db_get_field_names');
+    _ezDbGetFieldNames = _lib
+        .lookupFunction<
+          Int32 Function(Uint64, Pointer<Utf8>, Uint32, Pointer<Utf8>),
+          int Function(int, Pointer<Utf8>, int, Pointer<Utf8>)
+        >('ez_db_get_field_names');
 
     // Group E
-    _ezSetStateObserver = _lib.lookupFunction<Void Function(Pointer<NativeFunction<EzStateObserverNative>>),
-        void Function(Pointer<NativeFunction<EzStateObserverNative>>)>('ez_set_state_observer');
-    _ezDbDebugDumpWorkarea = _lib.lookupFunction<Void Function(Uint64), void Function(int)>('ez_db_debug_dump_workarea');
+    _ezSetStateObserver = _lib
+        .lookupFunction<
+          Void Function(Pointer<NativeFunction<EzStateObserverNative>>),
+          void Function(Pointer<NativeFunction<EzStateObserverNative>>)
+        >('ez_set_state_observer');
+    _ezDbDumpWorkarea = _lib.lookupFunction<Void Function(Uint64), void Function(int)>('ez_db_dump_workarea');
     _ezDbPurgeDuplicates = _lib.lookupFunction<Int32 Function(Uint64, Uint32, Uint64), int Function(int, int, int)>(
-      'ez_dbpurge_duplicates',
+      'ez_db_purge_duplicates',
     );
-    _ezDbExtractDuplicates = _lib.lookupFunction<Int32 Function(Uint64, Uint32), int Function(int, int)>('ez_dbextract_duplicates');
+    _ezDbExtractDuplicates = _lib.lookupFunction<Int32 Function(Uint64, Uint32), int Function(int, int)>(
+      'ez_db_extract_duplicates',
+    );
     _ezDbDumpRecord = _lib.lookupFunction<Void Function(Uint64, Pointer<Void>), void Function(int, Pointer<Void>)>(
       'ez_db_dump_record',
     );
 
     // Group F
-    _ezDbGetRecordVector = _lib.lookupFunction<NativeEzDbGetRecordVector, EzDbGetRecordVector>(
-      'ez_db_get_record_vector',
-    );
-    _ezDbGetFdt = _lib.lookupFunction<NativeEzDbGetFdt, EzDbGetFdt>('ez_dbgetfdt');
-    _ezDbGetTags = _lib.lookupFunction<NativeEzDbGetTags, EzDbGetTags>('ez_dbget_tags');
+    _ezDbGetRecordVector = _lib.lookupFunction<NativeEzDbGetRecordVector, EzDbGetRecordVector>('ez_db_get_record_vector');
+    _ezDbGetFdt = _lib.lookupFunction<NativeEzDbGetFdt, EzDbGetFdt>('ez_db_get_fdt');
+    _ezDbGetTags = _lib.lookupFunction<NativeEzDbGetTags, EzDbGetTags>('ez_db_get_tags');
 
     // Group G: Relation Subsystem
     _ezRlMgrInit = _lib.lookupFunction<NativeEzRlMgrInit, EzRlMgrInit>('ez_rl_mgr_init');
@@ -583,10 +610,6 @@ class EzDB {
   // =====================================================================
   // 🚀 [5. High-Level Public APIs]
   // =====================================================================
-
-  // --- Group A ~ F APIs (保持原有不變) ---
-
-  int ioInit({int mode = -1, int slotCount = 0, int blockSize = 0}) => _ezIoInit(mode, slotCount, blockSize);
 
   int create(String path, List<EzField> fields) {
     return using((arena) {
@@ -621,30 +644,80 @@ class EzDB {
   int use(String path, Pointer<EzMigrateReport> report) {
     return using((arena) {
       final pathPtr = path.toNativeUtf8(allocator: arena);
-      return _ezDbUse(pathPtr, report);
+      return _ezDbOpen(pathPtr, report);
     });
   }
 
   int close(int handle) => _ezDbClose(handle);
   int closeAll() => _ezDbCloseAll();
-  void setVacuum(int handle, double threshold, int minDeleted) => _ezDbSetVacumm(handle, threshold, minDeleted);
+  void setVacuum(int handle, double threshold, int minDeleted) => _ezDbSetVacuum(handle, threshold, minDeleted);
 
-  int goTop(int handle) => _ezDbGoTop(handle);
-  int goBottom(int handle) => _ezDbGoBottom(handle);
-  int skip(int handle, int count) => _ezDbSkip(handle, count);
-  int goTo(int handle, int recNo) => _ezDbGoTo(handle, recNo);
+  int goTop(int handle, {int tagId = 0, String tagName = ''}) {
+    return using((arena) {
+      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
+      return _ezDbGoTop(handle, tagId, tagPtr);
+    });
+  }
 
-  bool isEof(int handle) => _ezDbEof(handle);
-  bool isBof(int handle) => _ezDbBof(handle);
-  bool isFound(int handle) => _ezDbFound(handle);
+  int goBottom(int handle, {int tagId = 0, String tagName = ''}) {
+    return using((arena) {
+      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
+      return _ezDbGoBottom(handle, tagId, tagPtr);
+    });
+  }
 
-  int getRecNo(int handle) => _ezDbRecNo(handle);
-  int getLastRec(int handle) => _ezDbLastRec(handle);
-  int getRecSiz(int handle) => _ezDbRecSiz(handle);
+  int skip(int handle, int count, {int tagId = 0, String tagName = ''}) {
+    return using((arena) {
+      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
+      return _ezDbSkip(handle, tagId, tagPtr, count);
+    });
+  }
 
-  int getRecordSize(int handle) => _getRecordSize(handle);
-  int getRecordCount(int handle) => _getRecordCount(handle);
-  int getCurrentRec(int handle) => _getCurrentRec(handle);
+  int goTo(int handle, int recNo, {int tagId = 0, String tagName = ''}) {
+    return using((arena) {
+      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
+      return _ezDbGoTo(handle, tagId, tagPtr, recNo);
+    });
+  }
+
+  bool isEof(int handle, {int tagId = 0, String tagName = ''}) {
+    return using((arena) {
+      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
+      return _ezDbIsEof(handle, tagId, tagPtr);
+    });
+  }
+
+  bool isBof(int handle, {int tagId = 0, String tagName = ''}) {
+    return using((arena) {
+      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
+      return _ezDbIsBof(handle, tagId, tagPtr);
+    });
+  }
+
+  bool isFound(int handle, {int tagId = 0, String tagName = ''}) {
+    return using((arena) {
+      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
+      return _ezDbIsFound(handle, tagId, tagPtr);
+    });
+  }
+
+  int getRecNo(int handle, {int tagId = 0, String tagName = ''}) {
+    return using((arena) {
+      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
+      return _ezDbRecNo(handle, tagId, tagPtr);
+    });
+  }
+
+  int getLastRec(int handle, {int tagId = 0, String tagName = ''}) {
+    return using((arena) {
+      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
+      return _ezDbLastRec(handle, tagId, tagPtr);
+    });
+  }
+
+  int getRecSize(int handle) => _ezDbRecSize(handle);
+  int getRecordSize(int handle) => _ezDbRecSize(handle);
+  int getRecordCount(int handle) => _ezDbRecordCount(handle);
   int getDeleteCount(int handle) => _getDeleteCount(handle);
 
   bool seekByName(int handle, String tagName, List<String> keys) {
@@ -655,6 +728,15 @@ class EzDB {
         ptrArray[i] = keys[i].toNativeUtf8(allocator: arena).cast<Void>();
       }
       return _ezDbSeekByTagNameArray(handle, tagPtr, ptrArray) == 0;
+    });
+  }
+
+  bool seekByTag(int handle, String tagName, String key) {
+    return using((arena) {
+      final tagPtr = tagName.toNativeUtf8(allocator: arena);
+      final keyPtr = key.toNativeUtf8(allocator: arena);
+      final int iRes = _ezDbSeekByTag(handle, tagPtr, keyPtr);
+      return iRes == 0;
     });
   }
 
@@ -672,7 +754,8 @@ class EzDB {
     return using((arena) {
       final namePtr = fieldName.toNativeUtf8(allocator: arena);
       final valPtr = targetValue.toNativeUtf8(allocator: arena);
-      return _ezDbLocate(handle, namePtr, valPtr.cast<Void>(), partialMatch);
+      final int iPartial = partialMatch ? 1 : 0;
+      return _ezDbLocate(handle, namePtr, valPtr.cast<Void>(), iPartial);
     });
   }
 
@@ -684,11 +767,11 @@ class EzDB {
     });
   }
 
-  int rowReplace(int handle, String data, {String delimiter = '|'}) {
+  int rowReplace(int handle, int rowId, String data, {String delimiter = '|'}) {
     return using((arena) {
       final dataPtr = data.toNativeUtf8(allocator: arena);
       final delPtr = delimiter.toNativeUtf8(allocator: arena);
-      return _ezDbRowReplace(handle, dataPtr.cast<Void>(), delPtr);
+      return _ezDbRowReplace(handle, rowId, dataPtr.cast<Void>(), delPtr);
     });
   }
 
@@ -700,31 +783,48 @@ class EzDB {
     });
   }
 
-  int replace(int handle, String fieldName, String value) {
+  int replace(int handle, int rowId, String fieldName, String value) {
     return using((arena) {
       final namePtr = fieldName.toNativeUtf8(allocator: arena);
       final valPtr = value.toNativeUtf8(allocator: arena);
-      return _ezDbReplace(handle, namePtr, valPtr.cast<Void>());
+      return _ezDbReplace(handle, rowId, namePtr, valPtr.cast<Void>());
     });
   }
 
-  int getRecord(int handle, Pointer<Void> buffer, int bufferSize, {bool includeDeleted = false}) {
-    return _ezGetRecord(handle, buffer, bufferSize, includeDeleted);
+  int getRecord(
+    int handle,
+    Pointer<Void> buffer,
+    int bufferSize, {
+    bool includeDeleted = false,
+    int tagId = 0,
+    String tagName = '',
+  }) {
+    return using((arena) {
+      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
+      return _ezDbGetRecord(handle, tagId, tagPtr, buffer, bufferSize, includeDeleted);
+    });
   }
 
-  T? readModel<T>(int handle, T Function(EzRecordReader reader) mapper, {bool includeDeleted = false}) {
-    final reader = readRecord(handle, includeDeleted: includeDeleted);
+  T? readModel<T>(
+    int handle,
+    T Function(EzRecordReader reader) mapper, {
+    bool includeDeleted = false,
+    int tagId = 0,
+    String tagName = '',
+  }) {
+    final reader = readRecord(handle, includeDeleted: includeDeleted, tagId: tagId, tagName: tagName);
     if (reader == null) return null;
     return mapper(reader);
   }
 
-  EzRecordReader? readRecord(int handle, {bool includeDeleted = false}) {
+  EzRecordReader? readRecord(int handle, {bool includeDeleted = false, int tagId = 0, String tagName = ''}) {
     final recSize = getRecordSize(handle);
     if (recSize == 0) return null;
 
     return using((arena) {
       final nativeBuf = arena<Uint8>(recSize);
-      final status = _ezGetRecord(handle, nativeBuf.cast<Void>(), recSize, includeDeleted);
+      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
+      final status = _ezDbGetRecord(handle, tagId, tagPtr, nativeBuf.cast<Void>(), recSize, includeDeleted);
       if (status != 0) return null;
 
       final bytes = Uint8List.fromList(nativeBuf.asTypedList(recSize));
@@ -735,6 +835,8 @@ class EzDB {
   List<EzRecordReader> readRecordVector(
     int handle, {
     required int count,
+    int tagId = 0,
+    String tagName = '',
     bool stripStr = true,
     bool includeDeleted = true,
   }) {
@@ -745,9 +847,12 @@ class EzDB {
       final totalSize = count * recSize;
       final nativeBuf = arena<Uint8>(totalSize);
       final pCount = arena<Uint32>()..value = count;
+      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
 
       final status = _ezDbGetRecordVector(
         handle,
+        tagId,
+        tagPtr,
         nativeBuf.cast<Void>(),
         pCount,
         recSize,
@@ -825,18 +930,17 @@ class EzDB {
         }
       }
 
-      lstTags.add(EzTag(
-        name: strTagName,
-        expression: exprFields.join('+'),
-        isUnique: tagNode.isUnique == 1,
-      ));
+      lstTags.add(
+        EzTag(name: strTagName, expression: exprFields.join('+'), isUnique: tagNode.isUnique == 1, fieldCount: tagNode.fieldCount),
+      );
     }
 
     return lstTags;
   }
 
-  bool isDeleted(int handle) => _ezDbDeleted(handle);
-  int deleteRecord(int handle) => _ezDbDelete(handle);
+  bool isDeleted(int handle, int rowId) => _ezDbIsDeleted(handle, rowId);
+  int deleteRecord(int handle, int rowId) => _ezDbDelete(handle, rowId);
+  int recallRecord(int handle, int rowId) => _ezDbRecall(handle, rowId);
 
   int pack(int handle, String path) {
     return using((arena) {
@@ -846,12 +950,6 @@ class EzDB {
   }
 
   int commit(int handle) => _ezDbCommit(handle);
-
-  double getProgress() => _ezCoreGetProgress();
-
-  int verifySchema(Pointer<Void> wa, int expectedHash) {
-    return _ezDbVerifySchema(wa, expectedHash);
-  }
 
   List<String> getFieldNames(int handle, [String delimiter = ',']) {
     if (handle == 0) return <String>[];
@@ -876,7 +974,7 @@ class EzDB {
   }
 
   void dumpWorkarea(int handle) {
-    _ezDbDebugDumpWorkarea(handle);
+    _ezDbDumpWorkarea(handle);
   }
 
   int purgeDuplicates(int handle, int tagId, int keepRowId) {
@@ -896,17 +994,24 @@ class EzDB {
     Pointer<Void> outStructArray,
     Pointer<Uint32> pCount,
     int structSize, {
+    int tagId = 0,
+    String tagName = '',
     bool stripStr = true,
     bool include_deleted = true,
   }) {
-    return _ezDbGetRecordVector(
-      handle,
-      outStructArray,
-      pCount,
-      structSize,
-      stripStr ? 1 : 0,
-      include_deleted ? 1 : 0,
-    );
+    return using((arena) {
+      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
+      return _ezDbGetRecordVector(
+        handle,
+        tagId,
+        tagPtr,
+        outStructArray,
+        pCount,
+        structSize,
+        stripStr ? 1 : 0,
+        include_deleted ? 1 : 0,
+      );
+    });
   }
 
   // =====================================================================
@@ -1090,5 +1195,18 @@ class EzDB {
       }
       return _ezRlLoadViewFile(pathPtr, ebfArrayPtr, ebfHandles.length);
     });
+  }
+
+  /// Clears all 8 inline EDX tag slots inside Header Page 0 memory
+  void clearTags(int handle) {
+    if (handle == 0) return;
+
+    final Pointer<EzTagMap> ptrTags = _ezDbGetTags(handle);
+    if (ptrTags == nullptr) return;
+
+    // Zero out tag_name first byte to mark all 8 slots as empty
+    for (int i = 0; i < 8; i++) {
+      ptrTags[i].tagName[0] = 0;
+    }
   }
 }
