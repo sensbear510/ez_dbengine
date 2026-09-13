@@ -11,9 +11,10 @@ Moving beyond the limitations of traditional synchronous desktop databases, this
 
 ---
 
-📄 **License**
-Copyright (C) 2026 CHI HSIUNG YANG (楊啟雄). Licensed under the MIT License.
-You are free to use, modify, and commercialize this software, provided that the original copyright notice is retained.
+📄 **License & Open-Core Statement**
+This project is published under an **Open-Core** model:
+1. **Ecosystem & Toolkits (FFI Bindings & DBU Utilities)**: Licensed under the **MIT License**. You are free to use, modify, and commercialize this software, provided that the original copyright notice is retained.
+2. **Core Storage Kernel (ez_dbengine Core Binary)**: This repository provides pre-compiled, highly-optimized cross-platform native binaries (`.dll`, `.so`, `.dylib`, `.lib`). The underlying C/C++ core source code remains **Proprietary**. Unauthorized reverse engineering or tampering with the core binaries is strictly prohibited. For commercial licensing, customized core expansion, or full source code audits, please contact the author.
 
 ---
 

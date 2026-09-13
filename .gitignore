@@ -52,5 +52,6 @@ pubspec.yaml
 analysis_options.yaml
 clean_csv.py
 *.lock
-*.bat
+*.bats
 *.sh
+*.csv

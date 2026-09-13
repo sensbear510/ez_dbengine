@@ -754,7 +754,9 @@ class EzDBEngine:
     def seek_by_tag(self, tag_name: str, values: List[Union[str, int, float]]) -> bool:
         """High-level seek operation by Tag name."""
         ptr_array, keep_alive = self._build_void_ptr_array(values)
-        return _lib.ez_db_seek_by_tag_array(self._handle, tag_name.encode('utf-8'), ptr_array) == 0
+        res = _lib.ez_db_seek_by_tag_array(self._handle, tag_name.encode('utf-8'), ptr_array)
+        _ = keep_alive  # 確保生命週期守衛
+        return res == 0        
 
     def seek_by_tag_id(self, tag_id: int, values: List[Union[str, int, float]]) -> bool:
         """High-level seek operation by Tag ID."""
@@ -823,7 +825,15 @@ class EzDBEngine:
             buf, ptr = self._encode_val_to_ptr(v)
             keep_alive.append(buf)
             ptrs.append(ptr)
+            
+        # 建立 ctypes 陣列
         arr = (ctypes.c_void_p * len(ptrs))(*ptrs)
+        
+        # 【核心修正】必須把 arr 本身與 ptrs 列表也綁進 keep_alive 
+        # 確保這塊指針連續記憶體在外部呼叫 C API 期間絕對不會被 GC 釋放
+        keep_alive.append(arr)
+        keep_alive.append(ptrs) 
+        
         return arr, keep_alive
 
     # --- Context Manager Support & Destruction ---

@@ -13,9 +13,9 @@
 
 ---
 
-📄 License / 授權聲明
-Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the MIT License.  
-本專案採用 MIT 授權條款。您可以自由地使用、修改及商業化，唯須保留原作者之版權聲明。
+📄 授權與 Open-Core 聲明本專案採用 Open-Core（核心專有，周邊開源） 模式發行：
+1. **外圍生態與工具箱 (FFI Bindings & DBU Utilities)：** 採用 MIT 授權條款。您可以自由修改、散布並整合至商業應用中，唯須完整保留原作者楊啟雄（CHI HSIUNG YANG）之版權聲明。
+2. **核心儲存引擎 (ez_dbengine Core Binary)：** 本倉庫僅提供已編譯優化之跨平台原生二進位發行包（.dll、.so、.dylib、.lib）。底層之 C/C++ 核心原始碼目前為專有技術（Proprietary），著作權所有者保留一切權利。嚴禁對核心二進位檔案進行任何反向工程、逆向編譯或惡意竄改。若有商業客製化、源碼審查或特殊商用授權需求，請直接聯繫原作者。
 
 ---
 
