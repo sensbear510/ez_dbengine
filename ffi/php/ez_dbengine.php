@@ -867,7 +867,7 @@ class EzDBEngine
         $ffi = self::getFFI();
         $count = count($values);
         $ptrArray = $ffi->new("void*[{$count}]");
-        $keepAlive = [$ptrArray];        
+        $keepAlive = [];
 
         foreach ($values as $i => $v) {
             [$buf, $ptr] = $this->encodeValToPtr($v);

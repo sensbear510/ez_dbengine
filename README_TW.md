@@ -13,9 +13,9 @@
 
 ---
 
-📄 授權與 Open-Core 聲明本專案採用 Open-Core（核心專有，周邊開源） 模式發行：
-1. **外圍生態與工具箱 (FFI Bindings & DBU Utilities)：** 採用 MIT 授權條款。您可以自由修改、散布並整合至商業應用中，唯須完整保留原作者楊啟雄（CHI HSIUNG YANG）之版權聲明。
-2. **核心儲存引擎 (ez_dbengine Core Binary)：** 本倉庫僅提供已編譯優化之跨平台原生二進位發行包（.dll、.so、.dylib、.lib）。底層之 C/C++ 核心原始碼目前為專有技術（Proprietary），著作權所有者保留一切權利。嚴禁對核心二進位檔案進行任何反向工程、逆向編譯或惡意竄改。若有商業客製化、源碼審查或特殊商用授權需求，請直接聯繫原作者。
+📄 License / 授權聲明
+Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the Privacy License.
+本軟體為專有機密資訊。未經著作權人事前書面許可，嚴禁任意複製、散布、修改、反向工程或作任何商業用途。
 
 ---
 
@@ -25,7 +25,7 @@
 
 | 畫面名稱 | 畫面展示 | 功能說明 |
 | :--- | :---: | :--- |
-| **起動 Splash 畫面** | <img src="docs/dbu_gui01.png" width="220" /> | 載入 ezDBUtility 實體引擎核心與環境檢查。 |
+| **起動 Splash 畫面** | <img src="docs/dbu_gui01.png" width="220" /> | 載入 EBF 2.0 實體引擎核心與環境檢查。 |
 | **Schema 與 Tag 管理** | <img src="docs/dbu_gui02.png" width="220" /> | 視覺化編輯 `EZ_FIELD_NODE` 欄位型態與多重 EDX 索引 Tag。 |
 | **Relation Studio (關聯視圖)** | <img src="docs/dbu_gui03.png" width="220" /> | 宣告式 Join 條件建構，支援自訂向量投影與 `.ERL` 匯出。 |
 | **Data Grid 實體資料編輯** | <img src="docs/dbu_gui04.png" width="220" /> | 支援以 `Ctrl+F` 快速尋址、行級刪除 (DEL) 與高亮顯示。 |
@@ -156,20 +156,19 @@ ffi/
 ### 📂 1. 資料庫與工作區管理 
 | 函式 (API)        | 功能對應         | 說明 
 | :---              | :---            | :---                               
-| `ez_db_create`    | `CREATE`        | 建立全新 ebf 資料庫與 4K 物理標頭。
-| `ez_db_use`       | `USE`           | 開啟資料庫，自動掛載 8 組影子索引，具備斷電自動修復機制。
-| `ez_db_close`     | `CLOSE`         | 安全關閉目前工作區，同步目前所有索引 Handle 防止洩漏。
-| `ez_db_close_all` | `CLOSE ALL`     | 安全關閉所有工作區，同步釋放所有索引 Handle 防止洩漏。
+| `ez_dbcreate`     | `CREATE`        | 建立全新 ebf 資料庫與 4K 物理標頭。
+| `ez_dbuse`        | `USE`           | 開啟資料庫，自動掛載 8 組影子索引，具備斷電自動修復機制。
+| `ez_dbclose_all`  | `CLOSE ALL`     | 安全關閉所有工作區，同步釋放所有索引 Handle 防止洩漏。
 
 ### 🧭 2. 游標導航 
 完全無縫接軌逐筆掃描哲學，結合 16 Physical WorkArea Slots 快取，導航幾乎是零延遲。
 
 | 函式 (API)        | 功能對應          | 說明 
 | :---              | :---             | :--- 
-| `ez_db_gotop`     | `GO TOP`         | 游標移至首筆
-| `ez_db_gobottom`  | `GO BOTTOM`      | 游標移至末筆
-| `ez_db_skip`      | `SKIP n`         | 游標相對移動 n 筆 (支援正負數)。 
-| `ez_db_goto`      | `GOTO n`         | 游標絕對定位至指定實體紀錄編號 (RecNo)。 
+| `ez_dbgotop`      | `GO TOP`         | 游標移至首筆
+| `ez_dbgobottom`   | `GO BOTTOM`      | 游標移至末筆
+| `ez_dbskip`       | `SKIP n`         | 游標相對移動 n 筆 (支援正負數)。 
+| `ez_dbgoto`       | `GOTO n`         | 游標絕對定位至指定實體紀錄編號 (RecNo)。 
 | `ez_db_eof`       | `EOF()`          | 判斷是否已達檔案尾端
 | `ez_db_bof`       | `BOF()`          | 判斷是否已達檔案開頭。 
 | `ez_db_recno`     | `RECNO()`        | 取得當前紀錄編號
@@ -180,23 +179,23 @@ ffi/
 
 | 函式 (API)            | 功能對應          | 說明 
 | :---                  | :---             | :--- 
-| `ez_db_seek_by_tag`   | `SEEK`           | O(log N) 極速二分搜尋，直接指定 NDX TagName 不需要 SELECT 。 
-| `ez_db_seek_by_tag_id`| `SEEK`           | O(log N) 極速二分搜尋，直接指定 NDX TagId 不需要 SELECT。 
-| `ez_db_append`        | `APPEND BLANK`   | 尾部新增紀錄，含索引缺失禁寫保護與自動 Hash 封裝。 [
-| `ez_db_replace`       | `REPLACE`        | 更新指定欄位內容，並觸發 指紋重鑄。 
-| `ez_db_rowreplace`    | `REPLACE`        | 更新整筆內容，並觸發 指紋重鑄。
+| `ez_dbseek_by_tag`    | `SEEK`           | O(log N) 極速二分搜尋，直接指定 NDX TagName 不需要 SELECT 。 
+| `ez_dbseek_by_tag_id` | `SEEK`           | O(log N) 極速二分搜尋，直接指定 NDX TagId 不需要 SELECT。 
+| `ez_dbappend`         | `APPEND BLANK`   | 尾部新增紀錄，含索引缺失禁寫保護與自動 Hash 封裝。 [
+| `ez_dbreplace`        | `REPLACE`        | 更新指定欄位內容，並觸發 指紋重鑄。 
+| `ez_dbrowreplace`     | `REPLACE`        | 更新整筆內容，並觸發 指紋重鑄。
 | `ez_get_record`       | `Scatter Memvar` | 讀取當前紀錄的純淨 用戶數據，自帶 Hash 攔截防禦。 
-| `ez_db_delete`        | `DELETE`         | 邏輯刪除 (標記 `_row_id` 最高位元)。 
-| `ez_db_recall`        | `RECALL`         | 去除刪除 (標記 `_row_id` 最高位元)。 
-| `ez_db_get_batch_alloc`| (現代擴充)        | 向量化批量交割，一次性提取大量匹配資料 (支援 1% 物理抽樣校驗)。 
+| `ez_dbdelete`         | `DELETE`         | 邏輯刪除 (標記 `_row_id` 最高位元)。 
+| `ez_dbrecall`         | `RECALL`         | 去除刪除 (標記 `_row_id` 最高位元)。 
+| `ez_dbget_batch_alloc`| (現代擴充)        | 向量化批量交割，一次性提取大量匹配資料 (支援 1% 物理抽樣校驗)。 
 
 ### 🏗️ 4. 結構演進與維護 
 | 函式 (API)            | 功能對應           | 說明
 | :---                  | :---              | :--- 
-| `ez_db_alter`         | `MODIFY STRUCTURE`| 動態修改欄位結構。自動判定輕量改名或啟動重量級重組。 
-| `ez_db_pack`          | `PACK`            | 物理清除被邏輯刪除的紀錄，並重新壓實檔案。 
+| `ez_dbalter`          | `MODIFY STRUCTURE`| 動態修改欄位結構。自動判定輕量改名或啟動重量級重組。 
+| `ez_dbpack`           | `PACK`            | 物理清除被邏輯刪除的紀錄，並重新壓實檔案。 
 | `ez_db_reconstruct`   | (引擎底層)         | 處理資料搬家、Offset 重新映射與 索引同步重生 的核心重組器。
-| `ez_db_commit`        | `COMMIT`          | 將 WorkArea 中髒掉的 4K Header 強制噴射同步至硬碟 (fsync)。 
+| `ez_dbcommit`         | `COMMIT`          | 將 WorkArea 中髒掉的 4K Header 強制噴射同步至硬碟 (fsync)。 
 
 ### 🗂️ 5. 索引建立與管理 
 解決傳統索引易損壞的痛點。本引擎採用與 物理指紋深度綁定的 `.edx` 結構，確保資料庫 (`.ebf`) 與索引檔 (`.edx`) 之間的絕對一致性。
@@ -210,8 +209,8 @@ ffi/
 
 | 函式 (API)            | 功能對應           | 說明 
 | :---                  | :---              | :--- 
-| `ez_db_create_index`  | `INDEX ON`        | **【造樹】** 掃描 `.ebf` 實體資料，萃取 `[Key + RowID]` 於記憶體中排序後，連續寫入 `.edx` 檔。完成後，將該 `.edx` 的實體起點 (`root_ptr`) 與筆數 (`node_count`) 寫回 `.ebf` 的 4K 標頭 (`inline_tags`) 陣列
-| `ez_db_reindex`       | `REINDEX`         | **【自癒】** 讀取 `.ebf` 標頭中記錄的所有索引定義，無視現有的 `.edx` 檔案，強制重新掃描 `.ebf` 128B 磚塊，並由上而下覆寫重建所有 `.edx` 檔案，達成物理級的斷鍊修復。
+| `ez_dbcreate_index`   | `INDEX ON`        | **【造樹】** 掃描 `.ebf` 實體資料，萃取 `[Key + RowID]` 於記憶體中排序後，連續寫入 `.edx` 檔。完成後，將該 `.edx` 的實體起點 (`root_ptr`) 與筆數 (`node_count`) 寫回 `.ebf` 的 4K 標頭 (`inline_tags`) 陣列
+| `ez_dbreindex`        | `REINDEX`         | **【自癒】** 讀取 `.ebf` 標頭中記錄的所有索引定義，無視現有的 `.edx` 檔案，強制重新掃描 `.ebf` 128B 磚塊，並由上而下覆寫重建所有 `.edx` 檔案，達成物理級的斷鍊修復。
 
 ---
 
@@ -252,12 +251,12 @@ ffi/
 
 為了發揮 `ez_dbengine` 的 Jet Mode 物理噴射效能，建議開發者轉向「原子化、整筆處理」的現代 API 設計：
 
-| 操作場景 | 傳統 (Legacy) | EZDBENGINE 0.9 推薦 (High Performance) | 效能與安全優勢 |
+| 操作場景 | 傳統 (Legacy) | EZENGINE 0.9 推薦 (High Performance) | 效能與安全優勢 |
 | :--- | :--- | :--- | :--- |
-| **新增資料** | APPEND BLANK + REPLACE | **ez_db_append(data_ptr)** | 原子性寫入，避免中間態髒數據。 |
-| **索引搜尋** | SET ORDER TO + SEEK | **ez_db_seek_by_tag_id(id, key)** | 無狀態尋址，適合多執行緒。 |
-| **更新資料** | 逐一欄位 REPLACE | **ez_db_rowreplace(data_ptr)** | 指紋重鑄，實現 4K 區塊高速更新。 |
-| **快速查詢** | SELECT + SEEK | **ez_db_seek_by_tag(name, key)** | 解耦操作，降低程式碼耦合度。 |
+| **新增資料** | APPEND BLANK + REPLACE | **ez_dbappend(data_ptr)** | 原子性寫入，避免中間態髒數據。 |
+| **索引搜尋** | SET ORDER TO + SEEK | **ez_dbseek_by_tag_id(id, key)** | 無狀態尋址，適合多執行緒。 |
+| **更新資料** | 逐一欄位 REPLACE | **ez_dbrowreplace(data_ptr)** | 指紋重鑄，實現 4K 區塊高速更新。 |
+| **快速查詢** | SELECT + SEEK | **ez_dbseek_by_tag(name, key)** | 解耦操作，降低程式碼耦合度。 |
 
 ## 💡 為什麼要這樣設計？
 這套 API 的演進是為了對應現代作業系統的核心技術：
@@ -278,21 +277,3 @@ ffi/
 | **作業系統 (OS)** | Windows 11 專業版 64-bit (Version 25H2, OS Build 26200.9168) |
 | **架構類型 (Arch)** | x86_64 (x64-based processor) |
 | **編譯工具鏈 (Toolchain)** | MSVC (Visual Studio 2022 / C++20) & MinGW-w64 GCC |
-
-## 🗺️ 開發進度與近期規劃 (Development Roadmap & Progress)
-
-目前 ez_engine 0.9 核心架構與各語言 FFI 介面已初步研發完成，當前各平台驗證與工具鏈進度如下：
-
-**核心引擎驗證狀態 (Core Engine Status)：**
-
-  Windows：已完成完整壓力測試驗證（IOCP 非同步架構，吞吐量達 44,764 TPS）。
-
-  Linux：已完成純 C 壓力測試與各語言 FFI 整合驗證（io_uring / POSIX AIO 架構）。
-
-  Apple (macOS / iOS)：核心代碼已完成初步實作，尚未針對 Apple 平台的 kqueue 核心事件驅動表現與極限吞吐進行完整實體壓測。
-
-**周邊生態與管理工具進度 (Ecosystem & Tooling)：**
-
-  桌面端：ez_Shell (CLI) 與 ezDBUtility (Flutter GUI 桌面版) 功能已全數就緒。
-
-  行動端：目前正全力進行 Android 與 iOS 手機版本的 ezDBUtility (DBU GUI) 開發與介面適配中。

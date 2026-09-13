@@ -39,19 +39,11 @@ android/key.properties
 *.bak
 .DS_Store
 Thumbs.db
-
-# --- [4] EBF 實體測試資料 (防止測試用的 DB 跑進 Git) ---
-test_data/
-*.ebf
-*.edx
-*.hashbuild_win/ 
-
-CMakeLists.txt
-ai.md
-pubspec.yaml
-analysis_options.yaml
-clean_csv.py
-*.lock
-*.bats
-*.sh
-*.csv
+/ai.md
+/clean_csv.py
+/*.lock
+/*.bat
+/*.sh
+/*.csv
+/*.yaml
+/*.txt
