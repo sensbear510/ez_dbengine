@@ -39,13 +39,11 @@ android/key.properties
 *.bak
 .DS_Store
 Thumbs.db
-
-CMakeLists.txt
-ai.md
-pubspec.yaml
-analysis_options.yaml
-clean_csv.py
+/ai.md
+/clean_csv.py
 /*.lock
 /*.bat
 /*.sh
 /*.csv
+/*.yaml
+/*.txt
