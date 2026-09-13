@@ -51,6 +51,7 @@ ai.md
 pubspec.yaml
 analysis_options.yaml
 clean_csv.py
-*.lock
-*.bat
-*.sh
+/*.lock
+/*.bat
+/*.sh
+/*.csv
