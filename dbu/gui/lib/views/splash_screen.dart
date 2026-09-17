@@ -8,10 +8,10 @@
  */
 
 import 'package:flutter/material.dart';
+import '../rotues.dart'; // 對接平台分流器
 import '../services/db_service.dart';
 import '../theme/app_theme.dart';
 import '../toolbox/language.dart';
-import 'main_page.dart';
 
 /// Boot & Environment Diagnosis Splash Screen Widget
 class SplashScreen extends StatefulWidget {
@@ -35,13 +35,6 @@ class _SplashScreenState extends State<SplashScreen> {
     super.initState();
     m_fnStartSystemDiagnosis();
   }
-
-  //Future<void> _initSplashWindow() async {
-  //  await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
-  //  await windowManager.setResizable(false);
-  //  await windowManager.setSize(const Size(1000, 600));
-  //  await windowManager.center();
-  //}
 
   /// System startup diagnosis pipeline covering OS, Network, INI config and Engine
   Future<void> m_fnStartSystemDiagnosis() async {
@@ -74,11 +67,11 @@ class _SplashScreenState extends State<SplashScreen> {
     } catch (e) {
       debugPrint('[SplashScreen Error] Diagnosis pipeline failure: $e');
     } finally {
-      // Step 7: Transition to MainPage
+      // Step 7: Transition to Platform Dispatcher (Desktop / Pad / Phone)
       if (mounted) {
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
-            builder: (BuildContext context) => const MainPage(),
+            builder: (BuildContext context) => const PlatformEntryPage(),
           ),
         );
       }
@@ -101,47 +94,38 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
-    //final ThemeData theme = Theme.of(context);
     return Scaffold(
       key: const Key('ez_db_splash_scaffold'),
       backgroundColor: Colors.black,
-      //backgroundColor: theme.scaffoldBackgroundColor,
-      body: _buildSplashContent(context),
-    );
-  }
-
-  /// Master Block: Centered 16:9 Aspect Ratio Splash Layout
-  Widget _buildSplashContent(BuildContext context) {
-    return Center(
-      key: const Key('ez_db_splash_center_container'),
-      child: AspectRatio(
-        aspectRatio: 16 / 9,
-        child: Stack(
-          key: const Key('ez_db_splash_stack'),
-          fit: StackFit.expand,
-          children: <Widget>[
-            _buildBackgroundImage(),
-            _buildVignetteOverlay(context),
-            _buildTopHudBadge(context),
-          ],
-        ),
+      body: Stack(
+        key: const Key('ez_db_splash_stack'),
+        fit: StackFit.expand,
+        children: <Widget>[
+          _buildBackgroundImage(),
+          _buildVignetteOverlay(context),
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: _buildTopHudBadge(context),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  /// Sub-Block: Background Craftsman Splash Image
+  /// Sub-Block: Background Craftsman Splash Image (滿版自適應裁剪)
   Widget _buildBackgroundImage() {
     return Image.asset(
       'assets/images/splash.jpeg',
       key: const Key('ez_db_splash_bg_image'),
-      fit: BoxFit.contain,
+      fit: BoxFit.cover, // 改為 cover 消除黑邊
+      alignment: Alignment.center,
     );
   }
 
   /// Sub-Block: Subtle Dark Gradient Vignette Overlay
   Widget _buildVignetteOverlay(BuildContext context) {
-    //final ThemeData theme = Theme.of(context);
-
     return Container(
       key: const Key('ez_db_splash_overlay_vignette'),
       decoration: BoxDecoration(
@@ -149,53 +133,54 @@ class _SplashScreenState extends State<SplashScreen> {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: <Color>[
-            Colors.black.withValues(alpha: 0.75), // fixed top black
-            Colors.transparent,
-            Colors.black.withValues(alpha: 0.85), // fixed bottom black
+            Colors.black.withValues(alpha: 0.85),
+            Colors.black.withValues(alpha: 0.25),
+            Colors.black.withValues(alpha: 0.85),
           ],
-          stops: const <double>[0.0, 0.35, 1.0],
+          stops: const <double>[0.0, 0.4, 1.0],
         ),
       ),
     );
   }
 
-  /// Sub-Block: Top Floating HUD Badge Container
+  /// Sub-Block: Top Floating HUD Badge Container (依螢幕寬度自適應)
   Widget _buildTopHudBadge(BuildContext context) {
     final CraftsmanColors craftsmanColors = context.craftsmanColors;
     final ThemeData theme = Theme.of(context);
+    final double screenWidth = MediaQuery.of(context).size.width;
 
-    return Positioned(
-      top: 24.0,
-      left: 0.0,
-      right: 0.0,
-      child: Center(
-        child: Container(
-          key: const Key('ez_db_splash_top_hud_container'),
-          padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 10.0),
-          decoration: BoxDecoration(
-            color: craftsmanColors.m_colorHeaderBg ?? theme.cardColor,
-            borderRadius: BorderRadius.circular(20.0),
-            border: Border.all(
-              color: craftsmanColors.m_colorWarmAmber ?? theme.colorScheme.primary,
-              width: 1.0,
+    // 自適應 HUD 寬度限制
+    final double hudMaxWidth = (screenWidth * 0.85).clamp(240.0, 360.0);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 20.0),
+      child: Container(
+        key: const Key('ez_db_splash_top_hud_container'),
+        constraints: BoxConstraints(maxWidth: hudMaxWidth),
+        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10.0),
+        decoration: BoxDecoration(
+          color: craftsmanColors.m_colorHeaderBg ?? theme.cardColor,
+          borderRadius: BorderRadius.circular(20.0),
+          border: Border.all(
+            color: craftsmanColors.m_colorWarmAmber ?? theme.colorScheme.primary,
+            width: 1.0,
+          ),
+          boxShadow: const <BoxShadow>[
+            BoxShadow(
+              color: Colors.black87,
+              blurRadius: 10.0,
+              offset: Offset(0.0, 4.0),
             ),
-            boxShadow: const <BoxShadow>[
-              BoxShadow(
-                color: Colors.black87,
-                blurRadius: 10.0,
-                offset: Offset(0.0, 4.0),
-              ),
-            ],
-          ),
-          child: Column(
-            key: const Key('ez_db_splash_top_hud_column'),
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              _buildStatusText(context),
-              const SizedBox(height: 8.0),
-              _buildProgressBar(context),
-            ],
-          ),
+          ],
+        ),
+        child: Column(
+          key: const Key('ez_db_splash_top_hud_column'),
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            _buildStatusText(context),
+            const SizedBox(height: 8.0),
+            _buildProgressBar(context, hudMaxWidth),
+          ],
         ),
       ),
     );
@@ -209,6 +194,8 @@ class _SplashScreenState extends State<SplashScreen> {
       m_language.getValue(m_strStatusTextKey),
       key: const Key('ez_db_splash_status_text'),
       textAlign: TextAlign.center,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
       style: context.statusStyle.copyWith(
         color: craftsmanColors.m_colorWarmAmber ?? Theme.of(context).colorScheme.primary,
         fontSize: 12.0,
@@ -219,12 +206,15 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   /// Component Block: Animated Linear Progress Indicator Widget
-  Widget _buildProgressBar(BuildContext context) {
+  Widget _buildProgressBar(BuildContext context, double parentWidth) {
     final CraftsmanColors craftsmanColors = context.craftsmanColors;
     final ThemeData theme = Theme.of(context);
 
+    // 進度條寬度自適應為 HUD 的 85%
+    final double barWidth = parentWidth * 0.85;
+
     return SizedBox(
-      width: 220.0,
+      width: barWidth,
       height: 6.0,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(3.0),

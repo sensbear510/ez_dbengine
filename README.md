@@ -40,8 +40,8 @@ The newly introduced GUI management suite **`ezDBUtility`** integrates database 
 | :--- | :---: | :--- |
 | **Startup Splash Screen** | <img src="docs/dbu_gui_en01.png" width="220" /> | Loads the EBF 2.0 engine core and performs environment checks. |
 | **Schema & Tag Management** | <img src="docs/dbu_gui_en04.png" width="220" /> | Visually edit `EZ_FIELD_NODE` field types and multiple EDX index Tags. |
-| **Relation Studio (View Builder)** | <img src="docs/dbu_gui_en03.png" width="220" /> | Declarative JOIN condition builder with custom vector projections and `.ERL` export support. |
-| **Data Grid Entity Editor** | <img src="docs/dbu_gui_en04.png" width="220" /> | Supports fast location with `Ctrl+F`, row-level deletion (DEL), and highlight views. |
+| **Relation Studio (View Builder)** | <img src="docs/dbu_gui_en05.png" width="220" /> | Declarative JOIN condition builder with custom vector projections and `.ERL` export support. |
+| **Data Grid Entity Editor** | <img src="docs/dbu_gui_en03.png" width="220" /> | Supports fast location with `Ctrl+F`, row-level deletion (DEL), and highlight views. |
 
 ---
 
@@ -110,7 +110,7 @@ Through a **64-Slot Ring Buffer** and a **Lock-free atomic polling mechanism**, 
 
 ### 📂 Suitable Use Cases
 
-## This engine is best suited for:
+This engine is best suited for:
 
 * **Edge AI Data Ingestion**: Rapidly buffering high-frequency sensor data before further analysis.
 * **Host-Side High-Concurrency Microservices & Backend Cores**: Leveraging the underlying lock-free and multitasking multi-threaded architecture to serve as an ultra-fast data compute core and local high-throughput caching/storage tier on host and server environments.
@@ -158,9 +158,6 @@ To extract the maximum throughput from modern processors, `ez_dbengine` implemen
 
 ## 📚 Core API Reference
 This engine's API design is highly optimized for physical C-level operations. The following is a list of the core supported commands:
-
-### 🧭 2. Cursor Navigation
-Designed for ultra-low latency row-scanning, utilizing 16 physical WorkArea slots.
 
 ### 📂 1. Database & Workspace Management
 | Function (API)    | Functional Correspondence         | Description                                                                                   |
@@ -288,12 +285,11 @@ Zero-Copy Friendly: These recommended APIs perfectly interface with IOCP (Window
 * This ensures the engine always operates at the highest "truthful" speed supported by the hardware.
 
 
-** 💡 Expert Build TipsWindows Configuration: 
-If you are performing a clean build for the first time, you can also use cmake -S . -B build_win to initialize the build folder before running the build command.
-macOS: This build process uses the native Apple Clang compiler. If you prefer to generate an Xcode project for debugging, you can use cmake -G Xcode .. 
-instead.Prerequisites: Ensure you have CMake (3.10+) and the appropriate platform-specific build tools 
-(Visual Studio for Windows, GCC/Clang for Linux/macOS, NDK for Android) installed in your system path.
+### 💡 Expert Build Tips
 
+* **Windows Configuration:** If you are performing a clean build for the first time, you can also use `cmake -S . -B build_win` to initialize the build folder before running the build command.
+* **macOS:** This build process uses the native Apple Clang compiler. If you prefer to generate an Xcode project for debugging, you can use `cmake -G Xcode ..` instead.
+* **Prerequisites:** Ensure you have CMake (3.10+) and the appropriate platform-specific build tools (Visual Studio for Windows, GCC/Clang for Linux/macOS, NDK for Android) installed in your system path.
 
 ## 🖥️ Benchmark & Hardware Testbed
 

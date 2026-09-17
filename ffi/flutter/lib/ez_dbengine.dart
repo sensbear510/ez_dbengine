@@ -412,6 +412,7 @@ class EzDB {
   late DynamicLibrary _lib;
 
   // --- Group A: Initialization, Creation, and Storage Management ---
+  late int Function(int, int, int) _ezIoInit;
   late int Function(Pointer<Utf8>, Pointer<EzFieldMap>) _ezDbCreate;
   late int Function(int, Pointer<Utf8>, Pointer<Utf8>, bool) _ezDbCreateIndex;
   late int Function(int, Pointer<Utf8>, Pointer<EzFieldMap>, Pointer<EzMigrateReport>) _ezDbAlter;
@@ -453,6 +454,8 @@ class EzDB {
   late int Function(int, int) _ezDbRecall;
 
   // --- Group D: Utility and Security Defense ---
+  late double Function() _ezCoreGetProgress;
+  late int Function(Pointer<Void>, int) _ezDbVerifySchema;
   late int Function(int, Pointer<Utf8>, int, Pointer<Utf8>) _ezDbGetFieldNames;
 
   // --- Group E: Event Observation and State Monitoring ---
@@ -487,6 +490,7 @@ class EzDB {
 
   void _initFunctions() {
     // Group A
+    _ezIoInit = _lib.lookupFunction<Int32 Function(Int32, Uint32, Uint32), int Function(int, int, int)>('ez_io_init');
     _ezDbCreate =
         _lib.lookupFunction<Int32 Function(Pointer<Utf8>, Pointer<EzFieldMap>), int Function(Pointer<Utf8>, Pointer<EzFieldMap>)>(
       'ez_db_create',
@@ -563,6 +567,8 @@ class EzDB {
     _ezDbRecall = _lib.lookupFunction<Int32 Function(Uint64, Uint64), int Function(int, int)>('ez_db_recall');
 
     // Group D
+    _ezCoreGetProgress = () => 0.0;
+    _ezDbVerifySchema = (wa, expected) => 0;
     _ezDbGetFieldNames = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Uint32, Pointer<Utf8>),
         int Function(int, Pointer<Utf8>, int, Pointer<Utf8>)>('ez_db_get_field_names');
 
@@ -600,6 +606,8 @@ class EzDB {
   // =====================================================================
   // 🚀 [5. High-Level Public APIs]
   // =====================================================================
+
+  int ioInit({int mode = -1, int slotCount = 0, int blockSize = 0}) => _ezIoInit(mode, slotCount, blockSize);
 
   int create(String path, List<EzField> fields) {
     return using((arena) {
@@ -950,6 +958,12 @@ class EzDB {
   }
 
   int commit(int handle) => _ezDbCommit(handle);
+
+  double getProgress() => _ezCoreGetProgress();
+
+  int verifySchema(Pointer<Void> wa, int expectedHash) {
+    return _ezDbVerifySchema(wa, expectedHash);
+  }
 
   List<String> getFieldNames(int handle, [String delimiter = ',']) {
     if (handle == 0) return <String>[];

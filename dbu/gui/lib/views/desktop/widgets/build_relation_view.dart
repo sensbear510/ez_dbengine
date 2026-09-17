@@ -38,13 +38,13 @@ import 'dart:ui';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../services/db_service.dart';
-import '../../services/ez_dbengine.dart';
-import '../../theme/app_theme.dart';
-import '../../toolbox/ez_notification.dart';
-import '../../toolbox/ez_output.dart';
-import '../../toolbox/language.dart';
-import '../main_page.dart';
+import '../../../services/db_service.dart';
+import '../../../services/ez_dbengine.dart';
+import '../../../theme/app_theme.dart';
+import '../../../toolbox/ez_notification.dart';
+import '../../../toolbox/ez_output.dart';
+import '../../../toolbox/language.dart';
+import '../../desktop/desktop_main_page.dart';
 
 /// Model for field projection check items
 class RlFieldProjectionItem {

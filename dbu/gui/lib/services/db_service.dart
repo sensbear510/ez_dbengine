@@ -340,8 +340,8 @@ class DbService {
   }
 
   int getRecSiz({int? iHandle}) {
-    final int h = _resolveHandle(iHandle, 'getRecSiz');
-    return h == 0 ? 0 : m_ezDb.getRecSiz(h);
+    final int h = _resolveHandle(iHandle, 'getRecSiz');    
+    return h == 0 ? 0 : m_ezDb.getRecordSize(h);
   }
 
   int getRecordSize({int? iHandle}) {
@@ -356,7 +356,7 @@ class DbService {
 
   int getCurrentRec({int? iHandle}) {
     final int h = _resolveHandle(iHandle, 'getCurrentRec');
-    return h == 0 ? 0 : m_ezDb.getCurrentRec(h);
+    return h == 0 ? 0 : m_ezDb.getRecNo(h);
   }
 
   int getDeleteCount({int? iHandle}) {
