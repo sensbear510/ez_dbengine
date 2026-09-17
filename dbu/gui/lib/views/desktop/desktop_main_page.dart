@@ -18,13 +18,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
-import '../services/db_service.dart';
-import '../services/ez_dbengine.dart';
-import '../theme/app_theme.dart';
-import '../toolbox/ez_notification.dart';
-import '../toolbox/ez_output.dart';
-import '../toolbox/language.dart';
-import '../toolbox/toolbox.dart';
+import '../../services/db_service.dart';
+import '../../services/ez_dbengine.dart';
+import '../../theme/app_theme.dart';
+import '../../toolbox/ez_notification.dart';
+import '../../toolbox/ez_output.dart';
+import '../../toolbox/language.dart';
+import '../../toolbox/toolbox.dart';
 import 'widgets/about_dialog_panel.dart';
 import 'widgets/build_relation_view.dart';
 import 'widgets/schema_designer_view.dart';
@@ -134,20 +134,20 @@ class _TabToolchainWrapperState extends State<TabToolchainWrapper> {
 }
 
 /// Master Workplace Page for ezDBUtility with Craftsman Precision Visual Polish
-class MainPage extends StatefulWidget {
-  static const String routeName = '/main';
+class DesktopMainPage extends StatefulWidget {
+  static const String routeName = '/desktop_main';
   final String? strInitialFilePath;
 
-  const MainPage({
+  const DesktopMainPage({
     super.key,
     this.strInitialFilePath,
   });
 
   @override
-  State<MainPage> createState() => _MainPageState();
+  State<DesktopMainPage> createState() => _DesktopMainPageState();
 }
 
-class _MainPageState extends State<MainPage> {
+class _DesktopMainPageState extends State<DesktopMainPage> {
   final ScrollController m_scrollControllerVerticalFrozen = ScrollController();
   late final AppLifecycleListener m_lifecycleListener;
 

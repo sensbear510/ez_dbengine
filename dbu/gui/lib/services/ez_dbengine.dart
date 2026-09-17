@@ -508,15 +508,26 @@ class EzDB {
     _ezDbSetVacuum = _lib.lookupFunction<Void Function(Uint64, Float, Uint32), void Function(int, double, int)>('ez_db_set_vacuum');
 
     // Group B
-    _ezDbGoTop = _lib.lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Utf8>), int Function(int, int, Pointer<Utf8>)>('ez_db_gotop');
-    _ezDbGoBottom = _lib.lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Utf8>), int Function(int, int, Pointer<Utf8>)>('ez_db_gobottom');
-    _ezDbSkip = _lib.lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Utf8>, Int32), int Function(int, int, Pointer<Utf8>, int)>('ez_db_skip');
-    _ezDbGoTo = _lib.lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Utf8>, Uint64), int Function(int, int, Pointer<Utf8>, int)>('ez_db_goto');
-    _ezDbIsEof = _lib.lookupFunction<Bool Function(Uint64, Uint32, Pointer<Utf8>), bool Function(int, int, Pointer<Utf8>)>('ez_db_is_eof');
-    _ezDbIsBof = _lib.lookupFunction<Bool Function(Uint64, Uint32, Pointer<Utf8>), bool Function(int, int, Pointer<Utf8>)>('ez_db_is_bof');
-    _ezDbIsFound = _lib.lookupFunction<Bool Function(Uint64, Uint32, Pointer<Utf8>), bool Function(int, int, Pointer<Utf8>)>('ez_db_is_found');
-    _ezDbRecNo = _lib.lookupFunction<Int64 Function(Uint64, Uint32, Pointer<Utf8>), int Function(int, int, Pointer<Utf8>)>('ez_db_recno');
-    _ezDbLastRec = _lib.lookupFunction<Int64 Function(Uint64, Uint32, Pointer<Utf8>), int Function(int, int, Pointer<Utf8>)>('ez_db_lastrec');
+    _ezDbGoTop =
+        _lib.lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Utf8>), int Function(int, int, Pointer<Utf8>)>('ez_db_gotop');
+    _ezDbGoBottom =
+        _lib.lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Utf8>), int Function(int, int, Pointer<Utf8>)>('ez_db_gobottom');
+    _ezDbSkip =
+        _lib.lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Utf8>, Int32), int Function(int, int, Pointer<Utf8>, int)>(
+            'ez_db_skip');
+    _ezDbGoTo =
+        _lib.lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Utf8>, Uint64), int Function(int, int, Pointer<Utf8>, int)>(
+            'ez_db_goto');
+    _ezDbIsEof =
+        _lib.lookupFunction<Bool Function(Uint64, Uint32, Pointer<Utf8>), bool Function(int, int, Pointer<Utf8>)>('ez_db_is_eof');
+    _ezDbIsBof =
+        _lib.lookupFunction<Bool Function(Uint64, Uint32, Pointer<Utf8>), bool Function(int, int, Pointer<Utf8>)>('ez_db_is_bof');
+    _ezDbIsFound =
+        _lib.lookupFunction<Bool Function(Uint64, Uint32, Pointer<Utf8>), bool Function(int, int, Pointer<Utf8>)>('ez_db_is_found');
+    _ezDbRecNo =
+        _lib.lookupFunction<Int64 Function(Uint64, Uint32, Pointer<Utf8>), int Function(int, int, Pointer<Utf8>)>('ez_db_recno');
+    _ezDbLastRec =
+        _lib.lookupFunction<Int64 Function(Uint64, Uint32, Pointer<Utf8>), int Function(int, int, Pointer<Utf8>)>('ez_db_lastrec');
     _ezDbRecSize = _lib.lookupFunction<Uint32 Function(Uint64), int Function(int)>('ez_db_recsize');
     _ezDbRecordCount = _lib.lookupFunction<Uint64 Function(Uint64), int Function(int)>('ez_db_record_count');
     _getDeleteCount = _lib.lookupFunction<Uint64 Function(Uint64), int Function(int)>('ez_db_get_delete_count');
@@ -535,18 +546,18 @@ class EzDB {
         int Function(int, Pointer<Utf8>, Pointer<Void>, int)>('ez_db_locate');
     _ezDbAppend = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Void>, Uint32, Pointer<Utf8>),
         int Function(int, Pointer<Void>, int, Pointer<Utf8>)>('ez_db_append');
-    _ezDbRowReplace =
-        _lib.lookupFunction<Int32 Function(Uint64, Uint64, Pointer<Void>, Pointer<Utf8>), int Function(int, int, Pointer<Void>, Pointer<Utf8>)>(
+    _ezDbRowReplace = _lib.lookupFunction<Int32 Function(Uint64, Uint64, Pointer<Void>, Pointer<Utf8>),
+        int Function(int, int, Pointer<Void>, Pointer<Utf8>)>(
       'ez_db_row_replace',
     );
     _ezDbInsert = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Void>, Uint32, Pointer<Utf8>),
         int Function(int, Pointer<Void>, int, Pointer<Utf8>)>('ez_db_insert');
-    _ezDbReplace =
-        _lib.lookupFunction<Int32 Function(Uint64, Uint64, Pointer<Utf8>, Pointer<Void>), int Function(int, int, Pointer<Utf8>, Pointer<Void>)>(
+    _ezDbReplace = _lib.lookupFunction<Int32 Function(Uint64, Uint64, Pointer<Utf8>, Pointer<Void>),
+        int Function(int, int, Pointer<Utf8>, Pointer<Void>)>(
       'ez_db_replace',
     );
-    _ezDbGetRecord =
-        _lib.lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Utf8>, Pointer<Void>, Uint32, Bool), int Function(int, int, Pointer<Utf8>, Pointer<Void>, int, bool)>(
+    _ezDbGetRecord = _lib.lookupFunction<Int32 Function(Uint64, Uint32, Pointer<Utf8>, Pointer<Void>, Uint32, Bool),
+        int Function(int, int, Pointer<Utf8>, Pointer<Void>, int, bool)>(
       'ez_db_get_record',
     );
     _ezDbIsDeleted = _lib.lookupFunction<Bool Function(Uint64, Uint64), bool Function(int, int)>('ez_db_is_deleted');
@@ -568,7 +579,8 @@ class EzDB {
     _ezDbPurgeDuplicates = _lib.lookupFunction<Int32 Function(Uint64, Uint32, Uint64), int Function(int, int, int)>(
       'ez_db_purge_duplicates',
     );
-    _ezDbExtractDuplicates = _lib.lookupFunction<Int32 Function(Uint64, Uint32), int Function(int, int)>('ez_db_extract_duplicates');
+    _ezDbExtractDuplicates =
+        _lib.lookupFunction<Int32 Function(Uint64, Uint32), int Function(int, int)>('ez_db_extract_duplicates');
     _ezDbDumpRecord = _lib.lookupFunction<Void Function(Uint64, Pointer<Void>), void Function(int, Pointer<Void>)>(
       'ez_db_dump_record',
     );
@@ -701,10 +713,9 @@ class EzDB {
     });
   }
 
-  int getRecSiz(int handle) => _ezDbRecSize(handle);
+  int getRecSize(int handle) => _ezDbRecSize(handle);
   int getRecordSize(int handle) => _ezDbRecSize(handle);
   int getRecordCount(int handle) => _ezDbRecordCount(handle);
-  int getCurrentRec(int handle) => getRecNo(handle);
   int getDeleteCount(int handle) => _getDeleteCount(handle);
 
   bool seekByName(int handle, String tagName, List<String> keys) {
