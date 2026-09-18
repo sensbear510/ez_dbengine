@@ -6,11 +6,11 @@ build_android_arm64/
 
 *.obj
 *.o
-*.lib
+#*.lib
 *.a
-*.dll
-*.so
-*.exe
+#*.dll
+#*.so
+#*.exe
 *.pdb
 *.exp
 *.ilk
