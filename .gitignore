@@ -47,5 +47,6 @@ Thumbs.db
 /*.csv
 /*.yaml
 /*.txt
+/.metadata
 DEVELOP_TW.md
 DEVELOP.md

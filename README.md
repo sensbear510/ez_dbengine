@@ -104,7 +104,7 @@ A major pain point in traditional file-based databases is frequent index corrupt
 * **Linux / Android:** Supports cutting-edge `io_uring`, with backward compatibility for `epoll` and `AIO`.
 * **macOS / iOS:** Supports `kqueue` and `POSIX aio`.
 
-Through a **64-Slot Ring Buffer** and a **Lock-free atomic polling mechanism**, it achieves non-blocking data throughput, pushing local data processing speeds to hardware limits.
+Through a **Adaptive 16–256 Slot Dynamic Ring Buffer** and a **Lock-free atomic polling mechanism**, it achieves non-blocking data throughput, pushing local data processing speeds to hardware limits.
 
 
 
