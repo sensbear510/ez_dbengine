@@ -52,3 +52,9 @@ DEVELOP_TW.md
 DEVELOP.md
 CMakeLists.txt
 local.properties
+
+# GUI / Flutter 建置發布產物
+dbu/gui/run_win/
+dbu/gui/run_android/
+*.apk
+kernel_blob.bin
