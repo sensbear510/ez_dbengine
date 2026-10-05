@@ -50,3 +50,5 @@ Thumbs.db
 /.metadata
 DEVELOP_TW.md
 DEVELOP.md
+CMakeLists.txt
+local.properties

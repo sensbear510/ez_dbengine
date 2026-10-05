@@ -18,8 +18,8 @@ echo "Linux/macOS CLI Build Completed Successfully!"
 
 cd ..
 
-# 若 CMakeLists.txt 未指定集中輸出路徑，保留搬移邏輯
-mv -f "$BUILD_DIR/ez_shell" . 2>/dev/null || true
-mv -f "$BUILD_DIR/ez_test_agent" . 2>/dev/null || true
+# If the CMakeLists.txt file does not specify a centralized output path, the migration logic will be preserved.
+cp -f "$BUILD_DIR/bin/ez_shell" . 2>/dev/null || true
+cp -f "$BUILD_DIR/bin/ez_test_agent" . 2>/dev/null || true
 
-echo "✨ Moved binaries to $(pwd)"
+echo "✨ Copied binaries to $(pwd)"

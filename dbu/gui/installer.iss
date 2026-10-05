@@ -2,7 +2,7 @@
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "CHIHSIUNG.YANG"
 #define MyAppExeName "ezDBUtility.exe"
-#define MySourceDir "build\windows\x64\runner\Release"
+#define MySourceDir "run_win\Release"
 
 [Setup]
 AppId={{A1B2C3D4-E5F6-7890-ABCD-1234567890EF}
@@ -11,7 +11,7 @@ AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
-OutputDir=build\installer
+OutputDir=run_win\installer
 OutputBaseFilename={#MyAppName}_Setup_{#MyAppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes

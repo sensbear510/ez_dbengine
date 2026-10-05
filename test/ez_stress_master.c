@@ -446,10 +446,10 @@ void test_verify_tags(u64 h, ez_bool create_edx) {
         ez_sleep_ms(100);
         EZ_STATUS status1 = TRACE_EXEC(h, ez_db_create_index, "idx_code", "code", ez_true);
         ez_sleep_ms(100);
-        EZ_STATUS status2 = TRACE_EXEC(h, ez_db_create_index, "idx_date", "date", ez_false);
+        EZ_STATUS status2 = TRACE_EXEC(h, ez_db_create_index, "idx_date", "date+code", ez_false);
 
         dbg_print("  ├─► ez_db_create_index ('idx_code', 'code', unique=1) -> Status: %d", status1);
-        dbg_print("  ├─► ez_db_create_index ('idx_date', 'date', unique=0) -> Status: %d", status2);
+        dbg_print("  ├─► ez_db_create_index ('idx_date', 'date+code', unique=0) -> Status: %d", status2);
         (void)status1; (void)status2;
     }
 

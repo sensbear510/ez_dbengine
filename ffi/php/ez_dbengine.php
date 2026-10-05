@@ -8,7 +8,7 @@ use RuntimeException;
 use InvalidArgumentException;
 
 /**
- * High-level Field definition class hiding low-level C struct details.
+ * 欄位定義類別
  */
 class Field
 {
@@ -27,7 +27,7 @@ class Field
 }
 
 /**
- * High-level migration and recovery report class.
+ * 遷移與操作報告類別
  */
 class MigrateReport
 {
@@ -67,7 +67,7 @@ class MigrateReport
 }
 
 /**
- * High-level Relation Field Node Projection.
+ * 關聯節點投影描述
  */
 class RlNode
 {
@@ -84,7 +84,7 @@ class RlNode
 }
 
 /**
- * High-level Relation Link Descriptor (Key Geometry).
+ * 關聯鍵幾何連結描述
  */
 class RlLink
 {
@@ -110,7 +110,7 @@ class RlLink
 }
 
 /**
- * High-level Relation View Descriptor.
+ * 關聯視圖描述
  */
 class RlViewDesc
 {
@@ -138,18 +138,57 @@ class RlViewDesc
 }
 
 /**
- * EzDBEngine High-Level PHP FFI Wrapper Class.
- * Fully aligned with ez_engine.h, ez_def.h, & ez_relation_mgr.h APIs.
+ * ez_dbengine PHP FFI 高階封裝類別 (Singleton + Multi-WorkArea Architecture)
  */
 class EzDBEngine
 {
     private static ?FFI $ffi = null;
+    private static ?EzDBEngine $instance = null;
     private static array $observerKeepAlive = [];
-    private int $handle = 0;
+    private int $defaultHandle = 0;
     private object $cReport;
 
     /**
-     * Lazy initialization of PHP FFI binding and cross-platform dynamic library loading.
+     * 取得常駐引擎單例 (Singleton)
+     */
+    public static function getInstance(): self
+    {
+        if (self::$instance === null) {
+            self::$instance = new self();
+        }
+        return self::$instance;
+    }
+
+    /**
+     * 自動偵測並回傳動態庫完整路徑
+     */
+    public static function resolveLibraryPath(): string
+    {
+        $isWin = PHP_OS_FAMILY === 'Windows';
+        $ds = DIRECTORY_SEPARATOR;
+        $libName = $isWin ? 'ez_dbengine.dll' : (PHP_OS_FAMILY === 'Darwin' ? 'libez_dbengine.dylib' : 'libez_dbengine.so');
+
+        $candidatePaths = [
+            __DIR__ . $ds . $libName,
+            __DIR__ . "{$ds}run_win{$ds}{$libName}",
+            dirname(__DIR__, 2) . "{$ds}build_win{$ds}bin{$ds}Release{$ds}{$libName}",
+            dirname(__DIR__, 2) . "{$ds}build_win{$ds}bin{$ds}{$libName}",
+            dirname(__DIR__, 2) . "{$ds}build_win{$ds}{$libName}",
+            dirname(__DIR__, 2) . "{$ds}build_linux{$ds}lib{$ds}{$libName}",
+            dirname(__DIR__, 2) . "{$ds}build_linux{$ds}{$libName}",
+        ];
+
+        foreach ($candidatePaths as $p) {
+            if (file_exists($p)) {
+                return realpath($p);
+            }
+        }
+
+        return $libName;
+    }
+
+    /**
+     * 延遲初始化 FFI 介面
      */
     public static function getFFI(): FFI
     {
@@ -157,724 +196,729 @@ class EzDBEngine
             return self::$ffi;
         }
 
-        $baseDir = __DIR__;
-        $os = PHP_OS_FAMILY;
-
-        if ($os === 'Windows') {
-            $libName = 'ez_dbengine.dll';
-        } elseif ($os === 'Darwin') {
-            $libName = 'libez_dbengine.dylib';
-        } else {
-            $libName = 'libez_dbengine.so';
+        if (!extension_loaded('ffi')) {
+            throw new RuntimeException("PHP FFI 擴充未啟用，請在 php.ini 中開啟 ffi.enable=true");
         }
 
-        $libPath = $baseDir . DIRECTORY_SEPARATOR . $libName;
-
-        if (!file_exists($libPath)) {
-            throw new RuntimeException("Engine dynamic library not found at: {$libPath}");
-        }
+        $libPath = self::resolveLibraryPath();
 
         $cdef = <<<C
-            typedef unsigned char uint8_t;
-            typedef unsigned short uint16_t;
-            typedef unsigned int uint32_t;
-            typedef unsigned long long uint64_t;
-            typedef signed int int32_t;
-            typedef signed long long int64_t;
-            typedef float f32;
-            typedef double f64;
-            typedef bool ez_bool;
+            typedef uint8_t   u8;
+            typedef int8_t    s8;
+            typedef uint16_t  u16;
+            typedef int16_t   s16;
+            typedef uint32_t  u32;
+            typedef int32_t   s32;
+            typedef uint64_t  u64;
+            typedef int64_t   s64;
+            typedef float     f32;
+            typedef double    f64;
+            typedef bool      ez_bool;
 
-            typedef struct {
-                char name[52];
-                char type;
-                uint32_t len;
-                uint8_t dec;
-                uint8_t reserved[6];
+            typedef char           ez_char;
+            typedef unsigned char  ez_u8;
+            typedef void*          ez_pvoid;
+            typedef const void*    ez_pcvoid;
+            typedef void           ez_void;
+            typedef char*          ez_pchar;
+            typedef const char*    ez_pcstr;
+            typedef u8*            ez_pstr;
+
+            typedef int32_t        EZ_STATUS;
+
+            typedef struct __attribute__((packed)) {
+                ez_char name[52];
+                u8      type;
+                u32     len;
+                u8      dec;
+                u8      storage;
+                u32     offset;
+                u8      zbf_sequence;
             } EZ_FIELD_NODE;
 
-            typedef struct {
-                uint32_t status;
-                uint32_t error_code;
-                uint64_t total_recs;
-                uint64_t recovered_recs;
-                char message[128];
+            typedef struct __attribute__((packed)) {
+                ez_char tag_name[64];
+                u32     key_len;
+                u32     key_type;
+                u64     root_ptr;
+                u64     node_count;
+                u32     is_descending;
+                u32     h_slot;
+                u32     field_offsets[8];
+                u32     field_lens[8];
+                u8      field_count;
+                u8      is_unique;
+                u8      _final_pad[94];
+            } EZ_TAG_INFO;
+
+            typedef struct __attribute__((packed)) {
+                u32     status;
+                u32     error_code;
+                u64     total_recs;
+                u64     recovered_recs;
+                ez_char message[128];
             } EZ_MIGRATE_REPORT;
 
-            /* Relation Studio C Structures (ez_relation_mgr.h) */
+            typedef struct __attribute__((packed)) {
+                ez_pvoid data_ptr;
+                u32      actual_count;
+                u32      total_bytes;
+                u32      reserved;
+            } EZ_RESULT_SET;
+
             typedef struct {
-                uint16_t ebf_index;
-                char field_name[52];
-                char alias_name[52];
+                u16     ebf_index;
+                ez_char field_name[52];
+                ez_char alias_name[52];
             } EZ_RL_NODE_DESC;
 
             typedef struct {
-                uint16_t parent_ebf_index;
-                uint16_t child_ebf_index;
-                uint8_t fk_field_count;
-                uint16_t parent_fk_offsets[8];
-                uint16_t parent_fk_lens[8];
-                char child_tag_name[48];
+                u16     parent_ebf_index;
+                u16     child_ebf_index;
+                u8      fk_field_count;
+                u16     parent_fk_offsets[8];
+                u16     parent_fk_lens[8];
+                ez_char child_tag_name[48];
             } EZ_RL_LINK_DESC;
 
             typedef struct {
-                const char* relation_name;
-                uint32_t join_mode;
-                const uint64_t* h_ebf_array;
-                uint16_t ebf_count;
+                const ez_char*         relation_name;
+                u32                    join_mode;
+                const u64*             h_ebf_array;
+                u16                    ebf_count;
                 const EZ_RL_NODE_DESC* nodes;
-                uint16_t node_count;
+                u16                    node_count;
                 const EZ_RL_LINK_DESC* links;
-                uint16_t link_count;
+                u16                    link_count;
             } EZ_RL_VIEW_DESC;
 
-            typedef struct {
-                uint32_t magic;
-                uint16_t version;
-                uint16_t join_mode;
-                uint16_t node_count;
-                uint16_t link_count;
-                char relation_name[64];
-            } EZ_ERL_FILE_HEADER;
-
             typedef struct EZ_RELATION_TABLE EZ_RELATION_TABLE;
+            typedef void (*EZ_STATE_OBSERVER)(u32 slot, u32 event, u64 offset, u32 len, ez_pcvoid buffer);
 
-            typedef void (*EZ_STATE_OBSERVER)(uint32_t slot, uint32_t event, uint64_t offset, uint32_t len, const void* buffer);
+            EZ_STATUS ez_db_create(ez_pcstr path, const EZ_FIELD_NODE* map);
+            EZ_STATUS ez_db_alter(const u64 h, ez_pcstr path, EZ_FIELD_NODE* new_map, EZ_MIGRATE_REPORT* report);
+            EZ_STATUS ez_db_reconstruct(const u64 h, ez_pcstr path, EZ_MIGRATE_REPORT* report);
+            u64       ez_db_use(ez_pcstr path, EZ_MIGRATE_REPORT* report);
+            u64       ez_db_open(ez_pcstr path, EZ_MIGRATE_REPORT* report);
+            EZ_STATUS ez_db_close(const u64 h);
+            s32       ez_db_close_all(void);
+            void      ez_db_set_vacuum(const u64 h, f32 threshold, u32 min_deleted);
+            void      ez_db_get_name_from_path(ez_pcstr path, ez_pchar out_name, u32 max_len);
 
-            /* Group A: Lifecycle & Maintenance */
-            int32_t ez_db_create(const char* path, const EZ_FIELD_NODE* map);
-            int32_t ez_db_alter(uint64_t h, const char* path, EZ_FIELD_NODE* new_map, EZ_MIGRATE_REPORT* report);
-            int32_t ez_db_reconstruct(uint64_t h, const char* path, EZ_MIGRATE_REPORT* report);
-            uint64_t ez_db_use(const char* path, EZ_MIGRATE_REPORT* report);
-            uint64_t ez_db_open(const char* path, EZ_MIGRATE_REPORT* report);
-            int32_t ez_db_close(uint64_t h);
-            int32_t ez_db_close_all(void);
-            void ez_db_set_vacuum(uint64_t h, float threshold, uint32_t min_deleted);
-            void ez_db_get_name_from_path(const char* path, char* out_name, uint32_t max_len);
+            EZ_STATUS ez_db_gotop(const u64 h, u32 tag_id, ez_pcstr tag_name);
+            EZ_STATUS ez_db_gobottom(const u64 h, u32 tag_id, ez_pcstr tag_name);
+            EZ_STATUS ez_db_skip(const u64 h, u32 tag_id, ez_pcstr tag_name, s32 n);
+            EZ_STATUS ez_db_goto(const u64 h, u32 tag_id, ez_pcstr tag_name, u64 recno);
+            ez_bool   ez_db_is_eof(const u64 h, u32 tag_id, ez_pcstr tag_name);
+            ez_bool   ez_db_is_bof(const u64 h, u32 tag_id, ez_pcstr tag_name);
+            ez_bool   ez_db_is_found(const u64 h, u32 tag_id, ez_pcstr tag_name);
+            s64       ez_db_recno(const u64 h, u32 tag_id, ez_pcstr tag_name);
+            s64       ez_db_lastrec(const u64 h, u32 tag_id, ez_pcstr tag_name);
+            u32       ez_db_recsize(const u64 h);
+            u64       ez_db_record_count(const u64 h);
 
-            /* Group B: Navigation & Cursor Metrics */
-            int32_t ez_db_gotop(uint64_t h, uint32_t tag_id, const char* tag_name);
-            int32_t ez_db_gobottom(uint64_t h, uint32_t tag_id, const char* tag_name);
-            int32_t ez_db_skip(uint64_t h, uint32_t tag_id, const char* tag_name, int32_t n);
-            int32_t ez_db_goto(uint64_t h, uint32_t tag_id, const char* tag_name, uint64_t recno);
-            ez_bool ez_db_is_eof(uint64_t h, uint32_t tag_id, const char* tag_name);
-            ez_bool ez_db_is_bof(uint64_t h, uint32_t tag_id, const char* tag_name);
-            ez_bool ez_db_is_found(uint64_t h, uint32_t tag_id, const char* tag_name);
-            int64_t ez_db_recno(uint64_t h, uint32_t tag_id, const char* tag_name);
-            int64_t ez_db_lastrec(uint64_t h, uint32_t tag_id, const char* tag_name);
-            uint32_t ez_db_recsize(uint64_t h);
-            uint64_t ez_db_record_count(uint64_t h);
+            EZ_STATUS ez_db_seek_by_tag(const u64 h, ez_pcstr tag_name, ...);
+            EZ_STATUS ez_db_seek_by_tag_id(const u64 h, u32 tag_id, ...);
+            EZ_STATUS ez_db_seek_by_tag_array(const u64 h, ez_pcstr tag_name, ez_pcvoid* values);
+            EZ_STATUS ez_db_seek_by_tag_id_array(const u64 h, u32 tag_id, ez_pcvoid* values);
+            EZ_STATUS ez_db_locate(const u64 h, ez_pcstr fieldname, ez_pcvoid target_value, ez_bool partial_match);
 
-            /* Search APIs */
-            int32_t ez_db_seek_by_tag(uint64_t h, const char* tag_name, ...);
-            int32_t ez_db_seek_by_tag_id(uint64_t h, uint32_t tag_id, ...);
-            int32_t ez_db_seek_by_tag_array(uint64_t h, const char* tag_name, void** values);
-            int32_t ez_db_seek_by_tag_id_array(uint64_t h, uint32_t tag_id, void** values);
-            int32_t ez_db_locate(uint64_t h, const char* fieldname, const void* target_value, ez_bool partial_match);
+            EZ_STATUS ez_db_append(const u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim);
+            EZ_STATUS ez_db_row_replace(const u64 h, u64 row_id, ez_pcvoid data, ez_pcstr delim);
+            EZ_STATUS ez_db_insert(const u64 h, ez_pcvoid data, u32 rec_count, ez_pstr delim);
+            EZ_STATUS ez_db_replace(const u64 h, u64 row_id, ez_pcstr fieldname, ez_pcvoid val);
 
-            /* Group C: Data Manipulation & Record Lifetime */
-            int32_t ez_db_append(uint64_t h, const void* data, uint32_t rec_count, const char* delim);
-            int32_t ez_db_row_replace(uint64_t h, uint64_t row_id, const void* data, const char* delim);
-            int32_t ez_db_insert(uint64_t h, const void* data, uint32_t rec_count, const char* delim);
-            int32_t ez_db_replace(uint64_t h, uint64_t row_id, const char* fieldname, const void* val);
+            EZ_STATUS ez_db_get_record(const u64 h, u32 tag_id, ez_pcstr tag_name, ez_pvoid buffer, u32 buffer_size, ez_bool include_deleted);
+            ez_bool   ez_db_is_deleted(const u64 h, u64 row_id);
+            EZ_STATUS ez_db_delete(const u64 h, u64 row_id);
+            EZ_STATUS ez_db_pack(const u64 h, ez_pcstr path);
+            EZ_STATUS ez_db_zap(u64 h);
+            EZ_STATUS ez_db_recall(const u64 h, u64 row_id);
+            EZ_STATUS ez_db_commit(const u64 h);
 
-            int32_t ez_db_get_record(uint64_t h, uint32_t tag_id, const char* tag_name, void* buffer, uint32_t buffer_size, ez_bool include_deleted);
-            ez_bool ez_db_is_deleted(uint64_t h, uint64_t row_id);
-            int32_t ez_db_delete(uint64_t h, uint64_t row_id);
-            int32_t ez_db_pack(uint64_t h, const char* path);
-            int32_t ez_db_zap(uint64_t h);
-            int32_t ez_db_recall(uint64_t h, uint64_t row_id);
-            int32_t ez_db_commit(uint64_t h);
+            EZ_STATUS            ez_db_get_field_names(const u64 h, ez_pchar out_buf, u32 buf_size, ez_pcstr delim);
+            const EZ_FIELD_NODE* ez_db_get_fdt(const u64 h);
+            const EZ_TAG_INFO*   ez_db_get_tags(const u64 h);
+            u64                  ez_db_get_delete_count(const u64 h);
+            EZ_STATUS            ez_db_get_record_vector(const u64 h, u32 tag_id, ez_pcstr tag_name, ez_pvoid out_struct_array, u32* p_count, u32 struct_size, ez_bool strip_str, ez_bool include_deleted);
 
-            /* Group E & F: Schema Reflection & Vector Batch Read */
-            int32_t ez_db_get_field_names(uint64_t h, char* out_buf, uint32_t buf_size, const char* delim);
-            const EZ_FIELD_NODE* ez_db_get_fdt(uint64_t h);
-            uint64_t ez_db_get_delete_count(uint64_t h);
-            int32_t ez_db_get_record_vector(uint64_t h, uint32_t tag_id, const char* tag_name, void* out_struct_array, uint32_t* p_count, uint32_t struct_size, ez_bool strip_str, ez_bool include_deleted);
-            int32_t _platform_write_raw(void* hFile, uint64_t offset, const void* buf, uint32_t len);
+            EZ_STATUS ez_db_mount_index(const u64 h, ez_pcstr edx_path, u32 slot_id);
+            EZ_STATUS ez_db_create_index(const u64 h, ez_pcstr tag_name, ez_pcstr fields_str, ez_bool is_unique);
+            EZ_STATUS ez_db_purge_duplicates(const u64 h, u32 tag_id, u64 keep_row_id);
+            EZ_STATUS ez_db_extract_duplicates(const u64 h, u32 tag_id);
 
-            /* Group F-2: Index Management */
-            int32_t ez_db_mount_index(uint64_t h, const char* edx_path, uint32_t slot_id);
-            int32_t ez_db_create_index(uint64_t h, const char* tag_name, const char* fields_str, ez_bool is_unique);
-            int32_t ez_db_purge_duplicates(uint64_t h, uint32_t tag_id, uint64_t keep_row_id);
-            int32_t ez_db_extract_duplicates(uint64_t h, uint32_t tag_id);
-
-            /* Group G: Event Observation & Debugging */
             void ez_set_state_observer(EZ_STATE_OBSERVER cb);
-            void ez_db_dump_workarea(uint64_t h);
-            void ez_db_dump_record(uint64_t h, const void* record_payload);
+            void ez_db_dump_workarea(const u64 h);
+            void ez_db_dump_record(const u64 h, ez_pcvoid record_payload);
 
-            /* Relation Studio Subsystem APIs (ez_relation_mgr.h) */
-            int32_t ez_rl_mgr_init(void);
-            int32_t ez_rl_mgr_cleanup(void);
-            uint64_t ez_rl_build_view(const EZ_RL_VIEW_DESC* desc);
-            int32_t ez_rl_destroy_view(uint64_t h_rel);
-            uint64_t ez_rl_register(void* rel);
-            void* _ez_get_relation_table(uint64_t h_rel);
-            int32_t ez_rl_get_record_vector(EZ_RELATION_TABLE* rel, uint8_t* out_buffer, uint32_t request_count, uint32_t* actual_count);
-            int32_t ez_rl_save_view_file(const EZ_RL_VIEW_DESC* desc, const char* erl_path);
-            uint64_t ez_rl_load_view_file(const char* erl_path, const uint64_t* h_ebf_array, uint16_t ebf_count);
+            ez_pcstr ez_errstr(EZ_STATUS status);
+            ez_pcstr ez_last_error(void);
+
+            EZ_STATUS ez_rl_mgr_init(void);
+            EZ_STATUS ez_rl_mgr_cleanup(void);
+            u64       ez_rl_build_view(const EZ_RL_VIEW_DESC* desc);
+            EZ_STATUS ez_rl_destroy_view(const u64 h_rel);
+            EZ_STATUS ez_rl_get_record_vector(EZ_RELATION_TABLE* rel, u8* out_buffer, u32 request_count, u32* actual_count);
+            EZ_STATUS ez_rl_save_view_file(const EZ_RL_VIEW_DESC* desc, const ez_char* erl_path);
+            u64       ez_rl_load_view_file(const ez_char* erl_path, const u64* h_ebf_array, u16 ebf_count);
         C;
 
         self::$ffi = FFI::cdef($cdef, $libPath);
         return self::$ffi;
     }
 
-    # --- Group A: Global and Static Creation Methods ---
-
     /**
-     * Create a new database file (.ebf).
+     * 靜態建立實體資料表結構 (正確累加 offset 確保 64B FDT 映射精確)
      * @param Field[] $fields
      */
-    public static function create(string $path, array $fields): bool
+    public static function create(string $path, array $fields): int
     {
         $ffi = self::getFFI();
         $count = count($fields);
-        $cFields = $ffi->new("EZ_FIELD_NODE[{$count}]");
+        $cFields = $ffi->new("EZ_FIELD_NODE[" . ($count + 1) . "]");
+        $currentOffset = 0;
 
         foreach ($fields as $i => $f) {
             FFI::memcpy($cFields[$i]->name, substr($f->name, 0, 51), strlen(substr($f->name, 0, 51)));
             $cFields[$i]->type = ord($f->type[0]);
             $cFields[$i]->len = $f->length;
             $cFields[$i]->dec = $f->dec;
+            $cFields[$i]->storage = 0;
+            $cFields[$i]->offset = $currentOffset;
+            $cFields[$i]->zbf_sequence = 0;
+
+            $currentOffset += $f->length;
         }
+        $cFields[$count]->type = 0; // 結尾 Node
+        $cFields[$count]->offset = $currentOffset;
 
-        return $ffi->ez_db_create($path, FFI::addr($cFields[0])) === 0;
+        return $ffi->ez_db_create($path, FFI::addr($cFields[0]));
     }
 
     /**
-     * Close all active WorkAreas globally.
+     * 關閉所有開啟的工作區
      */
-    public static function closeAll(): bool
+    public static function closeAll(): int
     {
-        return self::getFFI()->ez_db_close_all() >= 0;
+        return self::getFFI()->ez_db_close_all();
     }
 
-    /**
-     * Attach global I/O state observer callback.
-     */
-    public static function setStateObserver(callable $callback): void
-    {
-        $ffi = self::getFFI();
-        
-        $cCallback = function (int $slot, int $event, int $offset, int $length, $bufPtr) use ($callback, $ffi) {
-            $rawBytes = '';
-            if (!FFI::isNull($bufPtr) && $length > 0) {
-                $rawBytes = FFI::string($bufPtr, $length);
-            }
-            $callback($slot, $event, $offset, $length, $rawBytes);
-        };
+    // =========================================================================
+    // 錯誤診斷子系統
+    // =========================================================================
 
-        self::$observerKeepAlive[] = $cCallback;
-        $ffi->ez_set_state_observer($cCallback);
+    public static function errStr(int $status): string
+    {
+        $ptr = self::getFFI()->ez_errstr($status);
+        return $ptr !== null ? FFI::string($ptr) : "Unknown engine error";
     }
 
-    # --- Relation Manager Subsystem Static APIs ---
-
-    public static function rlMgrInit(): bool
+    public static function lastError(): string
     {
-        return self::getFFI()->ez_rl_mgr_init() === 0;
+        $ptr = self::getFFI()->ez_last_error();
+        return $ptr !== null ? FFI::string($ptr) : "";
     }
 
-    public static function rlMgrCleanup(): bool
+    public static function getDetailedError(int $status): string
     {
-        return self::getFFI()->ez_rl_mgr_cleanup() === 0;
-    }
-
-    public static function buildView(RlViewDesc $desc): int
-    {
-        $ffi = self::getFFI();
-        $cDesc = self::convertRlViewDescToNative($desc);
-        return $ffi->ez_rl_build_view(FFI::addr($cDesc));
-    }
-
-    public static function destroyView(int $hRel): bool
-    {
-        return self::getFFI()->ez_rl_destroy_view($hRel) === 0;
-    }
-
-    public static function saveViewFile(RlViewDesc $desc, string $erlPath): bool
-    {
-        $ffi = self::getFFI();
-        $cDesc = self::convertRlViewDescToNative($desc);
-        return $ffi->ez_rl_save_view_file(FFI::addr($cDesc), $erlPath) === 0;
-    }
-
-    public static function loadViewFile(string $erlPath, array $ebfHandles): int
-    {
-        $ffi = self::getFFI();
-        $count = count($ebfHandles);
-        $cEbfArray = $ffi->new("uint64_t[{$count}]");
-        foreach ($ebfHandles as $i => $h) {
-            $cEbfArray[$i] = $h;
+        $dyn = self::lastError();
+        $desc = self::errStr($status);
+        if ($dyn !== '') {
+            return "[{$desc}] {$dyn} (Code: {$status})";
         }
-        return $ffi->ez_rl_load_view_file($erlPath, FFI::addr($cEbfArray[0]), $count);
+        return "[{$desc}] (Code: {$status})";
     }
 
-    # --- Constructor & Destructor ---
-
     /**
-     * Open database and obtain WorkArea Handle.
+     * 初始化引擎物件 (不綁定特定檔案)
      */
-    public function __construct(string $path)
+    public function __construct(?string $path = null)
     {
         $ffi = self::getFFI();
         $this->cReport = $ffi->new("EZ_MIGRATE_REPORT");
-        $this->handle = $ffi->ez_db_open($path, FFI::addr($this->cReport));
 
-        if ($this->handle === 0) {
-            $report = new MigrateReport($this->cReport);
-            throw new RuntimeException("Failed to open database: {$path} | {$report}");
+        // 若呼叫端傳入有效路徑，則同步掛載
+        if ($path !== null && $path !== '') {
+            $this->use($path);
         }
     }
 
     public function __destruct()
     {
-        $this->close();
+        // 釋放自身預設句柄
+        if ($this->defaultHandle !== 0) {
+            $this->close($this->defaultHandle);
+        }
     }
 
-    public function close(): void
+    private function resolveHandle(int $handle): int
     {
-        if ($this->handle !== 0) {
-            self::getFFI()->ez_db_close($this->handle);
-            $this->handle = 0;
+        $h = $handle !== 0 ? $handle : $this->defaultHandle;
+        if ($h === 0) {
+            throw new RuntimeException("No active WorkArea handle available.");
         }
+        return $h;
+    }
+
+    // =========================================================================
+    // 生命週期與檔案操作
+    // =========================================================================
+
+    public function use(string $path): int
+    {
+        $ffi = self::getFFI();
+        $h = $ffi->ez_db_use($path, FFI::addr($this->cReport));
+
+        if ($h === 0) {
+            $report = new MigrateReport($this->cReport);
+            $dyn = self::lastError();
+            throw new RuntimeException("Failed to use database: {$path} | {$report} {$dyn}");
+        }
+
+        $this->defaultHandle = $h;
+        return $h;
+    }
+
+    public function open(string $path): int
+    {
+        return $this->use($path);
+    }
+
+    public function close(int $handle = 0): int
+    {
+        $h = $handle !== 0 ? $handle : $this->defaultHandle;
+        if ($h !== 0) {
+            $st = self::getFFI()->ez_db_close($h);
+            if ($this->defaultHandle === $h) {
+                $this->defaultHandle = 0;
+            }
+            return $st;
+        }
+        return 0;
     }
 
     public function getHandle(): int
     {
-        return $this->handle;
+        return $this->defaultHandle;
     }
 
-    public function getLastReport(): MigrateReport
+    public function setVacuum(float $threshold, int $minDeleted, int $handle = 0): void
     {
-        return new MigrateReport($this->cReport);
+        $h = $this->resolveHandle($handle);
+        self::getFFI()->ez_db_set_vacuum($h, $threshold, $minDeleted);
     }
 
-    # --- Group A-2: Management & Schema Evolution ---
-
-    public function alterSchema(string $newPath, array $newFields): MigrateReport
+    public function alter(string $path, array $newFields, int $handle = 0): MigrateReport
     {
+        $h = $this->resolveHandle($handle);
         $ffi = self::getFFI();
         $count = count($newFields);
-        $cFields = $ffi->new("EZ_FIELD_NODE[{$count}]");
+        $cFields = $ffi->new("EZ_FIELD_NODE[" . ($count + 1) . "]");
+        $currentOffset = 0;
 
         foreach ($newFields as $i => $f) {
             FFI::memcpy($cFields[$i]->name, substr($f->name, 0, 51), strlen(substr($f->name, 0, 51)));
             $cFields[$i]->type = ord($f->type[0]);
             $cFields[$i]->len = $f->length;
             $cFields[$i]->dec = $f->dec;
+            $cFields[$i]->storage = 0;
+            $cFields[$i]->offset = $currentOffset;
+            $cFields[$i]->zbf_sequence = 0;
+
+            $currentOffset += $f->length;
         }
+        $cFields[$count]->type = 0;
+        $cFields[$count]->offset = $currentOffset;
 
-        $report = $ffi->new("EZ_MIGRATE_REPORT");
-        $ffi->ez_db_alter($this->handle, $newPath, FFI::addr($cFields[0]), FFI::addr($report));
-        return new MigrateReport($report);
+        $ret = $ffi->ez_db_alter($h, $path, FFI::addr($cFields[0]), FFI::addr($this->cReport));
+        if ($ret !== 0) {
+            throw new RuntimeException("Schema Alter failed with status: {$ret} | " . self::getDetailedError($ret));
+        }
+        return new MigrateReport($this->cReport);
     }
 
-    public function reconstruct(string $edxPath): MigrateReport
+    public function reconstruct(string $path, int $handle = 0): MigrateReport
     {
+        $h = $this->resolveHandle($handle);
         $ffi = self::getFFI();
-        $report = $ffi->new("EZ_MIGRATE_REPORT");
-        $ffi->ez_db_reconstruct($this->handle, $edxPath, FFI::addr($report));
-        return new MigrateReport($report);
+        $ret = $ffi->ez_db_reconstruct($h, $path, FFI::addr($this->cReport));
+        if ($ret !== 0) {
+            throw new RuntimeException("Database Reconstruct failed with status: {$ret} | " . self::getDetailedError($ret));
+        }
+        return new MigrateReport($this->cReport);
     }
 
-    public function setVacuum(float $threshold, int $minDeleted): void
+    // =========================================================================
+    // 雙軌導航與狀態查詢
+    // =========================================================================
+
+    public function goTop(int $tagId = 0, int $handle = 0, string $tagName = ''): int
     {
-        self::getFFI()->ez_db_set_vacuum($this->handle, $threshold, $minDeleted);
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_gotop($h, $tagId, $tagName !== '' ? $tagName : null);
     }
 
-    # --- Group B: Navigation, State & Metrics ---
-
-    public function goTop(int $tagId = 0, string $tagName = ''): bool
+    public function goBottom(int $tagId = 0, int $handle = 0, string $tagName = ''): int
     {
-        return self::getFFI()->ez_db_gotop($this->handle, $tagId, $tagName !== '' ? $tagName : null) === 0;
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_gobottom($h, $tagId, $tagName !== '' ? $tagName : null);
     }
 
-    public function goBottom(int $tagId = 0, string $tagName = ''): bool
+    public function goTo(int $recNo, int $tagId = 0, int $handle = 0, string $tagName = ''): int
     {
-        return self::getFFI()->ez_db_gobottom($this->handle, $tagId, $tagName !== '' ? $tagName : null) === 0;
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_goto($h, $tagId, $tagName !== '' ? $tagName : null, $recNo);
     }
 
-    public function skip(int $n = 1, int $tagId = 0, string $tagName = ''): bool
+    public function skip(int $step = 1, int $tagId = 0, int $handle = 0, string $tagName = ''): int
     {
-        return self::getFFI()->ez_db_skip($this->handle, $tagId, $tagName !== '' ? $tagName : null, $n) === 0;
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_skip($h, $tagId, $tagName !== '' ? $tagName : null, $step);
     }
 
-    public function goTo(int $recno, int $tagId = 0, string $tagName = ''): bool
+    public function isEof(int $tagId = 0, int $handle = 0, string $tagName = ''): bool
     {
-        return self::getFFI()->ez_db_goto($this->handle, $tagId, $tagName !== '' ? $tagName : null, $recno) === 0;
+        $h = $this->resolveHandle($handle);
+        return (bool)self::getFFI()->ez_db_is_eof($h, $tagId, $tagName !== '' ? $tagName : null);
     }
 
-    public function isEof(int $tagId = 0, string $tagName = ''): bool
+    public function isBof(int $tagId = 0, int $handle = 0, string $tagName = ''): bool
     {
-        return self::getFFI()->ez_db_is_eof($this->handle, $tagId, $tagName !== '' ? $tagName : null);
+        $h = $this->resolveHandle($handle);
+        return (bool)self::getFFI()->ez_db_is_bof($h, $tagId, $tagName !== '' ? $tagName : null);
     }
 
-    public function isBof(int $tagId = 0, string $tagName = ''): bool
+    public function isFound(int $tagId = 0, int $handle = 0, string $tagName = ''): bool
     {
-        return self::getFFI()->ez_db_is_bof($this->handle, $tagId, $tagName !== '' ? $tagName : null);
+        $h = $this->resolveHandle($handle);
+        return (bool)self::getFFI()->ez_db_is_found($h, $tagId, $tagName !== '' ? $tagName : null);
     }
 
-    public function isFound(int $tagId = 0, string $tagName = ''): bool
+    public function getRecno(int $tagId = 0, int $handle = 0, string $tagName = ''): int
     {
-        return self::getFFI()->ez_db_is_found($this->handle, $tagId, $tagName !== '' ? $tagName : null);
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_recno($h, $tagId, $tagName !== '' ? $tagName : null);
     }
 
-    public function getRecno(int $tagId = 0, string $tagName = ''): int
+    public function getLastRec(int $tagId = 0, int $handle = 0, string $tagName = ''): int
     {
-        $r = self::getFFI()->ez_db_recno($this->handle, $tagId, $tagName !== '' ? $tagName : null);
-        return $r > 0 ? $r : 0;
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_lastrec($h, $tagId, $tagName !== '' ? $tagName : null);
     }
 
-    public function getLastRec(int $tagId = 0, string $tagName = ''): int
+    public function getRecordSize(int $handle = 0): int
     {
-        $r = self::getFFI()->ez_db_lastrec($this->handle, $tagId, $tagName !== '' ? $tagName : null);
-        return $r > 0 ? $r : 0;
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_recsize($h);
     }
 
-    public function getTotalRecords(): int
+    public function getTotalRecords(int $handle = 0): int
     {
-        return $this->getRecordCount();
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_record_count($h);
     }
 
-    public function getRecordCount(): int
+    // =========================================================================
+    // 資料讀取、寫入與修改
+    // =========================================================================
+
+    public function getRecord(int $tagId = 0, int $handle = 0, string $tagName = '', bool $includeDeleted = false): ?string
     {
-        return self::getFFI()->ez_db_record_count($this->handle);
+        $h = $this->resolveHandle($handle);
+        $recSize = $this->getRecordSize($h);
+        if ($recSize <= 0) return null;
+
+        $buf = self::getFFI()->new("char[{$recSize}]");
+        $res = self::getFFI()->ez_db_get_record($h, $tagId, $tagName !== '' ? $tagName : null, FFI::addr($buf), $recSize, $includeDeleted);
+
+        return $res === 0 ? FFI::string($buf, $recSize) : null;
     }
 
-    public function getRecordSize(): int
+    public function append(string $csvData, int $recCount = 1, string $delimiter = ",", int $handle = 0): int
     {
-        return self::getFFI()->ez_db_recsize($this->handle);
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_append($h, $csvData, $recCount, $delimiter);
     }
 
-    public function getDbRecSiz(): int
+    public function insert(string $csvData, int $recCount = 1, string $delimiter = ",", int $handle = 0): int
     {
-        return $this->getRecordSize();
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_insert($h, $csvData, $recCount, $delimiter);
     }
 
-    public function getDeleteCount(): int
+    public function rowReplace(string $csvData, int $rowId, string $delimiter = ",", int $handle = 0): int
     {
-        return self::getFFI()->ez_db_get_delete_count($this->handle);
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_row_replace($h, $rowId, $csvData, $delimiter);
     }
+
+    public function replace(int $rowId, string $fieldName, string $val, int $handle = 0): int
+    {
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_replace($h, $rowId, $fieldName, $val);
+    }
+
+    public function delete(int $rowId, int $handle = 0): int
+    {
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_delete($h, $rowId);
+    }
+
+    public function recall(int $rowId, int $handle = 0): int
+    {
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_recall($h, $rowId);
+    }
+
+    public function isDeleted(int $rowId, int $handle = 0): bool
+    {
+        $h = $this->resolveHandle($handle);
+        return (bool)self::getFFI()->ez_db_is_deleted($h, $rowId);
+    }
+
+    public function commit(int $handle = 0): int
+    {
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_commit($h);
+    }
+
+    public function pack(string $path = '', int $handle = 0): int
+    {
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_pack($h, $path !== '' ? $path : null);
+    }
+
+    public function zap(int $handle = 0): int
+    {
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_zap($h);
+    }
+
+    // =========================================================================
+    // 檢索與定位 (Seek & Locate)
+    // =========================================================================
+
+    public function seekByTag(string $tagName, string $key, int $handle = 0): bool
+    {
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_seek_by_tag($h, $tagName, $key) === 0;
+    }
+
+    public function seekByTagId(int $tagId, string $key, int $handle = 0): bool
+    {
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_seek_by_tag_id($h, $tagId, $key) === 0;
+    }
+
+    public function locate(string $fieldName, string $targetValue, int $handle = 0, bool $partialMatch = true): int
+    {
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_locate($h, $fieldName, $targetValue, $partialMatch);
+    }
+
+    // =========================================================================
+    // 索引與標籤維護 (Index & Tags)
+    // =========================================================================
+
+    public function createIndex(string $tagName, string $fieldsStr, bool $isUnique = false, int $handle = 0): int
+    {
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_create_index($h, $tagName, $fieldsStr, $isUnique);
+    }
+
+    public function mountIndex(string $edxPath, int $slotId, int $handle = 0): int
+    {
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_mount_index($h, $edxPath, $slotId);
+    }
+
+    public function purgeDuplicates(int $tagId, int $keepRowId = 0, int $handle = 0): int
+    {
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_purge_duplicates($h, $tagId, $keepRowId);
+    }
+
+    public function extractDuplicates(int $tagId, int $handle = 0): int
+    {
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_extract_duplicates($h, $tagId);
+    }
+
+    // =========================================================================
+    // 綱要反射 (Reflection & Schema Metadata)
+    // =========================================================================
 
     /**
-     * Reflect and fetch FDT Schema field array (Field[]) directly from internal C WorkArea.
      * @return Field[]
      */
-    public function getFdt(): array
+    public function getFdt(int $handle = 0): array
     {
+        $h = $this->resolveHandle($handle);
         $ffi = self::getFFI();
-        $fdtPtr = $ffi->ez_db_get_fdt($this->handle);
-
-        if (FFI::isNull($fdtPtr)) {
-            return [];
-        }
+        $pNode = $ffi->ez_db_get_fdt($h);
+        if ($pNode === null) return [];
 
         $fields = [];
         $i = 0;
         while (true) {
-            $node = $fdtPtr[$i];
-            
+            $node = $pNode[$i];
+            if ($node->type === 0) break;
+
             $name = '';
-            for ($j = 0; $j < 52; $j++) {
-                $c = $node->name[$j];
-                if ($c === "\0") {
-                    break;
-                }
-                $name .= $c;
+            for ($k = 0; $k < 52; $k++) {
+                if ($node->name[$k] === "\0") break;
+                $name .= $node->name[$k];
             }
 
-            if ($name === '') {
-                break;
-            }
-
-            $type = chr($node->type);
-            $length = $node->len;
-            $dec = $node->dec;
-
-            $fields[] = new Field($name, $type, $length, $dec);
+            $fields[] = new Field($name, chr($node->type), (int)$node->len, (int)$node->dec);
             $i++;
         }
-
         return $fields;
     }
 
-    public function getFieldNames(string $delimiter = ","): string
+    public function getFieldNames(string $delim = ',', int $handle = 0): string
+    {
+        $h = $this->resolveHandle($handle);
+        $buf = self::getFFI()->new("char[1024]");
+        self::getFFI()->ez_db_get_field_names($h, FFI::addr($buf), 1024, $delim);
+        return FFI::string($buf);
+    }
+
+    public function getDeleteCount(int $handle = 0): int
+    {
+        $h = $this->resolveHandle($handle);
+        return self::getFFI()->ez_db_get_delete_count($h);
+    }
+
+    public function debugDumpWorkArea(int $handle = 0): void
+    {
+        $h = $this->resolveHandle($handle);
+        self::getFFI()->ez_db_dump_workarea($h);
+    }
+
+    // =========================================================================
+    // 關聯檢視管理器 (Relation Manager Subsystem)
+    // =========================================================================
+
+    public static function relationInit(): int
+    {
+        return self::getFFI()->ez_rl_mgr_init();
+    }
+
+    public static function relationCleanup(): int
+    {
+        return self::getFFI()->ez_rl_mgr_cleanup();
+    }
+
+    public function buildRelationView(RlViewDesc $desc): int
     {
         $ffi = self::getFFI();
-        $buf = $ffi->new("char[2048]");
-        $res = $ffi->ez_db_get_field_names($this->handle, FFI::addr($buf), 2048, $delimiter);
-        if ($res === 0) {
-            return FFI::string($buf);
-        }
-        return "";
-    }
-
-    /**
-     * High-speed vectorized batch record payload extraction.
-     * @return string[] Array of raw fixed-length byte records.
-     */
-    public function getRecordVector(int $count, int $structSize, int $tagId = 0, string $tagName = '', bool $stripStr = true, bool $includeDeleted = false): array
-    {
-        $ffi = self::getFFI();
-        $buf = $ffi->new("char[" . ($count * $structSize) . "]");
-        $pCount = $ffi->new("uint32_t");
-        $pCount->cdata = $count;
-
-        $res = $ffi->ez_db_get_record_vector(
-            $this->handle,
-            $tagId,
-            $tagName !== '' ? $tagName : null,
-            FFI::addr($buf),
-            FFI::addr($pCount),
-            $structSize,
-            $stripStr,
-            $includeDeleted
-        );
-
-        if ($res !== 0 || $pCount->cdata === 0) {
-            return [];
-        }
-
-        $actualCount = $pCount->cdata;
-        $rawBytes = FFI::string($buf, $actualCount * $structSize);
-        $records = [];
-        for ($i = 0; $i < $actualCount; $i++) {
-            $records[] = substr($rawBytes, $i * $structSize, $structSize);
-        }
-
-        return $records;
-    }
-
-    # --- Group C: Data Manipulation & Updates ---
-
-    public function append(string $csvData, int $recCount = 1, string $delimiter = ","): bool
-    {
-        return self::getFFI()->ez_db_append($this->handle, $csvData, $recCount, $delimiter) === 0;
-    }
-
-    public function rowReplace(string $csvData, int $rowId = 0, string $delimiter = ","): bool
-    {
-        $targetRow = ($rowId === 0) ? $this->getRecno() : $rowId;
-        return self::getFFI()->ez_db_row_replace($this->handle, $targetRow, $csvData, $delimiter) === 0;
-    }
-
-    public function insert(string $csvData, int $recCount = 1, string $delimiter = ","): bool
-    {
-        return self::getFFI()->ez_db_insert($this->handle, $csvData, $recCount, $delimiter) === 0;
-    }
-
-    public function replaceField(string $fieldname, float|int|string $value, int $rowId = 0): bool
-    {
-        $targetRow = ($rowId === 0) ? $this->getRecno() : $rowId;
-        [$valBuf, $ptr] = $this->encodeValToPtr($value);
-        return self::getFFI()->ez_db_replace($this->handle, $targetRow, $fieldname, $ptr) === 0;
-    }
-
-    /**
-     * Fetch raw byte payload at current position.
-     */
-    public function getRecord(int $bufferSize = 4096, bool $includeDeleted = false, int $tagId = 0, string $tagName = ''): string
-    {
-        $ffi = self::getFFI();
-        $buf = $ffi->new("char[{$bufferSize}]");
-        $res = $ffi->ez_db_get_record($this->handle, $tagId, $tagName !== '' ? $tagName : null, FFI::addr($buf), $bufferSize, $includeDeleted);
-
-        if ($res === 0) {
-            return FFI::string($buf, $bufferSize);
-        }
-        return "";
-    }
-
-    public function isDeleted(int $rowId = 0): bool
-    {
-        $targetRow = ($rowId === 0) ? $this->getRecno() : $rowId;
-        return self::getFFI()->ez_db_is_deleted($this->handle, $targetRow);
-    }
-
-    public function delete(int $rowId = 0): bool
-    {
-        $targetRow = ($rowId === 0) ? $this->getRecno() : $rowId;
-        return self::getFFI()->ez_db_delete($this->handle, $targetRow) === 0;
-    }
-
-    public function recall(int $rowId = 0): bool
-    {
-        $targetRow = ($rowId === 0) ? $this->getRecno() : $rowId;
-        return self::getFFI()->ez_db_recall($this->handle, $targetRow) === 0;
-    }
-
-    public function pack(string $tempPath = ""): bool
-    {
-        return self::getFFI()->ez_db_pack($this->handle, $tempPath !== '' ? $tempPath : null) === 0;
-    }
-
-    public function zap(): bool
-    {
-        return self::getFFI()->ez_db_zap($this->handle) === 0;
-    }
-
-    public function commit(): bool
-    {
-        return self::getFFI()->ez_db_commit($this->handle) === 0;
-    }
-
-    # --- Group C-2: High-Level Search APIs ---
-
-    public function seekByTag(string $tagName, array $values): bool
-    {
-        [$ptrArray, $keepAlive] = $this->buildVoidPtrArray($values);
-        return self::getFFI()->ez_db_seek_by_tag_array($this->handle, $tagName, $ptrArray) === 0;
-    }
-
-    public function seekByTagId(int $tagId, array $values): bool
-    {
-        [$ptrArray, $keepAlive] = $this->buildVoidPtrArray($values);
-        return self::getFFI()->ez_db_seek_by_tag_id_array($this->handle, $tagId, $ptrArray) === 0;
-    }
-
-    public function locate(string $fieldname, float|int|string $value, bool $partialMatch = false): bool
-    {
-        [$valBuf, $ptr] = $this->encodeValToPtr($value);
-        return self::getFFI()->ez_db_locate($this->handle, $fieldname, $ptr, $partialMatch) === 0;
-    }
-
-    # --- Group F: Index Management ---
-
-    public function createIndex(string $tagName, string $fieldsStr, bool $isUnique = false): bool
-    {
-        return self::getFFI()->ez_db_create_index($this->handle, $tagName, $fieldsStr, $isUnique) === 0;
-    }
-
-    public function mountIndex(string $edxPath, int $slotId): bool
-    {
-        return self::getFFI()->ez_db_mount_index($this->handle, $edxPath, $slotId) === 0;
-    }
-
-    public function purgeDuplicates(int $tagId, int $keepRowId): bool
-    {
-        return self::getFFI()->ez_db_purge_duplicates($this->handle, $tagId, $keepRowId) === 0;
-    }
-
-    public function extractDuplicates(int $tagId): bool
-    {
-        return self::getFFI()->ez_db_extract_duplicates($this->handle, $tagId) === 0;
-    }
-
-    # --- Group G: Debugging & Inspection ---
-
-    public function debugDumpWorkArea(): void
-    {
-        self::getFFI()->ez_db_dump_workarea($this->handle);
-    }
-
-    public function dumpRecord(string $rawPayload): void
-    {
-        $ffi = self::getFFI();
-        $len = strlen($rawPayload);
-        $buf = $ffi->new("char[{$len}]");
-        FFI::memcpy($buf, $rawPayload, $len);
-        $ffi->ez_db_dump_record($this->handle, FFI::addr($buf));
-    }
-
-    # --- Internal Helper Methods (Pointer Abstraction & Struct Conversion) ---
-
-    private static function convertRlViewDescToNative(RlViewDesc $desc): object
-    {
-        $ffi = self::getFFI();
-
         $cDesc = $ffi->new("EZ_RL_VIEW_DESC");
-
-        // Relation Name
-        $relNameLen = strlen($desc->relationName) + 1;
-        $cRelName = $ffi->new("char[{$relNameLen}]", false);
-        FFI::memcpy($cRelName, $desc->relationName, strlen($desc->relationName));
-        $cDesc->relation_name = FFI::cast("char*", FFI::addr($cRelName));
-
+        $cDesc->relation_name = $desc->relationName;
         $cDesc->join_mode = $desc->joinMode;
 
-        // Bound EBF Handles
+        // 綁定 EBF Handles
         $ebfCount = count($desc->ebfHandles);
+        $cHArray = $ffi->new("u64[{$ebfCount}]");
+        foreach ($desc->ebfHandles as $i => $hVal) {
+            $cHArray[$i] = $hVal;
+        }
+        $cDesc->h_ebf_array = FFI::addr($cHArray[0]);
         $cDesc->ebf_count = $ebfCount;
-        if ($ebfCount > 0) {
-            $cEbfArray = $ffi->new("uint64_t[{$ebfCount}]", false);
-            foreach ($desc->ebfHandles as $i => $h) {
-                $cEbfArray[$i] = $h;
-            }
-            $cDesc->h_ebf_array = FFI::cast("uint64_t*", FFI::addr($cEbfArray[0]));
-        }
 
-        // Projection Nodes
+        // 綁定 Projections
         $nodeCount = count($desc->nodes);
+        $cNodes = $ffi->new("EZ_RL_NODE_DESC[{$nodeCount}]");
+        foreach ($desc->nodes as $i => $n) {
+            $cNodes[$i]->ebf_index = $n->ebfIndex;
+            FFI::memcpy($cNodes[$i]->field_name, substr($n->fieldName, 0, 51), strlen(substr($n->fieldName, 0, 51)));
+            FFI::memcpy($cNodes[$i]->alias_name, substr($n->aliasName, 0, 51), strlen(substr($n->aliasName, 0, 51)));
+        }
+        $cDesc->nodes = FFI::addr($cNodes[0]);
         $cDesc->node_count = $nodeCount;
-        if ($nodeCount > 0) {
-            $cNodes = $ffi->new("EZ_RL_NODE_DESC[{$nodeCount}]", false);
-            foreach ($desc->nodes as $i => $node) {
-                $cNodes[$i]->ebf_index = $node->ebfIndex;
-                FFI::memcpy($cNodes[$i]->field_name, substr($node->fieldName, 0, 51), strlen(substr($node->fieldName, 0, 51)));
-                FFI::memcpy($cNodes[$i]->alias_name, substr($node->aliasName, 0, 51), strlen(substr($node->aliasName, 0, 51)));
-            }
-            $cDesc->nodes = FFI::cast("EZ_RL_NODE_DESC*", FFI::addr($cNodes[0]));
-        }
 
-        // Relation Links
+        // 綁定 Links
         $linkCount = count($desc->links);
-        $cDesc->link_count = $linkCount;
-        if ($linkCount > 0) {
-            $cLinks = $ffi->new("EZ_RL_LINK_DESC[{$linkCount}]", false);
-            foreach ($desc->links as $i => $link) {
-                $cLinks[$i]->parent_ebf_index = $link->parentEbfIndex;
-                $cLinks[$i]->child_ebf_index = $link->childEbfIndex;
-                $fkCount = count($link->parentFkOffsets);
-                $cLinks[$i]->fk_field_count = $fkCount;
-                for ($f = 0; $f < $fkCount && $f < 8; $f++) {
-                    $cLinks[$i]->parent_fk_offsets[$f] = $link->parentFkOffsets[$f];
-                    $cLinks[$i]->parent_fk_lens[$f] = $link->parentFkLens[$f];
-                }
-                FFI::memcpy($cLinks[$i]->child_tag_name, substr($link->childTagName, 0, 47), strlen(substr($link->childTagName, 0, 47)));
+        $cLinks = $ffi->new("EZ_RL_LINK_DESC[{$linkCount}]");
+        foreach ($desc->links as $i => $l) {
+            $cLinks[$i]->parent_ebf_index = $l->parentEbfIndex;
+            $cLinks[$i]->child_ebf_index = $l->childEbfIndex;
+            $cLinks[$i]->fk_field_count = count($l->parentFkOffsets);
+            for ($k = 0; $k < 8; $k++) {
+                $cLinks[$i]->parent_fk_offsets[$k] = $l->parentFkOffsets[$k] ?? 0;
+                $cLinks[$i]->parent_fk_lens[$k] = $l->parentFkLens[$k] ?? 0;
             }
-            $cDesc->links = FFI::cast("EZ_RL_LINK_DESC*", FFI::addr($cLinks[0]));
+            FFI::memcpy($cLinks[$i]->child_tag_name, substr($l->childTagName, 0, 47), strlen(substr($l->childTagName, 0, 47)));
         }
+        $cDesc->links = FFI::addr($cLinks[0]);
+        $cDesc->link_count = $linkCount;
 
-        return $cDesc;
+        $hRel = $ffi->ez_rl_build_view(FFI::addr($cDesc));
+        if ($hRel === 0) {
+            throw new RuntimeException("Failed to build relation view: {$desc->relationName} | " . self::lastError());
+        }
+        return $hRel;
     }
 
-    private function encodeValToPtr(float|int|string $v): array
+    public function destroyRelationView(int $hRel): int
     {
-        $ffi = self::getFFI();
-
-        if (is_string($v)) {
-            $len = strlen($v) + 1;
-            $buf = $ffi->new("char[{$len}]", false);
-            FFI::memcpy($buf, $v, strlen($v));
-            return [$buf, FFI::cast("void*", FFI::addr($buf))];
-        } elseif (is_int($v)) {
-            $buf = $ffi->new("int64_t", false);
-            $buf->cdata = $v;
-            return [$buf, FFI::cast("void*", FFI::addr($buf))];
-        } elseif (is_float($v)) {
-            $buf = $ffi->new("double", false);
-            $buf->cdata = $v;
-            return [$buf, FFI::cast("void*", FFI::addr($buf))];
-        }
-
-        throw new InvalidArgumentException("Unsupported type for FFI conversion: " . gettype($v));
+        return self::getFFI()->ez_rl_destroy_view($hRel);
     }
 
-    private function buildVoidPtrArray(array $values): array
+    public function saveRelationFile(RlViewDesc $desc, string $erlPath): int
     {
         $ffi = self::getFFI();
-        $count = count($values);
-        $ptrArray = $ffi->new("void*[{$count}]");
-        $keepAlive = [];
+        $cDesc = $ffi->new("EZ_RL_VIEW_DESC");
+        $cDesc->relation_name = $desc->relationName;
+        $cDesc->join_mode = $desc->joinMode;
 
-        foreach ($values as $i => $v) {
-            [$buf, $ptr] = $this->encodeValToPtr($v);
-            $keepAlive[] = $buf;
-            $ptrArray[$i] = $ptr;
+        $ebfCount = count($desc->ebfHandles);
+        $cHArray = $ffi->new("u64[{$ebfCount}]");
+        foreach ($desc->ebfHandles as $i => $hVal) $cHArray[$i] = $hVal;
+        $cDesc->h_ebf_array = FFI::addr($cHArray[0]);
+        $cDesc->ebf_count = $ebfCount;
+
+        $nodeCount = count($desc->nodes);
+        $cNodes = $ffi->new("EZ_RL_NODE_DESC[{$nodeCount}]");
+        foreach ($desc->nodes as $i => $n) {
+            $cNodes[$i]->ebf_index = $n->ebfIndex;
+            FFI::memcpy($cNodes[$i]->field_name, substr($n->fieldName, 0, 51), strlen(substr($n->fieldName, 0, 51)));
+            FFI::memcpy($cNodes[$i]->alias_name, substr($n->aliasName, 0, 51), strlen(substr($n->aliasName, 0, 51)));
+        }
+        $cDesc->nodes = FFI::addr($cNodes[0]);
+        $cDesc->node_count = $nodeCount;
+
+        $linkCount = count($desc->links);
+        $cLinks = $ffi->new("EZ_RL_LINK_DESC[{$linkCount}]");
+        foreach ($desc->links as $i => $l) {
+            $cLinks[$i]->parent_ebf_index = $l->parentEbfIndex;
+            $cLinks[$i]->child_ebf_index = $l->childEbfIndex;
+            $cLinks[$i]->fk_field_count = count($l->parentFkOffsets);
+            for ($k = 0; $k < 8; $k++) {
+                $cLinks[$i]->parent_fk_offsets[$k] = $l->parentFkOffsets[$k] ?? 0;
+                $cLinks[$i]->parent_fk_lens[$k] = $l->parentFkLens[$k] ?? 0;
+            }
+            FFI::memcpy($cLinks[$i]->child_tag_name, substr($l->childTagName, 0, 47), strlen(substr($l->childTagName, 0, 47)));
+        }
+        $cDesc->links = FFI::addr($cLinks[0]);
+        $cDesc->link_count = $linkCount;
+
+        return $ffi->ez_rl_save_view_file(FFI::addr($cDesc), $erlPath);
+    }
+
+    public function loadRelationFile(string $erlPath, array $ebfHandles): int
+    {
+        $ffi = self::getFFI();
+        $ebfCount = count($ebfHandles);
+        $cHArray = $ffi->new("u64[{$ebfCount}]");
+        foreach ($ebfHandles as $i => $hVal) {
+            $cHArray[$i] = $hVal;
         }
 
-        return [FFI::addr($ptrArray[0]), $keepAlive];
+        $hRel = $ffi->ez_rl_load_view_file($erlPath, FFI::addr($cHArray[0]), $ebfCount);
+        if ($hRel === 0) {
+            throw new RuntimeException("Failed to load relation view file: {$erlPath} | " . self::lastError());
+        }
+        return $hRel;
     }
 }
