@@ -16,7 +16,7 @@ import '../../../services/ez_dbengine.dart';
 import '../../../theme/app_theme.dart';
 import '../../../toolbox/ez_notification.dart';
 import '../../../toolbox/language.dart';
-import '../../desktop/desktop_main_page.dart';
+import '../../../toolbox/ebf_tab_context.dart';
 
 /// Model representing a table field definition
 class TableFieldItem {

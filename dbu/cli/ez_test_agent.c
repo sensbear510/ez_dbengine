@@ -4,12 +4,41 @@
 #include "ez_def.h"
 #include "ez_engine_loader.h"
 
-// 引用 ez_shell.c 裡的符號與分派函式
+#ifdef _WIN32
+    #ifndef strcasecmp
+        #define strcasecmp _stricmp
+    #endif
+#endif
+
+// 引用 dbu_shell.c 裡的符號與分派函式
 extern void parse_and_dispatch(char* line);
-extern void load_ez_engine_symbols(LibHandle lib);
+extern int load_ez_engine_symbols(const char* lib_path);
 extern LibHandle g_engine_lib;
-// 宣告引用 dbu_shell.c 的查詢函式
-extern u64 get_workarea_handle_by_name(const char* filename);
+extern int get_workarea_handle_by_name(const char* filename);
+
+// 定義與 dbu_shell.c 對齊的結構
+typedef struct {
+    int index;
+    unsigned long long handle;
+    char filename[256];
+    u32 active_tag_id;
+    char active_tag_name[64];
+} ShellWorkArea;
+
+extern ShellWorkArea g_work_areas[];
+
+void run_test_step(const char* test_desc, const char* cmd_line) {
+    printf("\n=======================================================\n");
+    printf(" [TEST AGENT] -> %s\n", test_desc);
+    printf(" Command Line : %s\n", cmd_line);
+    printf("=======================================================\n");
+    
+    char buffer[1024];
+    strncpy(buffer, cmd_line, sizeof(buffer) - 1);
+    buffer[sizeof(buffer) - 1] = '\0';
+
+    parse_and_dispatch(buffer);
+}
 
 /**
  * test_and_dump_erl_relation
@@ -18,7 +47,7 @@ extern u64 get_workarea_handle_by_name(const char* filename);
  */
 void test_and_dump_erl_relation(void) {
     printf("\n=======================================================\n");
-    printf(" [ERL AGENT EXEC] Phase 5: Build Relation View & Dump Data\n");
+    printf(" [ERL AGENT EXEC] Phase: Build Relation View & Dump Data\n");
     printf("=======================================================\n");
 
     if (!ez.ez_rl_build_view || !ez.ez_rl_get_record_vector) {
@@ -30,8 +59,16 @@ void test_and_dump_erl_relation(void) {
         ez.ez_rl_mgr_init();
     }
 
-    u64 h_master = get_workarea_handle_by_name("master.ebf");
-    u64 h_child  = get_workarea_handle_by_name("child.ebf");
+    int slot_master = get_workarea_handle_by_name("master.ebf");
+    int slot_child  = get_workarea_handle_by_name("child.ebf");
+
+    if (slot_master == -1 || slot_child == -1) {
+        printf("  [Error] Failed to resolve DB slots for master.ebf or child.ebf\n");
+        return;
+    }
+
+    u64 h_master = g_work_areas[slot_master].handle;
+    u64 h_child  = g_work_areas[slot_child].handle;
 
     if (h_master == 0 || h_child == 0) {
         printf("  [Error] Failed to resolve DB handles (Master: 0x%llX, Child: 0x%llX)\n",
@@ -41,12 +78,24 @@ void test_and_dump_erl_relation(void) {
 
     u64 ebfs[] = { h_master, h_child };
 
-    EZ_RL_NODE_DESC nodes[] = {
-        { 0, "dept_id",   "dept_id"   },
-        { 0, "dept_name", "dept_name" },
-        { 1, "emp_id",    "emp_id"    },
-        { 1, "emp_name",  "emp_name"  }
-    };
+    EZ_RL_NODE_DESC nodes[4];
+    memset(nodes, 0, sizeof(nodes));
+
+    nodes[0].ebf_index = 0;
+    strncpy((char*)nodes[0].field_name, "dept_id", 51);
+    strncpy((char*)nodes[0].alias_name, "dept_id", 51);
+
+    nodes[1].ebf_index = 0;
+    strncpy((char*)nodes[1].field_name, "dept_name", 51);
+    strncpy((char*)nodes[1].alias_name, "dept_name", 51);
+
+    nodes[2].ebf_index = 1;
+    strncpy((char*)nodes[2].field_name, "emp_id", 51);
+    strncpy((char*)nodes[2].alias_name, "emp_id", 51);
+
+    nodes[3].ebf_index = 1;
+    strncpy((char*)nodes[3].field_name, "emp_name", 51);
+    strncpy((char*)nodes[3].alias_name, "emp_name", 51);
 
     EZ_RL_LINK_DESC links[1];
     memset(&links[0], 0, sizeof(EZ_RL_LINK_DESC));
@@ -55,7 +104,7 @@ void test_and_dump_erl_relation(void) {
     links[0].fk_field_count       = 1;
     links[0].parent_fk_offsets[0] = 0;
     links[0].parent_fk_lens[0]    = 4;
-    strncpy(links[0].child_tag_name, "idx_dept", sizeof(links[0].child_tag_name) - 1);
+    strncpy((char*)links[0].child_tag_name, "idx_dept", sizeof(links[0].child_tag_name) - 1);
 
     EZ_RL_VIEW_DESC desc;
     memset(&desc, 0, sizeof(EZ_RL_VIEW_DESC));
@@ -68,9 +117,7 @@ void test_and_dump_erl_relation(void) {
     desc.links         = links;
     desc.link_count    = sizeof(links) / sizeof(links[0]);
 
-    /* ================================================================= */
-    /* TEST 1: LEFT JOIN Verification                                    */
-    /* ================================================================= */
+    /* TEST 1: LEFT JOIN Verification */
     printf("\n  >>> [1/3] Testing LEFT JOIN (Preserve Unmatched Master) <<<\n");
     u64 h_left_view = ez.ez_rl_build_view(&desc);
     if (h_left_view != 0) {
@@ -91,9 +138,7 @@ void test_and_dump_erl_relation(void) {
         ez.ez_rl_destroy_view(h_left_view);
     }
 
-    /* ================================================================= */
-    /* TEST 2: INNER JOIN Verification                                   */
-    /* ================================================================= */
+    /* TEST 2: INNER JOIN Verification */
     printf("\n  >>> [2/3] Testing INNER JOIN (Filter Out Unmatched Records) <<<\n");
     desc.join_mode = EZ_RL_JOIN_INNER;
     u64 h_inner_view = ez.ez_rl_build_view(&desc);
@@ -115,9 +160,7 @@ void test_and_dump_erl_relation(void) {
         ez.ez_rl_destroy_view(h_inner_view);
     }
 
-    /* ================================================================= */
-    /* TEST 3: ERL File Save & Load Persistence                          */
-    /* ================================================================= */
+    /* TEST 3: ERL File Save & Load Persistence */
     printf("\n  >>> [3/3] Testing ERL File Persistence (Save & Load) <<<\n");
     desc.join_mode = EZ_RL_JOIN_LEFT;
     const char* erl_file = "v_dept_emp.erl";
@@ -146,25 +189,11 @@ void test_and_dump_erl_relation(void) {
     }
 }
 
-void run_test_step(const char* test_desc, const char* cmd_line) {
-    printf("\n=======================================================\n");
-    printf(" [ERL AGENT RUNNING] -> %s\n", test_desc);
-    printf(" Command Line        : %s\n", cmd_line);
-    printf("=======================================================\n");
-    
-    char buffer[1024];
-    strncpy(buffer, cmd_line, sizeof(buffer) - 1);
-    buffer[sizeof(buffer) - 1] = '\0';
-
-    parse_and_dispatch(buffer);
-}
-
 int main(void) {
     printf("\n  +---------------------------------------------------+\n");
-    printf("  | EZ-Shell Master-Child ERL Relation Test Agent     |\n");
+    printf("  | EZ-Shell Comprehensive CLI Command Test Agent     |\n");
     printf("  +---------------------------------------------------+\n\n");
 
-    // 🎯 關鍵修復 1：必須先動態載入 ez_dbengine 模組！
     #ifdef _WIN32
         const char* lib_name = "ez_dbengine.dll";
     #elif __APPLE__
@@ -174,52 +203,134 @@ int main(void) {
     #endif
 
     printf("Loading engine library [%s] for Test Agent...\n", lib_name);
-    g_engine_lib = LOAD_LIB(lib_name);
-    if (!g_engine_lib) {
+    if (load_ez_engine_symbols(lib_name) != 0) {
         printf("FATAL: Failed to load dynamic library '%s'. Please check file path.\n", lib_name);
         return 1;
     }
-    load_ez_engine_symbols(g_engine_lib);
 
-    if (!ez.ez_db_create || (!ez.ez_db_open && !ez.ez_db_use)) {
-        printf("FATAL: Core API symbols (ez_db_create/ez_db_open/ez_db_use) could not be resolved!\n");
-        return 1;
-    }
+    /* ================================================================= */
+    /* PHASE 1: 資料表建立與結構操作測試                                   */
+    /* ================================================================= */
+    run_test_step("1-1. 建立 Master 主表", "CREATE TABLE master.ebf (dept_id C(4), dept_name C(20))");
+    run_test_step("1-2. 建立 Child 子表", "CREATE TABLE child.ebf (emp_id C(4), dept_id C(4), emp_name C(15))");
+    run_test_step("1-3. 建立獨立測試表", "CREATE TABLE staff.ebf (id N(4), name C(20), salary N(8,2))");
 
-    // --- Phase 1: 建立 Master 主表與 Child 子表 ---
-    run_test_step("1. 建立 Master 主表", "CREATE TABLE master.ebf (dept_id C(4), dept_name C(20))");
-    run_test_step("2. 建立 Child 子表", "CREATE TABLE child.ebf (emp_id C(4), dept_id C(4), emp_name C(15))");
+    /* ================================================================= */
+    /* PHASE 2: 資料庫開啟 (USE / OPEN) 與 工作區切換 (SELECT) 測試       */
+    /* ================================================================= */
+    run_test_step("2-1. 開啟 Master 主表", "USE master.ebf");
+    run_test_step("2-2. 開啟 Child 子表", "USE child.ebf");
+    run_test_step("2-3. 使用 OPEN 指令別名開啟 staff.ebf", "OPEN staff.ebf");
+    run_test_step("2-4. 檢視當前所有開啟的 WorkAreas", "SHOW DB");
+    run_test_step("2-5. 切換回 staff 資料庫", "SELECT staff.ebf");
+    run_test_step("2-6. 檢視 staff 表的欄位結構 (FDT)", "SHOW SCHEMA");
 
-    // --- Phase 2: 開啟雙表並建立 Child 索引 ---
-    run_test_step("3. 開啟 Master 表", "USE master.ebf");
-    run_test_step("4. 開啟 Child 表", "USE child.ebf");
+    /* ================================================================= */
+    /* PHASE 3: 資料寫入 (APPEND / ROWREPLACE) 與 讀取/檢視 (SHOW) 測試    */
+    /* ================================================================= */
+    run_test_step("3-1. 新增第 1 筆員工 (APPEND)", "APPEND \"1001,Alice,55000.00\"");
+    run_test_step("3-2. 新增第 2 筆員工 (APPEND)", "APPEND \"1002,Bob,62000.00\"");
+    run_test_step("3-3. 新增第 3 筆員工 (APPEND)", "APPEND \"1003,Charlie,71000.00\"");
+    run_test_step("3-4. 新增第 4 筆員工 (APPEND)", "APPEND \"1004,David,48000.00\"");
+    run_test_step("3-5. 提交寫入至磁碟 (COMMIT)", "COMMIT");
+    run_test_step("3-6. 查詢總筆數 (TOTAL/LASTREC)", "TOTAL");
+    run_test_step("3-7. 顯示目前游標所在記錄資料", "SHOW RECORD");
 
-    // 替 Child 表建立關聯用的索引
-    run_test_step("5. 替 Child 建立 dept_id 索引", "CREATE INDEX idx_dept ON child (dept_id)");    
+    /* ================================================================= */
+    /* PHASE 4: 游標導航測試 (TOP, BOTTOM, SKIP, GOTO, RECNO, BOF, EOF)   */
+    /* ================================================================= */
+    run_test_step("4-1. 移動到第一筆 (TOP)", "TOP");
+    run_test_step("4-2. 檢查目前筆數 (RECNO)", "RECNO");
+    run_test_step("4-3. 檢查 BOF 旗標", "BOF");
+    run_test_step("4-4. 向下移動 2 筆 (SKIP 2)", "SKIP 2");
+    run_test_step("4-5. 檢查目前筆數 (RECNO)", "RECNO");
+    run_test_step("4-6. 移動到最後一筆 (BOTTOM)", "BOTTOM");
+    run_test_step("4-7. 檢查目前筆數 (RECNO)", "RECNO");
+    run_test_step("4-8. 嘗試在末筆向下 (SKIP 1) 觸發 EOF", "SKIP 1");
+    run_test_step("4-9. 檢查 EOF 旗標", "EOF");
+    run_test_step("4-10. 直接跳至第 2 筆 (GOTO 2)", "GOTO 2");
+    run_test_step("4-11. 顯示第 2 筆內容", "SHOW RECORD");
 
-    // --- Phase 3: 寫入測試關聯資料 ---
-    run_test_step("6. 切回 Master 並寫入部門資料", "SELECT master.ebf");
-    run_test_step("7. 寫入部門 A", "APPEND \"D01,研發部\"");
-    run_test_step("8. 寫入部門 B", "APPEND \"D02,業務部\"");
-    run_test_step("8-1. 寫入未匹配部門 C", "APPEND \"D03,財務部\""); // 👈 用於檢驗 LEFT vs INNER JOIN
+    /* ================================================================= */
+    /* PHASE 5: 單欄修改 (REPLACE) 與 全行替換 (ROWREPLACE) 測試          */
+    /* ================================================================= */
+    run_test_step("5-1. 修改欄位 salary (REPLACE)", "REPLACE salary 65000.00");
+    run_test_step("5-2. 檢視修改後的記錄", "SHOW RECORD");
+    run_test_step("5-3. 全行置換 (ROWREPLACE)", "ROWREPLACE \"1002,Robert,66000.00\"");
+    run_test_step("5-4. 檢視全行置換後的記錄", "SHOW RECORD");
 
-    run_test_step("9. 切換至 Child 並寫入員工資料", "SELECT child.ebf");
-    run_test_step("10. 寫入員工 1 (屬於 D01)", "APPEND \"E001,D01,張三\"");
-    run_test_step("11. 寫入員工 2 (屬於 D01)", "APPEND \"E002,D01,李四\"");
-    run_test_step("12. 寫入員工 3 (屬於 D02)", "APPEND \"E003,D02,王五\"");
+    /* ================================================================= */
+    /* PHASE 6: 軟刪除 (DELETE)、復原 (RECALL) 與 實體壓緊 (PACK) 測試     */
+    /* ================================================================= */
+    run_test_step("6-1. 刪除目前記錄 (DELETE)", "DELETE");
+    run_test_step("6-2. 復原目前刪除記錄 (RECALL)", "RECALL");
+    run_test_step("6-3. 再次刪除目前記錄 (DELETE)", "DELETE");
+    run_test_step("6-4. 實體移除刪除筆數 (PACK)", "PACK");
+    run_test_step("6-5. 檢查 PACK 後的總筆數 (TOTAL)", "TOTAL");
 
-    // --- Phase 4: 測試關聯檢視 (ERL) 的建立與 SEEK 聯動 ---
-    run_test_step("13. 切回 Master 準備進行關聯定位", "SELECT master.ebf");
-    run_test_step("14. 建立 Master 索引", "CREATE INDEX idx_did ON master (dept_id) UNIQUE");
-    run_test_step("15. 搜尋 Master 的 D01 部門", "SEEK idx_did D01");
-    run_test_step("16. 確認 Master 定位成功 (RECNO)", "RECNO");
+    /* ================================================================= */
+    /* PHASE 7: 建立索引與多軌道 ORDER (ID / Name / Natural) 測試        */
+    /* ================================================================= */
+    run_test_step("7-1. 建立 name 欄位升冪索引", "CREATE INDEX idx_name ON staff (name)");
+    run_test_step("7-2. 檢視資料表所有 EDX 索引 (SHOW TAGS)", "SHOW TAGS");
+    run_test_step("7-3. 查詢目前 ORDER 狀態", "ORDER");
+    run_test_step("7-4. 透過 Slot ID 切換至索引 1 (ORDER 1)", "ORDER 1");
+    run_test_step("7-5. 索引順序移至首筆 (TOP)", "TOP");
+    run_test_step("7-6. 顯示當前索引下的首筆記錄 (應按字母排序)", "SHOW RECORD");
+    run_test_step("7-7. 切換回實體順序 (ORDER 0)", "ORDER 0");
+    run_test_step("7-8. 實體順序移至首筆 (TOP)", "TOP");
+    run_test_step("7-9. 顯示實體順序下的首筆記錄", "SHOW RECORD");
+    run_test_step("7-10. 透過 Tag Name 切換索引 (ORDER idx_name)", "ORDER idx_name");
+    run_test_step("7-11. 驗證 Tag Name 切換後的狀態", "ORDER");
 
-    // --- Phase 5: 真正執行 ERL View 建立與資料 Dump ---
-    test_and_dump_erl_relation(); // 👈 換成實體 API 呼叫與表格 Dump
+    /* ================================================================= */
+    /* PHASE 8: 查詢定位測試 (LOCATE 與 SEEK)                            */
+    /* ================================================================= */
+    run_test_step("8-1. 使用 SEEK 快速查詢 Bob (Robert)", "SEEK idx_name Robert");
+    run_test_step("8-2. 檢查 FOUND 旗標", "FOUND");
+    run_test_step("8-3. 顯示 SEEK 命中後的記錄", "SHOW RECORD");
+    run_test_step("8-4. 切回實體順序 (ORDER 0)", "ORDER 0");
+    run_test_step("8-5. 移到首筆準備 LOCATE", "TOP");
+    run_test_step("8-6. 使用 LOCATE 循序搜尋 name=Alice", "LOCATE name Alice");
+    run_test_step("8-7. 檢查 LOCATE 是否命中 (FOUND)", "FOUND");
+    run_test_step("8-8. 顯示 LOCATE 命中後的記錄", "SHOW RECORD");
 
-    // --- Phase 6: 清理環境 ---
-    run_test_step("17. 關閉所有資料庫", "CLOSE");
-    run_test_step("18. 結束測試代理", "EXIT");
+    /* ================================================================= */
+    /* PHASE 9: 清理 staff 表 (CLOSE / ZAP)                              */
+    /* ================================================================= */
+    run_test_step("9-1. 抹除 staff 表中所有資料 (ZAP)", "ZAP");
+    run_test_step("9-2. 檢查 ZAP 後筆數 (TOTAL)", "TOTAL");
+    run_test_step("9-3. 關閉 staff 表 (CLOSE)", "CLOSE staff.ebf");
+
+    /* ================================================================= */
+    /* PHASE 10: 原有 Master-Child 關聯視圖 (ERL) 完整測試流程           */
+    /* ================================================================= */
+    run_test_step("10-1. 替 Child 建立 dept_id 索引", "SELECT child.ebf");
+    run_test_step("10-2. 建立 Child 關聯索引", "CREATE INDEX idx_dept ON child (dept_id)");
+
+    run_test_step("10-3. 切回 Master 並寫入部門資料", "SELECT master.ebf");
+    run_test_step("10-4. 寫入部門 A", "APPEND \"D01,研發部\"");
+    run_test_step("10-5. 寫入部門 B", "APPEND \"D02,業務部\"");
+    run_test_step("10-6. 寫入未匹配部門 C (檢驗 JOIN)", "APPEND \"D03,財務部\"");
+
+    run_test_step("10-7. 切換至 Child 並寫入員工資料", "SELECT child.ebf");
+    run_test_step("10-8. 寫入員工 1 (屬於 D01)", "APPEND \"E001,D01,張三\"");
+    run_test_step("10-9. 寫入員工 2 (屬於 D01)", "APPEND \"E002,D01,李四\"");
+    run_test_step("10-10. 寫入員工 3 (屬於 D02)", "APPEND \"E003,D02,王五\"");
+
+    run_test_step("10-11. 切回 Master 準備進行關聯定位", "SELECT master.ebf");
+    run_test_step("10-12. 建立 Master 索引", "CREATE INDEX idx_did ON master (dept_id) UNIQUE");
+    run_test_step("10-13. 搜尋 Master 的 D01 部門", "SEEK idx_did D01");
+    run_test_step("10-14. 確認 Master 定位成功 (RECNO)", "RECNO");
+
+    // 真正執行 ERL View 建立與驗證
+    test_and_dump_erl_relation();
+
+    /* ================================================================= */
+    /* PHASE 11: 系統清理與安全退出                                       */
+    /* ================================================================= */
+    run_test_step("11-1. 關閉剩餘所有資料庫", "CLOSE");
+    run_test_step("11-2. 退出測試代理 (EXIT)", "EXIT");
 
     return 0;
 }

@@ -94,6 +94,7 @@ extension EzFieldListNative on List<EzField> {
 
     // End marker: name[0] = 0
     mapArray[length].name[0] = 0;
+    mapArray[length].offset = currentOffset;
 
     return mapArray;
   }
@@ -302,6 +303,13 @@ typedef EzDbGetRecordVector = int Function(
 typedef NativeEzDbGetFdt = Pointer<EzFieldMap> Function(Uint64 h);
 typedef EzDbGetFdt = Pointer<EzFieldMap> Function(int h);
 
+// Error Diagnostics & Introspection Native Signatures
+typedef NativeEzErrStr = Pointer<Utf8> Function(Int32 status);
+typedef EzErrStr = Pointer<Utf8> Function(int status);
+
+typedef NativeEzLastError = Pointer<Utf8> Function();
+typedef EzLastError = Pointer<Utf8> Function();
+
 // Relation Subsystem Native Signatures
 typedef NativeEzRlMgrInit = Int32 Function();
 typedef EzRlMgrInit = int Function();
@@ -465,6 +473,10 @@ class EzDB {
   late int Function(int, int) _ezDbExtractDuplicates;
   late void Function(int, Pointer<Void>) _ezDbDumpRecord;
 
+  // --- Error Diagnostics & Introspection ---
+  late EzErrStr _ezErrStr;
+  late EzLastError _ezLastError;
+
   // --- Group F: Indexing and Vectorized Access ---
   late EzDbGetRecordVector _ezDbGetRecordVector;
   late EzDbGetFdt _ezDbGetFdt;
@@ -585,6 +597,10 @@ class EzDB {
       'ez_db_dump_record',
     );
 
+    // Error Diagnostics & Introspection API
+    _ezErrStr = _lib.lookupFunction<NativeEzErrStr, EzErrStr>('ez_errstr');
+    _ezLastError = _lib.lookupFunction<NativeEzLastError, EzLastError>('ez_last_error');
+
     // Group F
     _ezDbGetRecordVector = _lib.lookupFunction<NativeEzDbGetRecordVector, EzDbGetRecordVector>(
       'ez_db_get_record_vector',
@@ -606,6 +622,28 @@ class EzDB {
   // =====================================================================
   // 🚀 [5. High-Level Public APIs]
   // =====================================================================
+
+  // --- Error Diagnostics & Introspection ---
+  String errStr(int status) {
+    final ptr = _ezErrStr(status);
+    if (ptr == nullptr) return 'Unknown engine error';
+    return ptr.toDartString();
+  }
+
+  String lastError() {
+    final ptr = _ezLastError();
+    if (ptr == nullptr) return '';
+    return ptr.toDartString();
+  }
+
+  String getDetailedError(int status) {
+    final dyn = lastError();
+    final desc = errStr(status);
+    if (dyn.isNotEmpty) {
+      return '[$desc] $dyn (Code: $status)';
+    }
+    return '[$desc] (Code: $status)';
+  }
 
   int ioInit({int mode = -1, int slotCount = 0, int blockSize = 0}) => _ezIoInit(mode, slotCount, blockSize);
 
@@ -721,10 +759,11 @@ class EzDB {
   bool seekByName(int handle, String tagName, List<String> keys) {
     return using((arena) {
       final tagPtr = tagName.toNativeUtf8(allocator: arena);
-      final ptrArray = arena<Pointer<Void>>(keys.length);
+      final ptrArray = arena<Pointer<Void>>(keys.length + 1);
       for (var i = 0; i < keys.length; i++) {
         ptrArray[i] = keys[i].toNativeUtf8(allocator: arena).cast<Void>();
       }
+      ptrArray[keys.length] = nullptr;
       return _ezDbSeekByTagNameArray(handle, tagPtr, ptrArray) == 0;
     });
   }
@@ -742,10 +781,11 @@ class EzDB {
 
   bool seekById(int handle, int tagId, List<String> keys) {
     return using((arena) {
-      final ptrArray = arena<Pointer<Void>>(keys.length);
+      final ptrArray = arena<Pointer<Void>>(keys.length + 1);
       for (var i = 0; i < keys.length; i++) {
         ptrArray[i] = keys[i].toNativeUtf8(allocator: arena).cast<Void>();
       }
+      ptrArray[keys.length] = nullptr;
       return _ezDbSeekByTagIdArray(handle, tagId, ptrArray) == 0;
     });
   }

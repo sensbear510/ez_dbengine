@@ -17,8 +17,9 @@ import '../../toolbox/ez_notification.dart';
 import '../../toolbox/ez_output.dart';
 import '../../toolbox/language.dart';
 import '../../toolbox/toolbox.dart';
+import '../../toolbox/ebf_tab_context.dart';
 import '../desktop/desktop_main_page.dart';
-import '../desktop/widgets/about_dialog_panel.dart';
+import '../../toolbox/widgets/about_dialog_panel.dart';
 
 class PadMainPage extends StatefulWidget {
   static const String routeName = '/pad_main';
@@ -78,6 +79,16 @@ class _PadMainPageState extends State<PadMainPage> {
       (EbfTabContext tab) => tab.strId == m_strActiveTabId,
       orElse: () => m_listTabs.first,
     );
+  }
+
+  /// 是否處於 EDX Tag 索引導航模式
+  bool get m_bIsTagActive => m_strCurrentSearchMode.startsWith('Seek');
+
+  /// 取得當前作用中的 tag_id (1 ~ 8)；若為 Locate/Natural 模式則傳 0
+  int get m_iCurrentTagId {
+    if (!m_bIsTagActive) return 0;
+    final int iSlot = m_activeTab?.iActiveSlotIndex ?? m_iActiveSlotIndex;
+    return (iSlot >= 0 && iSlot < 8) ? (iSlot + 1) : 0;
   }
 
   int get m_iActiveTabIndex {
@@ -313,17 +324,46 @@ class _PadMainPageState extends State<PadMainPage> {
   void _switchEdxSlot(int iSlotNum) {
     if (iSlotNum < 1 || iSlotNum > 8) return;
     final int iSlotIndex = iSlotNum - 1;
+
     setState(() {
       final int iCurrentActive = m_activeTab?.iActiveSlotIndex ?? m_iActiveSlotIndex;
       final bool bIsCurrentlyActive = (iCurrentActive == iSlotIndex) && m_strCurrentSearchMode.startsWith('Seek');
+
       if (bIsCurrentlyActive) {
+        // 點擊已選取 Tag -> 退回 Locate (Natural EBF 物理序)
         m_strCurrentSearchMode = 'Locate';
+        if (m_activeTab != null) {
+          m_activeTab!.iActiveSlotIndex = -1;
+        }
       } else {
-        if (m_activeTab != null) m_activeTab!.iActiveSlotIndex = iSlotIndex;
+        // 啟動指定 EDX Tag
+        if (m_activeTab != null) {
+          m_activeTab!.iActiveSlotIndex = iSlotIndex;
+        }
         m_iActiveSlotIndex = iSlotIndex;
         m_strCurrentSearchMode = 'Seek [$iSlotNum]';
       }
+
+      // 🌟 關鍵：清空舊排序快取、重置行號與捲軸，觸發依新 EDX 排序重新載入 200 筆
+      _clearDataBuffer();
+      m_iSelectedRowIndex = 0;
+      m_iCurrentRecNo = 1;
+      if (m_scrollControllerVertical.hasClients) {
+        m_scrollControllerVertical.jumpTo(0.0);
+      }
+      if (m_scrollControllerVerticalFrozen.hasClients) {
+        m_scrollControllerVerticalFrozen.jumpTo(0.0);
+      }
     });
+
+    // 同步 C 引擎游標回到首筆 (gotop 帶入當前 tagId)
+    if (m_activeTab != null && m_activeTab!.iHandle != 0) {
+      m_dbService.goTop(
+        iHandle: m_activeTab!.iHandle,
+        tagId: m_iCurrentTagId,
+      );
+    }
+    _updateStatusBarMetrics();
   }
 
   void _executeSeek({bool bSeekNext = true}) {
@@ -353,7 +393,7 @@ class _PadMainPageState extends State<PadMainPage> {
       if (iSlotIndex >= 0 && iSlotIndex < lstTags.length) {
         final String strTagName = lstTags[iSlotIndex].name;
         if (m_dbService.seekByName(strTagName, <String>[strSeekKey], iHandle: iHandle)) {
-          final int iFoundRecNo = m_dbService.getRecNo(iHandle: iHandle);
+          final int iFoundRecNo = m_dbService.getRecNo(iHandle: iHandle, tagId: 0, tagName: strTagName);
           if (iFoundRecNo > 0) _jumpToRowId(iFoundRecNo);
         }
       }
@@ -374,14 +414,27 @@ class _PadMainPageState extends State<PadMainPage> {
 
   void _selectRowAndSyncEngine(int iRowIndex, {int? iColIndex}) {
     if (m_activeTab == null || m_activeTab!.iHandle == 0) return;
-    final int iTargetRecNo = iRowIndex + 1;
+    final int iHandle = m_activeTab!.iHandle;
+    final int tagId = m_iCurrentTagId;
+    final int iTargetTrackPos = iRowIndex + 1;
+
+    // 1. 定位到當前軌道的第 N 個節點
+    m_dbService.goTo(
+      iTargetTrackPos,
+      iHandle: iHandle,
+      tagId: tagId,
+    );
+
+    // 2. 向 C 引擎取得該節點映射的真實 EBF 實體列號
+    final int iRealRowId = m_dbService.getRecNo(iHandle: iHandle, tagId: tagId);
+
     setState(() {
       m_iSelectedRowIndex = iRowIndex;
       if (iColIndex != null) m_iSelectedColIndex = iColIndex;
-      m_iCurrentRecNo = iTargetRecNo;
+      m_iCurrentRecNo = iRealRowId; // 🌟 狀態列顯示正確的實體列號
       m_iEditingRowIndex = null;
     });
-    m_dbService.goTo(iTargetRecNo, iHandle: m_activeTab!.iHandle);
+
     _updateStatusBarMetrics();
   }
 
@@ -446,12 +499,15 @@ class _PadMainPageState extends State<PadMainPage> {
       });
       return;
     }
+
+    final int tagId = m_iCurrentTagId;
+
     setState(() {
-      m_iTotalRecs = m_dbService.getRecordCount(iHandle: iHandle);
+      m_iTotalRecs = m_dbService.getLastRec(iHandle: iHandle, tagId: tagId);
       m_iCurrentRecNo = (m_iTotalRecs > 0) ? (m_iSelectedRowIndex + 1) : 0;
       m_iDeletedCount = m_dbService.getDeleteCount(iHandle: iHandle);
-      m_bIsBof = (m_iSelectedRowIndex <= 0);
-      m_bIsEof = (m_iTotalRecs > 0 && m_iSelectedRowIndex >= m_iTotalRecs - 1);
+      m_bIsBof = m_dbService.isBof(iHandle: iHandle, tagId: tagId);
+      m_bIsEof = m_dbService.isEof(iHandle: iHandle, tagId: tagId);
     });
   }
 
@@ -484,13 +540,21 @@ class _PadMainPageState extends State<PadMainPage> {
   void _ensureRowBufferedOptimized(int iTargetRowIndex) {
     final EbfTabContext? activeTab = m_activeTab;
     if (activeTab == null || activeTab.iHandle == 0) return;
+
     final int iRecNo = iTargetRowIndex + 1;
     if (m_mapRowCache.containsKey(iTargetRowIndex)) return;
 
     Future.microtask(() {
       if (m_mapRowCache.containsKey(iTargetRowIndex)) return;
+
       final int iHandle = activeTab.iHandle;
-      final int iTotalRecs = m_dbService.getRecordCount(iHandle: iHandle);
+      final int tagId = m_iCurrentTagId; // 擇一傳入 tagId (1~8 或 0)
+
+      // 取得當前軌道的總記錄數 (Tag 模式為 node_count，Natural 為 total_recs)
+      final int iTotalRecs = m_dbService.getLastRec(
+        iHandle: iHandle,
+        tagId: tagId,
+      );
       if (iRecNo > iTotalRecs) return;
 
       final List<EzField> lstFdt = m_dbService.getFdt(iHandle: iHandle);
@@ -502,25 +566,47 @@ class _PadMainPageState extends State<PadMainPage> {
 
       final int iStartRec = iRecNo;
       final int iCountToFetch = (iStartRec + kChunkSize - 1 > iTotalRecs) ? (iTotalRecs - iStartRec + 1) : kChunkSize;
+
       if (iCountToFetch <= 0) return;
 
-      m_dbService.goTo(iStartRec, iHandle: iHandle);
-      final List<EzRecordReader> lstReaders = m_dbService.readRecordVector(iCount: iCountToFetch, iHandle: iHandle);
+      // 🌟 1. 定位游標：定位至該 Tag 幾何的第 iStartRec 個節點 (1-based)
+      m_dbService.goTo(
+        iStartRec,
+        iHandle: iHandle,
+        tagId: tagId,
+      );
+
+      // 🌟 2. 向量拉取：C 引擎內部自 EDX 讀出 RowID 並散佈讀取 EBF 組裝出有序切片
+      final List<EzRecordReader> lstReaders = m_dbService.readRecordVector(
+        iCount: iCountToFetch,
+        iHandle: iHandle,
+        tagId: tagId,
+      );
+
       final List<VectorFieldInfo> lstLayout = _computeVectorLayout(lstFdt);
 
       for (int iIdx = 0; iIdx < lstReaders.length; iIdx++) {
-        final int iCurrentRecNo = iStartRec + iIdx;
-        final int iRowIdx = iCurrentRecNo - 1;
+        final int iCurrentTrackIndex = iStartRec + iIdx;
+        final int iRowIdx = iCurrentTrackIndex - 1;
         final EzRecordReader reader = lstReaders[iIdx];
-        final bool bIsZap = m_dbService.isDeleted(iCurrentRecNo, iHandle);
-        final List<String> lstValues = lstLayout.map((info) => _extractVectorFieldValue(reader, info)).toList();
+
+        // 取得該節點對應的 EBF 實體 RowID (用於刪除狀態與 replace 辨識)
+        m_dbService.goTo(iCurrentTrackIndex, iHandle: iHandle, tagId: tagId);
+        final int iPhysicalRowId = m_dbService.getRecNo(iHandle: iHandle, tagId: tagId);
+        final bool bIsZap = m_dbService.isDeleted(iPhysicalRowId, iHandle);
+
+        final List<String> lstValues = lstLayout.map((VectorFieldInfo info) {
+          return _extractVectorFieldValue(reader, info);
+        }).toList();
 
         m_mapRowCache[iRowIdx] = <String, dynamic>{
-          'iRecNo': iCurrentRecNo,
+          'iRecNo': iPhysicalRowId, // 真正 EBF 實體列號
+          'iTrackPos': iCurrentTrackIndex, // 當前 Key 排序下的序號 (1, 2, 3...)
           'bIsZap': bIsZap,
           'values': lstValues,
         };
       }
+
       m_notifierBufferUpdate.value++;
     });
   }

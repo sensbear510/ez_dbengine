@@ -44,7 +44,8 @@ import '../../../theme/app_theme.dart';
 import '../../../toolbox/ez_notification.dart';
 import '../../../toolbox/ez_output.dart';
 import '../../../toolbox/language.dart';
-import '../../desktop/desktop_main_page.dart';
+import '../../../toolbox/ebf_tab_context.dart';
+
 
 /// Model for field projection check items
 class RlFieldProjectionItem {
@@ -144,6 +145,72 @@ class _BuildRelationViewState extends State<BuildRelationView> {
     m_gridFocusNode.dispose();
     _destroyActiveRelationView();
     super.dispose();
+  }
+
+  /// 統一處理 Relation DataGrid 游標導航與 Master EBF 游標同步
+  void _navigateRelationRowSelection({
+    bool? bMoveDown,
+    bool bToHome = false,
+    bool bToEnd = false,
+  }) {
+    if (!m_bIsViewActive || m_iTotalRelationRecords <= 0) return;
+    if (m_selectedMasterTab == null || m_selectedMasterTab!.iHandle == 0) return;
+
+    final int iMasterHandle = m_selectedMasterTab!.iHandle;
+    final String strMasterTag = m_selectedMasterTagName ?? '';
+
+    int iTargetIndex = m_iSelectedRelationRowIndex;
+
+    if (bToHome) {
+      iTargetIndex = 0;
+    } else if (bToEnd) {
+      iTargetIndex = m_iTotalRelationRecords - 1;
+    } else if (bMoveDown != null) {
+      if (bMoveDown) {
+        if (iTargetIndex < m_iTotalRelationRecords - 1) {
+          iTargetIndex++;
+        }
+      } else {
+        if (iTargetIndex > 0) {
+          iTargetIndex--;
+        }
+      }
+    }
+
+    if (iTargetIndex != m_iSelectedRelationRowIndex || bToHome || bToEnd) {
+      setState(() {
+        m_iSelectedRelationRowIndex = iTargetIndex;
+      });
+
+      // 🌟 同步 C 引擎 Master EBF 游標 (1-based)，並帶入當前選用的 Master Tag
+      m_dbService.goTo(
+        iTargetIndex + 1,
+        iHandle: iMasterHandle,
+        tagName: strMasterTag,
+      );
+
+      // 確保載入對應 Chunk 並保持可見
+      _ensureRowBuffered(iTargetIndex);
+      _ensureRowVisible(iTargetIndex);
+    }
+  }
+
+  /// 點選列時同步 C 引擎 Master 游標
+  void _selectRelationRow(int index) {
+    if (m_selectedMasterTab != null && m_selectedMasterTab!.iHandle != 0) {
+      final String strMasterTag = m_selectedMasterTagName ?? '';
+      m_dbService.goTo(
+        index + 1,
+        iHandle: m_selectedMasterTab!.iHandle,
+        tagName: strMasterTag,
+      );
+    }
+    setState(() {
+      m_iSelectedRelationRowIndex = index;
+    });
+    if (m_gridFocusNode.canRequestFocus) {
+      m_gridFocusNode.requestFocus();
+    }
   }
 
   void _clearDataBuffer() {
@@ -261,7 +328,12 @@ class _BuildRelationViewState extends State<BuildRelationView> {
       final int startRecNo = startRowIndex + 1;
 
       // 2. Position Master EBF physical cursor so C-engine relation iterator aligns at startRecNo
-      m_dbService.goTo(startRecNo, iHandle: iMasterHandle);
+
+      m_dbService.goTo(
+        startRecNo,
+        iHandle: iMasterHandle,
+        tagName: m_selectedMasterTagName ?? '',
+      );
 
       // 3. Compute total stitched record payload size from active field projections
       final List<RlFieldProjectionItem> selectedItems = m_listProjections.where((i) => i.isSelected).toList();
@@ -999,45 +1071,52 @@ class _BuildRelationViewState extends State<BuildRelationView> {
 
                       // DataGrid Container
                       Expanded(
-                        child: Focus(
-                          focusNode: m_gridFocusNode,
-                          onKeyEvent: (FocusNode node, KeyEvent event) {
-                            if (event is KeyDownEvent || event is KeyRepeatEvent) {
-                              if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-                                if (m_iSelectedRelationRowIndex < m_iTotalRelationRecords - 1) {
-                                  setState(() {
-                                    m_iSelectedRelationRowIndex++;
-                                  });
-                                  _ensureRowVisible(m_iSelectedRelationRowIndex);
-                                }
-                                return KeyEventResult.handled;
-                              } else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-                                if (m_iSelectedRelationRowIndex > 0) {
-                                  setState(() {
-                                    m_iSelectedRelationRowIndex--;
-                                  });
-                                  _ensureRowVisible(m_iSelectedRelationRowIndex);
-                                }
-                                return KeyEventResult.handled;
-                              } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                                if (m_scrollH.hasClients) {
-                                  final double target = (m_scrollH.offset + 140.0).clamp(0.0, m_scrollH.position.maxScrollExtent);
-                                  m_scrollH.animateTo(target, duration: const Duration(milliseconds: 100), curve: Curves.easeOut);
-                                }
-                                return KeyEventResult.handled;
-                              } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                                if (m_scrollH.hasClients) {
-                                  final double target = (m_scrollH.offset - 140.0).clamp(0.0, m_scrollH.position.maxScrollExtent);
-                                  m_scrollH.animateTo(target, duration: const Duration(milliseconds: 100), curve: Curves.easeOut);
-                                }
-                                return KeyEventResult.handled;
-                              }
+                          child: Focus(
+                        focusNode: m_gridFocusNode,
+                        onKeyEvent: (FocusNode node, KeyEvent event) {
+                          if (event is KeyDownEvent || event is KeyRepeatEvent) {
+                            final key = event.logicalKey;
+
+                            // 🔽 向下
+                            if (key == LogicalKeyboardKey.arrowDown) {
+                              _navigateRelationRowSelection(bMoveDown: true);
+                              return KeyEventResult.handled;
                             }
-                            return KeyEventResult.ignored;
-                          },
-                          child: _buildRelationDataGrid(theme, craftsmanColors),
-                        ),
-                      ),
+                            // 🔼 向上
+                            if (key == LogicalKeyboardKey.arrowUp) {
+                              _navigateRelationRowSelection(bMoveDown: false);
+                              return KeyEventResult.handled;
+                            }
+                            // 🛫 Home (跳至第一筆)
+                            if (key == LogicalKeyboardKey.home) {
+                              _navigateRelationRowSelection(bToHome: true);
+                              return KeyEventResult.handled;
+                            }
+                            // 🛬 End (跳至最後一筆)
+                            if (key == LogicalKeyboardKey.end) {
+                              _navigateRelationRowSelection(bToEnd: true);
+                              return KeyEventResult.handled;
+                            }
+                            // ⏩ 水平平移
+                            if (key == LogicalKeyboardKey.arrowRight) {
+                              if (m_scrollH.hasClients) {
+                                final double target = (m_scrollH.offset + 140.0).clamp(0.0, m_scrollH.position.maxScrollExtent);
+                                m_scrollH.animateTo(target, duration: const Duration(milliseconds: 100), curve: Curves.easeOut);
+                              }
+                              return KeyEventResult.handled;
+                            }
+                            if (key == LogicalKeyboardKey.arrowLeft) {
+                              if (m_scrollH.hasClients) {
+                                final double target = (m_scrollH.offset - 140.0).clamp(0.0, m_scrollH.position.maxScrollExtent);
+                                m_scrollH.animateTo(target, duration: const Duration(milliseconds: 100), curve: Curves.easeOut);
+                              }
+                              return KeyEventResult.handled;
+                            }
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        child: _buildRelationDataGrid(theme, craftsmanColors),
+                      )),
                     ],
                   ),
           ),
@@ -1143,14 +1222,7 @@ class _BuildRelationViewState extends State<BuildRelationView> {
                                 : (index.isEven ? theme.cardColor : theme.scaffoldBackgroundColor);
 
                             return InkWell(
-                              onTap: () {
-                                setState(() {
-                                  m_iSelectedRelationRowIndex = index;
-                                });
-                                if (m_gridFocusNode.canRequestFocus) {
-                                  m_gridFocusNode.requestFocus();
-                                }
-                              },
+                              onTap: () => _selectRelationRow(index),
                               child: Container(
                                 height: kRowHeight,
                                 decoration: BoxDecoration(

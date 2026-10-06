@@ -7,6 +7,7 @@
  *    flutter run -d macos          # Flutter macoOs 原生桌面版
  * =================================================================
  */
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'stress_runner.dart';
 
@@ -48,6 +49,29 @@ class _StressDashboardScreenState extends State<StressDashboardScreen> {
     });
   }
 
+  /// 清除當前工作目錄下所有的 .ebf 與 .edx 實體檔案
+  Future<void> _cleanResidualDbFiles() async {
+    try {
+      final currentDir = Directory.current;
+      final entities = currentDir.listSync(followLinks: false);
+      for (final entity in entities) {
+        if (entity is File) {
+          final path = entity.path.toLowerCase();
+          if (path.endsWith('.ebf') || path.endsWith('.edx')) {
+            try {
+              entity.deleteSync();
+              _addLog("[CLEAN] 已清理遺留檔案: ${entity.uri.pathSegments.last}");
+            } catch (err) {
+              _addLog("[WARN] 無法刪除檔案 ${entity.path}: $err");
+            }
+          }
+        }
+      }
+    } catch (e) {
+      _addLog("[WARN] 掃描工作目錄清理檔案失敗: $e");
+    }
+  }
+
   void _startTest() async {
     setState(() {
       _isRunning = true;
@@ -56,6 +80,9 @@ class _StressDashboardScreenState extends State<StressDashboardScreen> {
     });
 
     try {
+      // 壓測開始前，強制徹底清除目前目錄下的所有 .ebf 與 .edx 檔案
+      await _cleanResidualDbFiles();
+
       final report = await StressRunner.runFullStressTest(_csvPathController.text, _addLog);
       setState(() {
         _lastReport = report;
@@ -116,7 +143,6 @@ class _StressDashboardScreenState extends State<StressDashboardScreen> {
               ),
             ),
             const SizedBox(height: 16),
-
             if (_lastReport != null)
               Row(
                 children: [
@@ -125,9 +151,7 @@ class _StressDashboardScreenState extends State<StressDashboardScreen> {
                   _buildMetricCard("整體 TPS", "${_lastReport!.tps.toStringAsFixed(2)} /s", Colors.greenAccent),
                 ],
               ),
-
             const SizedBox(height: 16),
-
             Expanded(
               child: Card(
                 color: Colors.black87,

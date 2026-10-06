@@ -353,6 +353,10 @@ The newly introduced GUI management suite **`ezDBUtility`** integrates database 
 | **Schema & Tag Management** | <img src="docs/dbu_gui_en04.png" width="220" /> | Visually edit `EZ_FIELD_NODE` field types and multiple EDX index Tags. |
 | **Relation Studio (View Builder)** | <img src="docs/dbu_gui_en05.png" width="220" /> | Declarative JOIN condition builder with custom vector projections and `.ERL` export support. |
 | **Data Grid Entity Editor** | <img src="docs/dbu_gui_en03.png" width="220" /> | Supports fast location with `Ctrl+F`, row-level deletion (DEL), and highlight views. |
+|  |  |  |
+| **Web Schema Designer** | <img src="docs/dbu_web02.png" width="220" /> | Visually edit `EZ_FIELD_NODE` field types and multiple EDX index Tags . |
+| **Web Relation Studio** | <img src="docs/dbu_web03.png" width="220" /> | Declarative JOIN condition builder with custom vector projections and `.ERL` export support. |
+| **Main Editor** | <img src="docs/dbu_web01.png" width="220" /> | Supports fast location with `Ctrl+F`, row-level deletion (DEL), and highlight views. |
 
 ---
 
@@ -415,7 +419,7 @@ A major pain point in traditional file-based databases is frequent index corrupt
 * **Linux / Android:** Supports cutting-edge `io_uring`, with backward compatibility for `epoll` and `AIO`.
 * **macOS / iOS:** Supports `kqueue` and `POSIX aio`.
 
-Through a **64-Slot Ring Buffer** and a **Lock-free atomic polling mechanism**, it achieves non-blocking data throughput, pushing local data processing speeds to hardware limits.
+Through a **Adaptive 16–256 Slot Dynamic Ring Buffer** and a **Lock-free atomic polling mechanism**, it achieves non-blocking data throughput, pushing local data processing speeds to hardware limits.
 
 
 
@@ -473,10 +477,10 @@ This engine's API design is highly optimized for physical C-level operations. Th
 ### 📂 1. Database & Workspace Management
 | Function (API)    | Functional Correspondence         | Description                                                                                   |
 | :---              | :---                              | :---                                                                                          |
-| `ez_dbcreate`     | `CREATE`                          | Initializes a new EBF database with a specialized 4K physical header.                         |
-| `ez_dbuse`        | `USE`                             | Opens a database and automatically mounts up to 8 shadow indices with power-failure recovery. |
-| `ez_dbclose`      | `CLOSE`                           | Safely closes active workspaces and releases index handles to prevent resource leaks.         |
-| `ez_dbclose_all`  | `CLOSE ALL`                       | Safely closes all active workspaces and releases index handles to prevent resource leaks.     |
+| `ez_db_create`    | `CREATE`                          | Initializes a new EBF database with a specialized 4K physical header.                         |
+| `ez_db_use`       | `USE`                             | Opens a database and automatically mounts up to 8 shadow indices with power-failure recovery. |
+| `ez_db_close`     | `CLOSE`                           | Safely closes active workspaces and releases index handles to prevent resource leaks.         |
+| `ez_db_close_all` | `CLOSE ALL`                       | Safely closes all active workspaces and releases index handles to prevent resource leaks.     |
 
 ### 🧭 2. Cursor Navigation
 Designed for ultra-low latency row-scanning, utilizing 16 physical WorkArea slots.
@@ -484,10 +488,10 @@ Designed for ultra-low latency row-scanning, utilizing 16 physical WorkArea slot
 
 | Function (API)    | Functional Correspondence         | Description                                                                   |
 | :---              | :---                              | :---                                                                          |
-| `ez_dbgotop`      | `GO TOP`                          | Moves the cursor to the first record in the table.                            |
-| `ez_dbgobottom`   | `GO BOTTOM`                       | Moves the cursor to the last record in the table.                             |
-| `ez_dbskip`       | `SKIP n`                          | Moves the cursor forward or backward by `n` records.                          |
-| `ez_dbgoto`       | `GOTO n`                          | Performs absolute positioning to a specific Physical Record Number (RecNo).   |
+| `ez_db_gotop`     | `GO TOP`                          | Moves the cursor to the first record in the table.                            |
+| `ez_db_gobottom`  | `GO BOTTOM`                       | Moves the cursor to the last record in the table.                             |
+| `ez_db_skip`      | `SKIP n`                          | Moves the cursor forward or backward by `n` records.                          |
+| `ez_db_goto`      | `GOTO n`                          | Performs absolute positioning to a specific Physical Record Number (RecNo).   |
 | `ez_db_eof`       | `EOF()`                           | Returns true if the cursor has reached the End of File.                       |
 | `ez_db_bof`       | `BOF()`                           | Returns true if the cursor has reached the Beginning of File.                 |
 | `ez_db_recno`     | `RECNO()`                         | Retrieves the current Physical Record Number (RecNo).                         |
@@ -499,24 +503,24 @@ All read and write operations are protected by **Physical Fingerprints**, ensuri
 
 | Function (API)        | Functional Correspondence         | Description                                                                                               |
 | :---                  | :---                              | :---                                                                                                      | 
-| `ez_dbseek_by_tag`    | `SEEK`                            | High-speed O(log N) search by specifying an EDX TagName directly, bypassing the need for manual `SELECT`. |
-| `ez_dbseek_by_tag_id` | `SEEK`                            | High-speed O(log N) search by specifying an EDX TagID directly, bypassing the need for manual `SELECT`.   |
-| `ez_dbappend`         | `APPEND BLANK`                    | Appends a new record with write-protection against missing indices and automated Hash packaging.          |
-| `ez_dbreplace`        | `REPLACE`                         | Updates the content of a specific field and triggers a **Fingerprint Recast**.                            |
-| `ez_dbrowreplace`     | `REPLACE`                         | Updates an entire record and triggers a **Fingerprint Recast**.                                           |
+| `ez_db_seek_by_tag`   | `SEEK`                            | High-speed O(log N) search by specifying an EDX TagName directly, bypassing the need for manual `SELECT`. |
+| `ez_db_seek_by_tag_id`| `SEEK`                            | High-speed O(log N) search by specifying an EDX TagID directly, bypassing the need for manual `SELECT`.   |
+| `ez_db_append`        | `APPEND BLANK`                    | Appends a new record with write-protection against missing indices and automated Hash packaging.          |
+| `ez_db_replace`       | `REPLACE`                         | Updates the content of a specific field and triggers a **Fingerprint Recast**.                            |
+| `ez_db_rowreplace`    | `REPLACE`                         | Updates an entire record and triggers a **Fingerprint Recast**.                                           |
 | `ez_get_record`       | `Scatter Memvar`                  | Retrieves raw user data with built-in Hash interception defense.                                          |
-| `ez_dbdelete`         | `DELETE`                          | Performs logical deletion by marking the MSB of the `_row_id`.                                            |
-| `ez_dbrecall`         | `RECALL`                          | Performs logical undeletion by marking the MSB of the `_row_id`.                                            |
+| `ez_db_delete`        | `DELETE`                          | Performs logical deletion by marking the MSB of the `_row_id`.                                            |
+| `ez_db_recall`        | `RECALL`                          | Performs logical undeletion by marking the MSB of the `_row_id`.                                            |
 | `ez_dbget_batch_alloc`| `N/A`                             | Vectorized batch delivery; extracts large volumes of matching data with 1% sampling validation.           |
 
 ### 🏗️ 4. Schema Evolution & Maintenance
 
 | Function (API)        | Functional Correspondence         | Description                                                                                                       |
 | :---                  | :---                              | :---                                                                                                              |
-| `ez_dbalter`          | `MODIFY STRUCTURE`                | Dynamically modifies field structures. Automatically determines lightweight rename or heavyweight reorganization. |
-| `ez_dbpack`           | `PACK`                            | Physically removes logically deleted records and compacts the database file.                                      |
+| `ez_db_alter`         | `MODIFY STRUCTURE`                | Dynamically modifies field structures. Automatically determines lightweight rename or heavyweight reorganization. |
+| `ez_db_pack`          | `PACK`                            | Physically removes logically deleted records and compacts the database file.                                      |
 | `ez_db_reconstruct`   | `N/A`                             | Core engine reconstructor; manages data migration, offset re-mapping, and synchronized index regeneration.        |
-| `ez_dbcommit`         | `COMMIT`                          | Forces a synchronized "jet" write (fsync) of modified 4K headers to physical storage.                             |
+| `ez_db_commit`        | `COMMIT`                          | Forces a synchronized "jet" write (fsync) of modified 4K headers to physical storage.                             |
 
 
 ### 🗂️ 5. Indexing & `.edx` Physical Alignment
@@ -531,8 +535,8 @@ Each index node (Node) has a fixed length of `Key_Length + 8 Bytes`:
 
 | Function (API)        | Functional Correspondence         | Description                                                                   |
 | :---                  | :---                              | :---                                                                          |
-| `ez_dbcreate_index`   | `INDEX ON`                        | **Tree Creation**: Scans .ebf, sorts keys in memory, and writes to .edx.      |
-| `ez_dbreindex`        | `REINDEX`                         | **Self-Healing**: Rescans .ebf to rebuild all .edx files from scratch.        |
+| `ez_db_create_index`  | `INDEX ON`                        | **Tree Creation**: Scans .ebf, sorts keys in memory, and writes to .edx.      |
+| `ez_db_reindex`       | `REINDEX`                         | **Self-Healing**: Rescans .ebf to rebuild all .edx files from scratch.        |
 
 ---
 

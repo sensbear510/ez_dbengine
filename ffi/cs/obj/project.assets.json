@@ -1,11 +1,12 @@
 {
   "version": 3,
   "targets": {
-    "net9.0": {}
+    "net8.0": {},
+    "net8.0/win-x64": {}
   },
   "libraries": {},
   "projectFileDependencyGroups": {
-    "net9.0": []
+    "net8.0": []
   },
   "packageFolders": {
     "C:\\Users\\user\\.nuget\\packages\\": {},
@@ -14,9 +15,9 @@
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "C:\\Users\\user\\work\\ez_dbengine\\ffi\\cs\\cs.csproj",
-      "projectName": "cs",
-      "projectPath": "C:\\Users\\user\\work\\ez_dbengine\\ffi\\cs\\cs.csproj",
+      "projectUniqueName": "C:\\Users\\user\\work\\ez_dbengine\\ffi\\cs\\ez_stress_master.csproj",
+      "projectName": "ez_stress_master",
+      "projectPath": "C:\\Users\\user\\work\\ez_dbengine\\ffi\\cs\\ez_stress_master.csproj",
       "packagesPath": "C:\\Users\\user\\.nuget\\packages\\",
       "outputPath": "C:\\Users\\user\\work\\ez_dbengine\\ffi\\cs\\obj\\",
       "projectStyle": "PackageReference",
@@ -29,7 +30,7 @@
         "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
       ],
       "originalTargetFrameworks": [
-        "net9.0"
+        "net8.0"
       ],
       "sources": {
         "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
@@ -37,8 +38,8 @@
         "https://api.nuget.org/v3/index.json": {}
       },
       "frameworks": {
-        "net9.0": {
-          "targetAlias": "net9.0",
+        "net8.0": {
+          "targetAlias": "net8.0",
           "projectReferences": {}
         }
       },
@@ -55,8 +56,8 @@
       "SdkAnalysisLevel": "9.0.100"
     },
     "frameworks": {
-      "net9.0": {
-        "targetAlias": "net9.0",
+      "net8.0": {
+        "targetAlias": "net8.0",
         "imports": [
           "net461",
           "net462",
@@ -74,6 +75,11 @@
           }
         },
         "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.101/PortableRuntimeIdentifierGraph.json"
+      }
+    },
+    "runtimes": {
+      "win-x64": {
+        "#import": []
       }
     }
   }

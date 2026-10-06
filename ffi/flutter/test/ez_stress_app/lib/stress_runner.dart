@@ -4,7 +4,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:ffi';
-import 'ez_dbengine.dart'; // 引用你的 ez_dbengine.dart
+// ✅ 標準化 Package 載入
+import 'package:ez_dbengine/ez_dbengine.dart';
 
 // 壓測報告數據
 class StressReport {
@@ -38,15 +39,25 @@ void _ezAppendWorker(WorkerPayload payload) {
   // 每個 Isolate 建立一個 EzDB 實例來調用 FFI API
   final ezDb = EzDB();
   final stopwatch = Stopwatch()..start();
+  int errorCount = 0;
 
   for (final line in payload.lines) {
-    // 呼叫你的 append API (指定分隔符號為 CSV 的逗號 ",")
-    ezDb.append(payload.dbHandle, line, delimiter: ',');
+    // 呼叫 append API (指定分隔符號為 CSV 的逗號 ",") 並檢查狀態碼
+    final int st = ezDb.append(payload.dbHandle, line, delimiter: ',');
+    if (st != 0) {
+      errorCount++;
+      // 印出由 C 核心診斷系統回傳的精確錯誤描述
+      stderr.writeln('[Worker ${payload.threadId} Error] ${ezDb.getDetailedError(st)}');
+    }
   }
 
   stopwatch.stop();
 
-  payload.replyPort.send({'threadId': payload.threadId, 'elapsedMs': stopwatch.elapsedMicroseconds / 1000.0});
+  payload.replyPort.send({
+    'threadId': payload.threadId,
+    'elapsedMs': stopwatch.elapsedMicroseconds / 1000.0,
+    'errorCount': errorCount,
+  });
 }
 
 // --- 壓測主控制器 ---
@@ -93,18 +104,16 @@ class StressRunner {
     ];
 
     // 2. 建檔 ezDb.create
-    if (!File(testDb).existsSync()) {
-      log("[DEBUG] 建立 DB Schema: $testDb");
-      final status = ezDb.create(testDb, fields);
-      if (status != 0) {
-        throw Exception("ezDb.create 失敗，Status: $status");
-      }
+    log("[DEBUG] 建立 DB Schema: $testDb");
+    final status = ezDb.create(testDb, fields);
+    if (status != 0) {
+      throw Exception("ezDb.create 失敗: ${ezDb.getDetailedError(status)}");
     }
 
     // 3. 開檔 ezDb.use
     final dbHandle = ezDb.use(testDb, nullptr);
     if (dbHandle == 0) {
-      throw Exception("ezDb.use 開啟資料庫失敗");
+      throw Exception("ezDb.use 開啟資料庫失敗: ${ezDb.lastError()}");
     }
 
     ezDb.dumpWorkarea(dbHandle);
@@ -118,8 +127,8 @@ class StressRunner {
     final lines = await csvFile.readAsLines();
     if (lines.isEmpty) throw Exception("CSV 檔案內容為空");
 
-    // 跳過 CSV Header 列
-    final dataLines = lines.skip(1).toList();
+    // 跳過 CSV Header 列，並清理每行行尾可能殘留的換行空白
+    final dataLines = lines.skip(1).map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
     log("=== [4-Bucket Stress] 讀取 CSV 完成，共 ${dataLines.length} 筆 ===");
 
     final List<List<String>> buckets = List.generate(4, (_) => []);
@@ -167,19 +176,25 @@ class StressRunner {
     log("  │ 整體吞吐量 (TPS): ${overallTps.toStringAsFixed(2)} TPS");
     log("╚═══════════════════════════════════════════════════════════════════╝");
 
-    ezDb.commit(dbHandle);
+    final int commitSt = ezDb.commit(dbHandle);
+    if (commitSt != 0) {
+      log("[WARN] ezDb.commit 回傳非零狀態: ${ezDb.getDetailedError(commitSt)}");
+    }
 
     // 6. 建立 Tag 索引 (idx_code -> code)
     log("=== 建立 Tag 索引 (idx_code -> code) ===");
-    ezDb.createIndex(dbHandle, "idx_code", "code", isUnique: true);
+    final int idxSt = ezDb.createIndex(dbHandle, "idx_code", "code", isUnique: true);
+    if (idxSt != 0) {
+      log("[ERROR] createIndex 失敗: ${ezDb.getDetailedError(idxSt)}");
+    }
 
-    // 7. 搜尋 0050 並利用你寫的 EzRecordReader 解析內容
+    // 7. 搜尋 2330 並利用 EzRecordReader 解析內容
     log("=== 執行 seekByName 搜尋 '2330' ===");
     if (ezDb.seekByName(dbHandle, "idx_code", ["2330"])) {
       int count = 0;
 
       while (true) {
-        // 使用你的 EzRecordReader 直讀二進位 Buffer
+        // 使用 EzRecordReader 直讀二進位 Buffer
         final reader = ezDb.readRecord(dbHandle);
         if (reader == null) break;
 
@@ -196,6 +211,8 @@ class StressRunner {
         if (ezDb.skip(dbHandle, 1) != 0) break;
       }
       log(">>> 2330 滾動讀取完成，共找到: $count 筆記錄");
+    } else {
+      log("[INFO] 搜尋 2330 未找到符合的紀錄");
     }
 
     // 8. 關閉資料庫

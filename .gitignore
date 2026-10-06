@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # --- [1] C 核心編譯雜物 (Windows/Linux/CMake) ---
 build_win/
 build_linux/
@@ -47,3 +48,65 @@ Thumbs.db
 /*.csv
 /*.yaml
 /*.txt
+=======
+# --- [1] C 核心編譯雜物 (Windows/Linux/CMake) ---
+build_win/
+build_linux/
+build_android_arm64/
+.vscode/
+
+*.obj
+*.o
+#*.lib
+*.a
+#*.dll
+#*.so
+#*.exe
+*.pdb
+*.exp
+*.ilk
+*.suo
+*.ebf
+*.edx
+*.erl
+*.user
+.vs/
+.vscode/
+source/
+
+# --- [2] Flutter / Dart 專屬隔離 ---
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+ios/Flutter/Generated.xcconfig
+android/key.properties
+**/*.g.dart
+
+# --- [3] 專案暫存與 Log ---
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+/ai.md
+/clean_csv.py
+/*.lock
+/*.bat
+/*.sh
+/*.csv
+/*.yaml
+/*.txt
+/.metadata
+DEVELOP_TW.md
+DEVELOP.md
+CMakeLists.txt
+local.properties
+
+# GUI / Flutter 建置發布產物
+dbu/gui/run_win/
+dbu/gui/run_android/
+*.apk
+kernel_blob.bin
+>>>>>>> feat/ffi-dbu-dev

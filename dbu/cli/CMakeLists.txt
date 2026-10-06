@@ -3,7 +3,7 @@ project(ez_db_cli_shell C)
 
 set(CMAKE_C_STANDARD 11)
 
-# 依作業系統獨立指定輸出路徑
+# Specify the output path independently according to the operating system.
 if(WIN32)
     add_definitions(-D_CRT_SECURE_NO_WARNINGS)
     add_compile_options(/utf-8)
@@ -18,10 +18,10 @@ include_directories(
     ../../source
 )
 
-# 1. 互動式 Shell 執行檔 (ez_shell)
+# 1. Interactive Shell executable (ez_shell)
 add_executable(ez_shell dbu_shell.c)
 
-# 2. 自動化測試代理執行檔 (ez_test_agent)
+# 2. Automated test agent executable file (ez_test_agent)
 add_executable(ez_test_agent ez_test_agent.c dbu_shell.c)
 target_compile_definitions(ez_test_agent PRIVATE TEST_AGENT)
 

@@ -1,15 +1,12 @@
 /* =================================================================================
  * 📁 FILE: ez_stress_master.cpp
  * ---------------------------------------------------------------------------------
- * C++ Object-Oriented Multi-Threaded Stress Test Benchmark for ez_dbengine  
+ * C++ Shared-Instance Multi-Threaded Stress Test Benchmark for ez_dbengine  
  * ---------------------------------------------------------------------------------
  * MSVC Windows Build
  *  cl /std:c++17 /EHsc /O2 ez_stress_master.cpp ez_dbengine.cpp /I. /Fe:ez_stress_master.exe ez_engine.lib
- *  turn to project root run build_windows_android.bat built
  * ---------------------------------------------------------------------------------
  * Linux / macOS (GCC / Clang) Build
- * 
- * export LD_LIBRARY_PATH=.:$LD_LIBRARY_PATH
  *  g++ -std=c++17 -O3 ez_stress_master.cpp ez_dbengine.cpp \
  *    -I. -L. -lez_engine -lpthread \
  *    -o ez_stress_master
@@ -43,8 +40,10 @@ inline double get_elapsed_ms(Clock::time_point start, Clock::time_point end) {
     return std::chrono::duration<double, std::milli>(end - start).count();
 }
 
+// 併發任務桶：不再綁定單工 DB 物件，改為傳遞 Handle 與 Engine 引用
 struct ThreadBucket {
-    ez::EzDatabase* db{nullptr};
+    ez::EzDBEngine* engine{nullptr};
+    u64 handle{0};
     char (*lines)[LINE_BUF_SIZE]{nullptr};
     uint32_t line_count{0};
     uint32_t thread_id{0};
@@ -95,20 +94,22 @@ void dump_daily_record(const DAILY_RECORD* rec) {
     std::cout << "  ╚═══════════════════════════════════════════════════════════════════╝" << std::endl;
 }
 
+// 4-Worker 併發 Append：直接透過無狀態單例驅動寫入同一個 WorkArea Handle
 void ez_append_worker(ThreadBucket* bucket) {
-    if (!bucket || !bucket->db) return;
+    if (!bucket || !bucket->engine || bucket->handle == 0) return;
 
     auto ts = Clock::now();
 
     for (uint32_t i = 0; i < bucket->line_count; ++i) {
-        bucket->db->append_record(bucket->lines[i], 1, const_cast<char*>(","));
+        // 原子無鎖寫入，底層由 IOCP / io_uring 平行處理
+        bucket->engine->append(bucket->handle, bucket->lines[i], 1, ",");
     }
 
     auto te = Clock::now();
     bucket->elapsed_ms = get_elapsed_ms(ts, te);
 }
 
-void run_4bucket_stress_test(ez::EzDatabase& db, const std::string& csv_filename) {
+void run_4bucket_stress_test(ez::EzDBEngine& engine, u64 handle, const std::string& csv_filename) {
     std::ifstream fp(csv_filename);
     if (!fp.is_open()) {
         std::cerr << "[ERROR] Cannot open CSV file: " << csv_filename << std::endl;
@@ -117,7 +118,8 @@ void run_4bucket_stress_test(ez::EzDatabase& db, const std::string& csv_filename
 
     std::vector<ThreadBucket> buckets(NUM_THREADS);
     for (int i = 0; i < NUM_THREADS; ++i) {
-        buckets[i].db = &db;
+        buckets[i].engine = &engine;
+        buckets[i].handle = handle;
         buckets[i].line_count = 0;
         buckets[i].thread_id = i;
         buckets[i].elapsed_ms = 0.0;
@@ -157,7 +159,7 @@ void run_4bucket_stress_test(ez::EzDatabase& db, const std::string& csv_filename
         std::cout << "  ├─► Bucket [" << i << "] loaded with " << buckets[i].line_count << " records" << std::endl;
     }
 
-    std::cout << "=== [4-Bucket Stress] Spawning 4 Worker Threads for append_record ===" << std::endl;
+    std::cout << "=== [4-Bucket Stress] Spawning 4 Worker Threads for Shared-Instance append ===" << std::endl;
 
     auto total_start = Clock::now();
 
@@ -193,7 +195,7 @@ void run_4bucket_stress_test(ez::EzDatabase& db, const std::string& csv_filename
     std::cout << "  │ Overall Throughput     : " << std::setw(8) << std::fixed << std::setprecision(2) << ((total_records * 1000.0) / total_ms) << " TPS\n";
     std::cout << "╚═══════════════════════════════════════════════════════════════════╝" << std::endl;
 
-    db.commit();
+    engine.commit(handle);
 
     for (int i = 0; i < NUM_THREADS; ++i) {
         std::free(buckets[i].lines);
@@ -222,51 +224,75 @@ int main() {
         { {0},              0,  0, 0 }
     };
 
-    std::cout << "=== EDB 2.0 Physical Stress Test (C++ OO FFI Version) ===" << std::endl;
+    std::cout << "=== EDB 2.0 Physical Stress Test (Shared Instance C++ Version) ===" << std::endl;
+
+    // 取得全域單例驅動
+    ez::EzDBEngine& engine = ez::EzDBEngine::get_instance();
 
     if (!file_exists(TEST_DB)) {
-        if (!ez::EzDatabase::create_table(TEST_DB, fdt)) {
-            std::cerr << "[ERROR] ez_db_create failed!" << std::endl;
+        EZ_STATUS st = engine.create_table(TEST_DB, fdt);
+        if (st != EZ_SUCCESS) {
+            std::cerr << "[ERROR] create_table failed: " 
+                      << engine.get_detailed_error(st) << std::endl;
             return -1;
-        }
-    }
+        }    }
 
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
     try {
-        ez::EzDatabase db = ez::EzDatabase::open_table(TEST_DB);
+        // 使用同一組常駐 WorkArea Handle
+        u64 handle = engine.use(TEST_DB);
 
-        run_4bucket_stress_test(db, CSV_FILE);
+        run_4bucket_stress_test(engine, handle, CSV_FILE);
 
         auto idx_start = Clock::now();
-        bool idx_res = db.create_index("idx_code", "code", true);
-        auto idx_end = Clock::now();
+        EZ_STATUS idx_st = engine.create_index(handle, "idx_code", "code", true);
+        auto idx_end = Clock::now();        
 
-        std::cout << "<<< create_index | Res: " << (idx_res ? "SUCCESS" : "FAILED")
-                  << " | Time: " << std::fixed << std::setprecision(3) << get_elapsed_ms(idx_start, idx_end) << " ms\n";
+        std::cout << "<<< create_index | Res: " << (idx_st == EZ_SUCCESS ? "SUCCESS" : "FAILED");
+        if (idx_st != EZ_SUCCESS) {
+            std::cout << " (" << engine.get_detailed_error(idx_st) << ")";
+        }
+        std::cout << " | Time: " << std::fixed << std::setprecision(3) 
+                  << get_elapsed_ms(idx_start, idx_end) << " ms\n";
 
-        /* 索引 Seek 與循序提取：顯式帶入 tag_name = "idx_code" 進行順序讀取 */
-        if (db.seek_by_tag("idx_code", "2330")) {
+        /* 索引 Seek 與循序提取：顯式帶入 handle 與 tag_name = "idx_code" 進行順序讀取 */
+        EZ_STATUS seek_st = engine.seek_by_tag(handle, "idx_code", "2330");
+        if (seek_st == EZ_SUCCESS) {
             DAILY_RECORD buf;
             int count = 0;
-            uint32_t rec_size = db.get_record_size();
+            uint32_t rec_size = engine.get_record_size(handle);
 
             if (rec_size > 0) {
                 std::vector<char> record_payload(rec_size, '\0');
 
-                while (db.get_record(record_payload.data(), rec_size, false, 0, "idx_code")) {
+                while (engine.get_record(handle, record_payload.data(), rec_size, false, 0, "idx_code") == EZ_SUCCESS) {
+
+                    // 🔍 關鍵除錯 1：調用底層實體分析器，把這筆記錄的真實欄位切片印出來！
+                    engine.dump_record(handle, record_payload.data());
+
                     data_to_rec(record_payload.data(), &buf);
+                    // 🔍 關鍵除錯 2：印出實際解出來的 buf.code 內容與長度
+                    std::cout << ">>> Decoded Code: [" << std::string(buf.code, 12) << "]" 
+                      << " (Raw match check: " << std::strncmp(buf.code, "2330", 4) << ")" << std::endl;
+
                     if (std::strncmp(buf.code, "2330", 4) != 0) break;
 
                     dump_daily_record(&buf);
                     count++;
 
                     std::memset(record_payload.data(), 0, record_payload.size());
-                    if (!db.skip(1, 0, "idx_code")) break;
+                    if (!engine.skip(handle, 1, 0, "idx_code")) break;
                 }
                 std::cout << ">>> 2330 Rolling Read Count: " << count << std::endl;
             }
+        } else {
+            std::cout << "[INFO] Seek target not found: " 
+                      << engine.get_detailed_error(seek_st) << std::endl;
         }
+
+        // 測試完畢關閉 Handle
+        engine.close(handle);
 
     } catch (const std::exception& e) {
         std::cerr << "[EXCEPTION] " << e.what() << std::endl;
