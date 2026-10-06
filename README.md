@@ -42,6 +42,10 @@ The newly introduced GUI management suite **`ezDBUtility`** integrates database 
 | **Schema & Tag Management** | <img src="docs/dbu_gui_en04.png" width="220" /> | Visually edit `EZ_FIELD_NODE` field types and multiple EDX index Tags. |
 | **Relation Studio (View Builder)** | <img src="docs/dbu_gui_en05.png" width="220" /> | Declarative JOIN condition builder with custom vector projections and `.ERL` export support. |
 | **Data Grid Entity Editor** | <img src="docs/dbu_gui_en03.png" width="220" /> | Supports fast location with `Ctrl+F`, row-level deletion (DEL), and highlight views. |
+|  |  |  |
+| **Web Schema Designer** | <img src="docs/dbu_web02.png" width="220" /> | Visually edit `EZ_FIELD_NODE` field types and multiple EDX index Tags . |
+| **Web Relation Studio** | <img src="docs/dbu_web03.png" width="220" /> | Declarative JOIN condition builder with custom vector projections and `.ERL` export support. |
+| **Main Editor** | <img src="docs/dbu_web01.png" width="220" /> | Supports fast location with `Ctrl+F`, row-level deletion (DEL), and highlight views. |
 
 ---
 

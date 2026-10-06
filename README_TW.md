@@ -29,6 +29,10 @@ Copyright (C) 2026 CHI HSIUNG YANG(楊啟雄). Licensed under the Privacy Licens
 | **Schema 與 Tag 管理** | <img src="docs/dbu_gui02.png" width="220" /> | 視覺化編輯 `EZ_FIELD_NODE` 欄位型態與多重 EDX 索引 Tag。 |
 | **Relation Studio (關聯視圖)** | <img src="docs/dbu_gui03.png" width="220" /> | 宣告式 Join 條件建構，支援自訂向量投影與 `.ERL` 匯出。 |
 | **Data Grid 實體資料編輯** | <img src="docs/dbu_gui04.png" width="220" /> | 支援以 `Ctrl+F` 快速尋址、行級刪除 (DEL) 與高亮顯示。 |
+|  |  |  |
+| **Web 版 Schema 管理** | <img src="docs/dbu_web02.png" width="220" /> | 視覺化編輯 `EZ_FIELD_NODE` 欄位型態與多重 EDX 索引 Tag。 |
+| **Web 版 Relation Studio (關聯視圖)** | <img src="docs/dbu_web03.png" width="220" /> | 宣告式 Join 條件建構，支援自訂向量投影與 `.ERL` 匯出。 |
+| **Web 版 主資料編輯** | <img src="docs/dbu_web01.png" width="220" /> | 支援以 `Ctrl+F` 快速尋址、行級刪除 (DEL) 與高亮顯示。 |
 
 ---
 

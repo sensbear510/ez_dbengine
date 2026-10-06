@@ -407,16 +407,26 @@ class EzDBEngine
     // 錯誤診斷子系統
     // =========================================================================
 
+    // =========================================================================
+    // 錯誤診斷子系統
+    // =========================================================================
+
     public static function errStr(int $status): string
     {
-        $ptr = self::getFFI()->ez_errstr($status);
-        return $ptr !== null ? FFI::string($ptr) : "Unknown engine error";
+        $res = self::getFFI()->ez_errstr($status);
+        if ($res === null) {
+            return "Unknown engine error";
+        }
+        return is_string($res) ? $res : FFI::string($res);
     }
 
     public static function lastError(): string
     {
-        $ptr = self::getFFI()->ez_last_error();
-        return $ptr !== null ? FFI::string($ptr) : "";
+        $res = self::getFFI()->ez_last_error();
+        if ($res === null) {
+            return "";
+        }
+        return is_string($res) ? $res : FFI::string($res);
     }
 
     public static function getDetailedError(int $status): string

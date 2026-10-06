@@ -122,6 +122,7 @@ let relSelectedRowIdx = 0;
 let relMasterFields = [];
 let relChildFields = [];
 let relActiveProjections = [];
+let activeRelationHandle = 0;     // C 核心回傳的原生 View Handle
 
 function initRelationUI() {
     const mSel = document.getElementById('selRelMaster');
@@ -153,11 +154,13 @@ function onRelMasterChanged() {
         if (res.status === 'success') {
             relMasterFields = res.fields;
             const mTagSel = document.getElementById('selRelMTag');
-            mTagSel.innerHTML = '';
+            mTagSel.innerHTML = '<option value="">(None)</option>';
             res.tags.forEach(t => {
                 mTagSel.innerHTML += `<option value="${t.name}">${t.name} (${t.expression})</option>`;
             });
             rebuildRelProjections();
+        } else {
+            alert('Master EBF 開啟失敗: ' + (res.message || '未知錯誤'));
         }
     });
 }
@@ -169,11 +172,13 @@ function onRelChildChanged() {
         if (res.status === 'success') {
             relChildFields = res.fields;
             const cTagSel = document.getElementById('selRelCTag');
-            cTagSel.innerHTML = '';
+            cTagSel.innerHTML = '<option value="">(None)</option>';
             res.tags.forEach(t => {
                 cTagSel.innerHTML += `<option value="${t.name}">${t.name} (${t.expression})</option>`;
             });
             rebuildRelProjections();
+        } else {
+            alert('Child EBF 開啟失敗: ' + (res.message || '未知錯誤'));
         }
     });
 }
@@ -197,11 +202,11 @@ function rebuildRelProjections() {
     const cTag = document.getElementById('selRelCTag').value;
 
     relMasterFields.forEach(f => {
-        const isKey = mTag.includes(f.name);
+        const isKey = mTag && mTag.includes(f.name);
         const marker = isKey ? ' (M)' : '';
         list.innerHTML += `
             <div style="display:flex; align-items:center; gap:6px; padding:3px 0; font-size:11px;">
-                <input type="checkbox" checked class="rel-proj-cb" data-src="master" data-field="${f.name}" data-alias="${f.name}${marker}" />
+                <input type="checkbox" checked class="rel-proj-cb" data-src="master" data-field="${f.name}" data-len="${f.len}" data-type="${f.type}" data-alias="${f.name}${marker}" />
                 <span style="font-family:var(--font-mono); font-weight:bold;">${f.name}${marker}</span>
                 <span style="margin-left:auto; color:#666; font-size:10px;">${f.type}, ${f.len}B</span>
             </div>
@@ -210,12 +215,12 @@ function rebuildRelProjections() {
 
     const cName = (document.getElementById('selRelChild').value.split(/[\/\\]/).pop() || 'child').replace(/\.ebf$/i, '');
     relChildFields.forEach(f => {
-        const isKey = cTag.includes(f.name);
+        const isKey = cTag && cTag.includes(f.name);
         const marker = isKey ? ' (C)' : '';
         const alias = `${cName}_${f.name}${marker}`;
         list.innerHTML += `
             <div style="display:flex; align-items:center; gap:6px; padding:3px 0; font-size:11px;">
-                <input type="checkbox" checked class="rel-proj-cb" data-src="child" data-field="${f.name}" data-alias="${alias}" />
+                <input type="checkbox" checked class="rel-proj-cb" data-src="child" data-field="${f.name}" data-len="${f.len}" data-type="${f.type}" data-alias="${alias}" />
                 <span style="font-family:var(--font-mono);">${alias}</span>
                 <span style="margin-left:auto; color:#666; font-size:10px;">${f.type}, ${f.len}B</span>
             </div>
@@ -227,45 +232,125 @@ function checkAllProjections(chk) {
     document.querySelectorAll('.rel-proj-cb').forEach(c => c.checked = chk);
 }
 
-function executeBuildRelation() {
-    alert('⚡ [C-Core] RlViewDesc Built: in-memory handle 0x7FF0E1 initialized.');
-}
-
-function executeSaveErl() {
-    const vname = document.getElementById('txtRelName').value.trim() || 'RL_VIEW_01';
-    postApi('save_erl', {
-        name: `${vname}.erl`,
-        data: JSON.stringify({
-            name: vname,
-            master: document.getElementById('selRelMaster').value,
-            child: document.getElementById('selRelChild').value,
-            join_mode: relJoinMode
-        })
-    }, function(res) {
-        alert('💾 Saved View Descriptor: ' + res.path);
-    });
-}
-
-function executeLoadErl() {
-    openFileExplorer('', (p) => alert('Loaded .ERL: ' + p));
-}
-
-function executeActivateRelation() {
-    const mPath = document.getElementById('selRelMaster').value;
-    const cPath = document.getElementById('selRelChild').value;
-    if (!mPath || !cPath) return alert('請先選取 Master 與 Child 表格');
-
-    relActiveProjections = [];
+function getSelectedProjections() {
+    const list = [];
     document.querySelectorAll('.rel-proj-cb:checked').forEach(cb => {
-        relActiveProjections.push({
+        list.push({
             src: cb.getAttribute('data-src'),
             name: cb.getAttribute('data-field'),
+            len: parseInt(cb.getAttribute('data-len') || '10'),
+            type: cb.getAttribute('data-type') || 'C',
             alias: cb.getAttribute('data-alias')
         });
     });
+    return list;
+}
 
+// 1. Action: Build Relation View (1:1 對齊 build_relation_view.dart)
+function executeBuildRelation(cbSuccess) {
+    const mPath = document.getElementById('selRelMaster').value;
+    const cPath = document.getElementById('selRelChild').value;
+    const cTag = document.getElementById('selRelCTag').value || '';
+    const vname = document.getElementById('txtRelName').value.trim() || 'RL_VIEW_01';
+
+    if (!mPath) return alert('請先選取 Master 表格');
+    const projs = getSelectedProjections();
+    if (projs.length === 0) return alert('至少需勾選一個投影欄位！');
+
+    postApi('rl_build_view', {
+        view_name: vname,
+        master_path: mPath,
+        child_path: cPath,
+        child_tag: cTag,
+        join_mode: relJoinMode,
+        projections: JSON.stringify(projs)
+    }, function(res) {
+        if (res.status === 'success') {
+            activeRelationHandle = res.h_relation;
+            if (typeof cbSuccess === 'function') {
+                cbSuccess(res.h_relation);
+            } else {
+                alert(`⚡ [C-Core] View [${res.view_name}] Built! Handle: #0x${Number(res.h_relation).toString(16).toUpperCase()}`);
+            }
+        } else {
+            alert('構建 Relation 失敗: ' + (res.message || '未知錯誤'));
+        }
+    });
+}
+
+// 2. Action: Save .ERL File
+function executeSaveErl() {
+    const mPath = document.getElementById('selRelMaster').value;
+    const cPath = document.getElementById('selRelChild').value;
+    const cTag = document.getElementById('selRelCTag').value || '';
+    const vname = document.getElementById('txtRelName').value.trim() || 'RL_VIEW_01';
+
+    const projs = getSelectedProjections();
+    if (projs.length === 0) return alert('至少需勾選一個投影欄位！');
+
+    // 依 build_relation_view.dart 規則產生標準檔名
+    const mName = mPath.split(/[\/\\]/).pop().replace(/\.ebf$/i, '');
+    const mTag = document.getElementById('selRelMTag').value || 'NONE';
+    const cTagName = cTag || 'NONE';
+    const defFileName = `${mName}_${mTag}+_+${cTagName}.erl`;
+
+    postApi('rl_save_erl', {
+        view_name: vname,
+        master_path: mPath,
+        child_path: cPath,
+        child_tag: cTag,
+        join_mode: relJoinMode,
+        file_name: defFileName,
+        projections: JSON.stringify(projs)
+    }, function(res) {
+        if (res.status === 'success') {
+            alert('💾 [C-Core] Saved Relation File (.ERL): ' + res.path);
+        } else {
+            alert('儲存 .ERL 失敗: ' + (res.message || '未知錯誤'));
+        }
+    });
+}
+
+// 3. Action: Load .ERL File
+function executeLoadErl() {
+    openFileExplorer('', (erlPath) => {
+        const mPath = document.getElementById('selRelMaster').value;
+        const cPath = document.getElementById('selRelChild').value;
+
+        postApi('rl_load_erl', {
+            erl_path: erlPath,
+            master_path: mPath,
+            child_path: cPath
+        }, function(res) {
+            if (res.status === 'success') {
+                activeRelationHandle = res.h_relation;
+                alert(`📁 [C-Core] Loaded .ERL! Handle: #0x${Number(res.h_relation).toString(16).toUpperCase()}`);
+            } else {
+                alert('載入 .ERL 失敗: ' + (res.message || '未知錯誤'));
+            }
+        });
+    });
+}
+
+// 4. Action: Activate View (對齊 build_relation_view.dart 的 _executeActivateView)
+function executeActivateRelation() {
+    const mPath = document.getElementById('selRelMaster').value;
+    if (!mPath) return alert('請先選取 Master 表格');
+
+    relActiveProjections = getSelectedProjections();
     if (relActiveProjections.length === 0) return alert('至少需勾選一個投影欄位！');
 
+    // 若 Handle 為 0，先執行 Build
+    if (activeRelationHandle === 0) {
+        executeBuildRelation((hRel) => {
+            _activateRelationViewInternal();
+        });
+    } else {
+        _activateRelationViewInternal();
+    }
+}
+
+function _activateRelationViewInternal() {
     relMapCache.clear();
     relLoadingChunks.clear();
     relSelectedRowIdx = 0;
@@ -278,31 +363,8 @@ function executeActivateRelation() {
     thHtml += '</tr>';
     thead.innerHTML = thHtml;
 
-    const cTag = document.getElementById('selRelCTag').value || 'idx_code';
-    postApi('fetch_relation_rows', {
-        master_path: mPath,
-        child_path: cPath,
-        child_tag: cTag,
-        offset: 0,
-        limit: kRelChunkSize
-    }, function(res) {
-        if (res.status === 'success') {
-            relTotalRecords = res.total;
-            document.getElementById('lblRelLiveHeader').innerText = `Live Relation Vector Preview (${relTotalRecords} REC)`;
-
-            document.getElementById('relEmptyHint').style.display = 'none';
-            const scroller = document.getElementById('relVirtualScroller');
-            scroller.style.display = 'block';
-            scroller.style.height = `${Math.max(relTotalRecords * kRelRowHeight, 100)}px`;
-
-            res.rows.forEach((r, idx) => {
-                relMapCache.set(idx, r);
-            });
-
-            renderRelVisibleWindow();
-            document.getElementById('relLiveGridContainer').focus();
-        }
-    });
+    // 拉取第一批次
+    ensureRelRowBuffered(0);
 }
 
 function onRelGridScroll() {
@@ -348,7 +410,7 @@ function renderRelVisibleWindow() {
         if (rData) {
             let rowHtml = `<td style="text-align:center; color:var(--accent-amber); font-weight:700; border-right:1px solid rgba(255,255,255,0.03);">${rData.recno}</td>`;
             relActiveProjections.forEach(p => {
-                const val = (p.src === 'master') ? (rData.master[p.name] || '') : (rData.child[p.name] || '');
+                const val = rData.data[p.alias] || '';
                 rowHtml += `<td style="width:140px; padding:0 10px; border-right:1px solid rgba(255,255,255,0.03); font-family:var(--font-mono); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${val}</td>`;
             });
             tr.innerHTML = rowHtml;
@@ -368,8 +430,9 @@ function renderRelVisibleWindow() {
     }
 }
 
+// 隨需向量緩衝區載入器 (呼叫 C 核心 ez_rl_get_record_vector)
 function ensureRelRowBuffered(targetIndex) {
-    if (targetIndex < 0 || targetIndex >= relTotalRecords) return;
+    if (targetIndex < 0 || (relTotalRecords > 0 && targetIndex >= relTotalRecords)) return;
     if (relMapCache.has(targetIndex)) return;
 
     const chunkId = Math.floor(targetIndex / kRelChunkSize);
@@ -378,25 +441,38 @@ function ensureRelRowBuffered(targetIndex) {
 
     const offset = chunkId * kRelChunkSize;
     const mPath = document.getElementById('selRelMaster').value;
-    const cPath = document.getElementById('selRelChild').value;
-    const cTag = document.getElementById('selRelCTag').value || 'idx_code';
+    const mTag = document.getElementById('selRelMTag').value || '';
 
-    postApi('fetch_relation_rows', {
+    postApi('rl_fetch_vector', {
         master_path: mPath,
-        child_path: cPath,
-        child_tag: cTag,
+        h_relation: activeRelationHandle,
         offset: offset,
-        limit: kRelChunkSize
+        limit: kRelChunkSize,
+        master_tag: mTag,
+        projections: JSON.stringify(relActiveProjections)
     }, function(res) {
         relLoadingChunks.delete(chunkId);
         if (res.status === 'success') {
+            relTotalRecords = res.total;
+            document.getElementById('lblRelLiveHeader').innerText = `Live Relation Vector Preview (${relTotalRecords} REC)`;
+
+            document.getElementById('relEmptyHint').style.display = 'none';
+            const scroller = document.getElementById('relVirtualScroller');
+            scroller.style.display = 'block';
+            scroller.style.height = `${Math.max(relTotalRecords * kRelRowHeight, 100)}px`;
+
             if (relMapCache.size > kRelChunkSize * kRelMaxCacheChunks) {
                 relMapCache.clear();
             }
+
             res.rows.forEach((r, idx) => {
                 relMapCache.set(offset + idx, r);
             });
+
             renderRelVisibleWindow();
+            document.getElementById('relLiveGridContainer').focus();
+        } else {
+            alert('讀取關聯向量資料失敗: ' + (res.message || '未知錯誤'));
         }
     });
 }
@@ -406,7 +482,9 @@ function selectRelRowIndex(index) {
     relSelectedRowIdx = index;
     renderRelVisibleWindow();
 
+    // 同步 Master EBF 游標 (1-based)
     const mPath = document.getElementById('selRelMaster').value;
+    const mTag = document.getElementById('selRelMTag').value || '';
     postApi('seek_locate', {
         path: mPath,
         mode: 'locate',
@@ -427,6 +505,7 @@ function ensureRelRowVisible(index) {
     }
 }
 
+// Master Key Seek (對齊 build_relation_view.dart)
 function executeRelSeek() {
     const key = document.getElementById('txtRelSeekInput').value.trim();
     if (!key) return;

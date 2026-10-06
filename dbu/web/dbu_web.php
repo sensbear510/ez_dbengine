@@ -79,6 +79,7 @@ if (isset($_GET['api'])) {
                 ? EzDBEngine::getInstance() 
                 : new EzDBEngine();
         }
+
         if ($api === 'browse_dir') {
             $isWin = PHP_OS_FAMILY === 'Windows';
             $ds = DIRECTORY_SEPARATOR;
@@ -100,7 +101,8 @@ if (isset($_GET['api'])) {
                     $fullPath = rtrim($realDir, '\\/') . $ds . $file;
                     $isDir = is_dir($fullPath);
 
-                    if ($isDir || preg_match('/\.(ebf|erl|edx)$/i', $file)) {
+                    // 🌟 修正點：只保留目錄與 *.ebf 檔案，過濾掉 .edx、.erl 等其他檔案
+                    if ($isDir || preg_match('/\.ebf$/i', $file)) {
                         $items[] = [
                             'name'      => $file,
                             'path'      => $fullPath,
@@ -132,11 +134,26 @@ if (isset($_GET['api'])) {
 
         if ($api === 'open') {
             $path = $_POST['path'] ?? '';
-            if (!file_exists($path)) throw new Exception("檔案不存在: $path");
+            $realPath = realpath($path);
+            if (!$realPath || !file_exists($realPath)) {
+                throw new Exception("檔案不存在: $path");
+            }
 
-            // 調用常駐引擎的 use() 方法取得 WorkArea Handle
-            $handle = $engine->use($path);
-            if ($handle <= 0) throw new Exception("無法掛載 EBF 工作區: $path");
+            // 直接傳入完整實體路徑，避免 Web 環境 chdir 產生的安全限制與路徑錯亂
+            $handle = $engine->use($realPath);
+
+            // 嚴格判定：只有 handle 為 0 時才是真正開檔失敗
+            if ($handle === 0) {
+                $err = EzDBEngine::getDetailedError(-104);
+                throw new Exception("無法掛載 EBF 工作區: $path | $err");
+            }
+
+            // 檢查底層是否有附帶警告（例如缺少同目錄下的 .edx）
+            $warningMsg = null;
+            $lastErr = EzDBEngine::lastError();
+            if (!empty($lastErr) && stripos($lastErr, 'warning') !== false) {
+                $warningMsg = $lastErr . " (請注意：掛載的 .edx 索引檔必須與該 .ebf 放置在同一個目錄中)";
+            }
 
             $fields = $engine->getFdt($handle);
             $total = $engine->getTotalRecords($handle);
@@ -165,11 +182,12 @@ if (isset($_GET['api'])) {
 
             echo json_encode([
                 'status'        => 'success',
-                'handle'        => $db->getHandle(),
+                'handle'        => $handle,
                 'total_records' => $total,
                 'deleted_count' => $delCount,
                 'fields'        => $fdtData,
-                'tags'          => $tags
+                'tags'          => $tags,
+                'warning'       => $warningMsg
             ]);
             exit;
         }
@@ -210,7 +228,7 @@ if (isset($_GET['api'])) {
                     'data'        => $colValues
                 ];
 
-                if (!$engine->skip(1, $tagId, $handle)) break;
+                if ($engine->skip(1, $tagId, $handle) !== 0) break;
             }
 
             echo json_encode(['status' => 'success', 'rows' => $rows, 'total' => $total, 'offset' => $offset]);
@@ -247,10 +265,18 @@ if (isset($_GET['api'])) {
             $csvData = $_POST['csv_data'] ?? '';
 
             $handle = $engine->use($path);
-            $ok = $engine->rowReplace($csvData, $rowId, ',', $handle);
-            $engine->commit($handle);
+            $st = $engine->rowReplace($csvData, $rowId, ',', $handle);
+            $commitSt = $engine->commit($handle);
 
-            echo json_encode(['status' => $ok ? 'success' : 'error']);
+            if ($st === 0 && $commitSt === 0) {
+                echo json_encode(['status' => 'success']);
+            } else {
+                $errCode = ($st !== 0) ? $st : $commitSt;
+                echo json_encode([
+                    'status'  => 'error',
+                    'message' => EzDBEngine::getDetailedError($errCode)
+                ]);
+            }
             exit;
         }
 
@@ -261,9 +287,12 @@ if (isset($_GET['api'])) {
             $handle = $engine->use($path);
             $isDel = $engine->isDeleted($rowId, $handle);
             if ($isDel) {
-                $engine->recall($rowId, $handle);
+                $st = $engine->recall($rowId, $handle);
             } else {
-                $engine->delete($rowId, $handle);
+                $st = $engine->delete($rowId, $handle);
+            }
+            if ($st !== 0) {
+                throw new Exception("刪除標記操作失敗: " . EzDBEngine::getDetailedError($st));
             }
             $engine->commit($handle);
             $newDelCount = $engine->getDeleteCount($handle);
@@ -290,13 +319,18 @@ if (isset($_GET['api'])) {
             }
 
             $targetFile = (basename($newPath) === $newPath) ? __DIR__ . '/' . $newPath : $newPath;
-            $ok = EzDBEngine::create($targetFile, $schema);
-            if (!$ok) throw new Exception("建立 EBF 實體檔案失敗");
+            $createSt = EzDBEngine::create($targetFile, $schema);
+            if ($createSt !== 0) {
+                throw new Exception("建立 EBF 實體檔案失敗: " . EzDBEngine::getDetailedError($createSt));
+            }
 
             if (!empty($indexesArr)) {
                 $db = new EzDBEngine($targetFile);
                 foreach ($indexesArr as $idx) {
-                    $db->createIndex($idx['name'], $idx['expr'], !empty($idx['unique']));
+                    $idxSt = $db->createIndex($idx['name'], $idx['expr'], !empty($idx['unique']));
+                    if ($idxSt !== 0) {
+                        throw new Exception("建立索引 [{$idx['name']}] 失敗: " . EzDBEngine::getDetailedError($idxSt));
+                    }
                 }
             }
 
@@ -356,7 +390,7 @@ if (isset($_GET['api'])) {
                     'child'  => $cCol
                 ];
 
-                if (!$dbMaster->skip(1, 0)) break;
+                if ($dbMaster->skip(1, 0) !== 0) break;
             }
 
             echo json_encode(['status' => 'success', 'rows' => $rows, 'total' => $total, 'offset' => $offset]);
@@ -673,9 +707,110 @@ if (isset($_GET['api'])) {
                 height: 85vh !important;
             }
         }
+
+        /* =========================================================================
+        Craftsman Toast / Slide Notification Panel
+        ========================================================================= */
+        .toast-container {
+            position: fixed;
+            top: 48px;
+            right: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 100000;
+            pointer-events: none;
+        }
+
+        .toast-panel {
+            min-width: 340px;
+            max-width: 480px;
+            background: #1e2025;
+            border-radius: 6px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.75);
+            padding: 12px 16px;
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            pointer-events: auto;
+            transform: translateX(120%);
+            opacity: 0;
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
+            border-left: 4px solid var(--accent-amber);
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            border-right: 1px solid rgba(255, 255, 255, 0.08);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .toast-panel.show {
+            transform: translateX(0);
+            opacity: 1;
+        }
+
+        .toast-panel.warning {
+            border-left-color: var(--accent-amber);
+        }
+
+        .toast-panel.error {
+            border-left-color: var(--accent-red);
+        }
+
+        .toast-panel.info {
+            border-left-color: #3498db;
+        }
+
+        .toast-icon {
+            font-size: 18px;
+            line-height: 1.2;
+        }
+
+        .toast-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .toast-title {
+            font-size: 12px;
+            font-weight: 700;
+            color: #fff;
+            letter-spacing: 0.5px;
+        }
+
+        .toast-panel.warning .toast-title {
+            color: var(--accent-amber);
+        }
+
+        .toast-panel.error .toast-title {
+            color: var(--accent-red);
+        }
+
+        .toast-message {
+            font-size: 11px;
+            color: #bbb;
+            line-height: 1.5;
+            word-break: break-all;
+            font-family: var(--font-ui);
+        }
+
+        .toast-close {
+            cursor: pointer;
+            color: #777;
+            font-size: 14px;
+            line-height: 1;
+            padding: 2px;
+        }
+
+        .toast-close:hover {
+            color: #fff;
+        }
     </style>
 </head>
 <body>
+
+    <!-- 全域 Slide Notification 容器 -->
+    <div class="toast-container" id="toastContainer"></div>
 
     <!-- FFI 崩潰顯式 Notify Bar (頂部紅標警示) -->
     <div id="ffiCrashBar" style="<?php echo $ffiInitError ? 'display:flex;' : 'display:none;'; ?> position:fixed; top:0; left:0; right:0; height:40px; background:#b71c1c; color:#fff; z-index:99999; align-items:center; padding:0 16px; font-size:12px; font-weight:700; box-shadow:0 4px 16px rgba(0,0,0,0.8); gap:12px; border-bottom:1px solid #ff5252;">
@@ -874,6 +1009,50 @@ if (isset($_GET['api'])) {
 
     <!-- JavaScript 驅動核心 (區段載入、雙向 Preload、防爆記憶體引擎) -->
     <script>
+    
+    /**
+     * 彈出 Craftsman Slide Notification 面板
+     * @param {string} title 標題
+     * @param {string} message 內文詳細資訊
+     * @param {'info' | 'warning' | 'error'} type 面板類型
+     * @param {number} duration 停留毫秒數 (預設 4500ms，0 為不自動關閉)
+     */
+    function showToast(title, message, type = 'info', duration = 4500) {
+        const container = document.getElementById('toastContainer');
+        if (!container) return;
+
+        const icons = {
+            info: 'ℹ️',
+            warning: '⚠️',
+            error: '🚨'
+        };
+
+        const panel = document.createElement('div');
+        panel.className = `toast-panel ${type}`;
+        panel.innerHTML = `
+            <span class="toast-icon">${icons[type] || '🔔'}</span>
+            <div class="toast-content">
+                <span class="toast-title">${title}</span>
+                <span class="toast-message">${message}</span>
+            </div>
+            <span class="toast-close" onclick="this.closest('.toast-panel').remove()">✕</span>
+        `;
+
+        container.appendChild(panel);
+
+        // 觸發進場動畫
+        requestAnimationFrame(() => {
+            panel.classList.add('show');
+        });
+
+        if (duration > 0) {
+            setTimeout(() => {
+                panel.classList.remove('show');
+                setTimeout(() => panel.remove(), 320);
+            }, duration);
+        }
+    }
+
     function postApi(action, data, cb) {
         const fd = new FormData();
         for (let k in data) fd.append(k, data[k]);
@@ -950,14 +1129,19 @@ if (isset($_GET['api'])) {
                 document.getElementById('txtSchemaEbfPath').value = path;
 
                 renderSlotRibbon(res.tags);
-                updateIndexSlotMenu(); // 依據目前 EBF 的 Tags 刷新 Menu -> Edit -> Slot 1~8 狀態
+                updateIndexSlotMenu();
                 renderTableHeaders(res.fields);
 
                 clearDataBuffer();
                 initVirtualScroller();
                 document.getElementById('gridContainer').focus();
+
+                // 🌟 使用 Slide Panel 呈現索引掛載提示，不阻斷使用流程
+                if (res.warning) {
+                    showToast('索引掛載提醒', res.warning, 'warning', 6000);
+                }
             } else {
-                alert('開啟失敗: ' + res.message);
+                showToast('開啟失敗', res.message || '無法存取該 EBF 檔案', 'error', 5000);
             }
         });
     }
@@ -1302,6 +1486,8 @@ if (isset($_GET['api'])) {
                 }
                 tr.style.background = 'rgba(46, 204, 113, 0.3)';
                 setTimeout(() => tr.style.background = '', 400);
+            } else {
+                alert('儲存列資料失敗: ' + (res.message || '未知錯誤'));
             }
         });
     }
@@ -1312,6 +1498,8 @@ if (isset($_GET['api'])) {
                 document.getElementById('stDel').innerText = `DEL: ${res.deleted_count}`;
                 clearDataBuffer();
                 renderVisibleWindow();
+            } else {
+                alert('切換刪除標記失敗: ' + (res.message || '未知錯誤'));
             }
         });
     }
@@ -1563,6 +1751,8 @@ if (isset($_GET['api'])) {
                 alert('⚡ EBF 資料表與索引結構已成功建立至磁碟！');
                 closeDrawer();
                 openEbf(res.path);
+            } else {
+                alert('建立資料表失敗: ' + (res.message || '未知錯誤'));
             }
         });
     }
@@ -1595,6 +1785,9 @@ if (isset($_GET['api'])) {
                                 openFileExplorer(it.path, expCallback);
                             }
                         } else {
+                            // 確保點選的是 .ebf
+                            if (!it.name.toLowerCase().endsWith('.ebf')) return;
+
                             document.querySelectorAll('.explorer-row').forEach(r => r.classList.remove('selected'));
                             div.classList.add('selected');
                             selectedExpFile = it.path;
