@@ -1,4 +1,21 @@
 cmake_minimum_required(VERSION 3.10)
+
+# 🌟 必須在 project() 之前指定 Linux 下的編譯器，避免 CMake 找不到探測路徑
+if(NOT WIN32)
+    if(NOT DEFINED CMAKE_CXX_COMPILER)
+        find_program(SYSTEM_GXX g++)
+        if(SYSTEM_GXX)
+            set(CMAKE_CXX_COMPILER "${SYSTEM_GXX}" CACHE FILEPATH "C++ Compiler" FORCE)
+        endif()
+    endif()
+    if(NOT DEFINED CMAKE_C_COMPILER)
+        find_program(SYSTEM_GCC gcc)
+        if(SYSTEM_GCC)
+            set(CMAKE_C_COMPILER "${SYSTEM_GCC}" CACHE FILEPATH "C Compiler" FORCE)
+        endif()
+    endif()
+endif()
+
 project(ez_dbengine_ffi_cpp CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -22,7 +39,7 @@ if(WIN32)
     )
 else()
     set(PLATFORM_RUN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/run_linux")
-    add_compile_options(-Wall -Wextra -O3)
+    add_compile_options(-Wall -Wextra -Wno-missing-field-initializers -O3)
     link_directories(
         "${PLATFORM_RUN_DIR}"
         "${ROOT_DIR}/build_linux/lib"

@@ -53,3 +53,6 @@ echo "🎉 Linux Flutter App Build Complete!"
 echo "📍 Output directory: $RUN_LINUX"
 echo "👉 Run with: cd $RUN_LINUX && ./ez_stress_app"
 echo "===================================================="
+cd "$RUN_LINUX"
+LIBGL_ALWAYS_SOFTWARE=1 DISPLAY=:0 ./ez_stress_app 
+cd "$FLUTTER_DIR"

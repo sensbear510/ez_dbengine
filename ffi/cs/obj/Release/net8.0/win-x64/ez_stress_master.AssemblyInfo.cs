@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("ez_stress_master")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+07be85e9e66d3f0c88492ed372703bf85f7934bc")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+15a9e06ccc32e952a890e756763eead36c4e445a")]
 [assembly: System.Reflection.AssemblyProductAttribute("ez_stress_master")]
 [assembly: System.Reflection.AssemblyTitleAttribute("ez_stress_master")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

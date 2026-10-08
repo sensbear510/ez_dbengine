@@ -647,13 +647,23 @@ class EzDBEngine
     public function append(string $csvData, int $recCount = 1, string $delimiter = ",", int $handle = 0): int
     {
         $h = $this->resolveHandle($handle);
-        return self::getFFI()->ez_db_append($h, $csvData, $recCount, $delimiter);
+        $ffi = self::getFFI();
+        $len = strlen($delimiter);
+        $cDelim = $ffi->new("uint8_t[" . ($len + 1) . "]");
+        \FFI::memcpy($cDelim, $delimiter, $len);
+        $cDelim[$len] = 0;
+        return $ffi->ez_db_append($h, $csvData, $recCount, \FFI::addr($cDelim[0]));
     }
 
     public function insert(string $csvData, int $recCount = 1, string $delimiter = ",", int $handle = 0): int
     {
         $h = $this->resolveHandle($handle);
-        return self::getFFI()->ez_db_insert($h, $csvData, $recCount, $delimiter);
+        $ffi = self::getFFI();
+        $len = strlen($delimiter);
+        $cDelim = $ffi->new("uint8_t[" . ($len + 1) . "]");
+        \FFI::memcpy($cDelim, $delimiter, $len);
+        $cDelim[$len] = 0;
+        return $ffi->ez_db_insert($h, $csvData, $recCount, \FFI::addr($cDelim[0]));
     }
 
     public function rowReplace(string $csvData, int $rowId, string $delimiter = ",", int $handle = 0): int

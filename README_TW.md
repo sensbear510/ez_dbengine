@@ -92,8 +92,8 @@ ffi/
 ### 3.自適應非同步 I/O 實裝 作業系統級高併發 I/O 模型
 傳統的區域資料庫受限於單執行緒的同步 I/O。`ez_engine` 在底層深度整合了現代作業系統的非同步噴射 I/O 技術，並針對不同核心提供自適應的降級機制：
 * **Windows**: 支援  `IOCP` / `ReadFileEx`
-* **Linux / Android**: 支援 cutting-edge `io_uring`, 並向下相容 高併發的 `epoll` 與 標準的 `AIO` 事件驅動機制.
-* **macOS / iOS**: 支援  `kqueue` / `POSIX aio`
+* **Linux / Android**: 支援 cutting-edge `io_uring`, 並向下相容 高併發的 `posix` 無鎖機制.
+* **macOS / iOS**: 支援  `POSIX`
 
 透過底層 64 Slots 的環形緩衝 (Ring Buffer) 與 Lock-free 原子輪詢叫號機制，實現無阻塞的資料吞吐，讓本地資料處理速度（特別是在行動裝置的快閃記憶體上）達到硬體極限。
 
@@ -115,7 +115,7 @@ ffi/
 
 ![ez_engine 0.9 系統架構圖](./docs/ez_dbengine_architecture.png)
 
-> **Figure 1**: ez_engine 物理儲存與非同步 I/O 引擎架構。展示了從前端 FFI (Flutter/Python/Rust) 到核心 16 個 WorkArea Slots，再透過 64-Slot Ring Buffer 噴射至各平台原生 I/O (io_uring/kqueue/IOCP/epoll/POSIX ) 的完整流程。
+> **Figure 1**: ez_engine 物理儲存與非同步 I/O 引擎架構。展示了從前端 FFI (Flutter/Python/Rust) 到核心 16 個 WorkArea Slots，再透過 64-Slot Ring Buffer 噴射至各平台原生 I/O (io_uring/IOCP/POSIX ) 的完整流程。
 
 ## ✨ 底層技術特性
 

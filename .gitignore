@@ -54,7 +54,13 @@ CMakeLists.txt
 local.properties
 
 # GUI / Flutter 建置發布產物
+dbu/gui/build
 dbu/gui/run_win/
+dbu/gui/run_linux/
 dbu/gui/run_android/
 *.apk
 kernel_blob.bin
+ffi/*/build_win/
+ffi/*/build_linux/
+ffi/*/run_win/
+ffi/*/run_linux/

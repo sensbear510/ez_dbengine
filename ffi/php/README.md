@@ -91,7 +91,7 @@ http://localhost:8900/ez_stress_master_html.php
            
   4. Access Dashboard URL:
      --------------------------------------------------------------
-     http://localhost:8900/ez_stress_master_html.php
+     http://localhost:8000/ez_stress_master_html.php
   =================================================================
   
 ```

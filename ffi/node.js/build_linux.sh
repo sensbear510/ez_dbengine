@@ -7,40 +7,40 @@ echo "===================================================="
 
 NODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$NODE_DIR/../.."
-RUN_LINUX="$NODE_DIR/run_linux"
 
-mkdir -p "$RUN_LINUX"
+# 1. 確保 libez_dbengine.so 就位在當前目錄
+SO_TARGET="$NODE_DIR/libez_dbengine.so"
+SO_SOURCE="$ROOT_DIR/build_linux/lib/libez_dbengine.so"
 
-# 1. 確保 libez_dbengine.so 就位
-SO_TARGET="$RUN_LINUX/libez_dbengine.so"
-if [ ! -f "$SO_TARGET" ]; then
-    SO_SOURCE="$ROOT_DIR/build_linux/lib/libez_dbengine.so"
-    if [ -f "$SO_SOURCE" ]; then
-        echo "[*] Copying libez_dbengine.so from $SO_SOURCE..."
-        cp -f "$SO_SOURCE" "$RUN_LINUX/"
-    else
-        echo "❌ [Error] libez_dbengine.so not found!"
-        echo "👉 Please run './build_linux.sh' at project root first."
-        exit 1
-    fi
+if [ -f "$SO_SOURCE" ]; then
+    echo "[*] Updating libez_dbengine.so from build output..."
+    cp -f "$SO_SOURCE" "$SO_TARGET"
+elif [ ! -f "$SO_TARGET" ]; then
+    echo "❌ [Error] libez_dbengine.so not found!"
+    echo "👉 Please run './build_linux.sh' at project root first."
+    exit 1
 fi
 echo "✅ [OK] Dynamic library verified: $SO_TARGET"
 
-# 同步一份至當前目錄方便直接在根層執行
-cp -f "$SO_TARGET" "$NODE_DIR/" 2>/dev/null || true
-
-# 2. 複製測試資料
+# 2. 複製測試資料至當前目錄
 if [ -f "$ROOT_DIR/daily_2026-03-19.csv" ]; then
     cp -f "$ROOT_DIR/daily_2026-03-19.csv" "$NODE_DIR/"
-    cp -f "$ROOT_DIR/daily_2026-03-19.csv" "$RUN_LINUX/"
 fi
 
-# 3. 安裝固定依賴
-echo "[*] Installing npm dependencies..."
-cd "$NODE_DIR"
-npm install
+# 3. 確保 Linux 專屬的 node_modules 獨立存在（完全不碰專案目錄下的 node_modules）
+LINUX_STORE="$HOME/.linux_node_modules"
+if [ ! -d "$LINUX_STORE/node_modules/koffi" ]; then
+    echo "[*] Installing Linux native koffi into $LINUX_STORE..."
+    mkdir -p "$LINUX_STORE"
+    (cd "$LINUX_STORE" && npm install koffi --silent)
+fi
 
 echo "===================================================="
-echo "🎉 Node.js Environment Ready!"
-echo "👉 Run with: cd $NODE_DIR && node ez_stress_master.js"
+echo "🚀 Executing ez_stress_master (Linux Native)..."
 echo "===================================================="
+
+cd "$NODE_DIR"
+
+# 透過 NODE_PATH 指向 Linux 原生庫，雙邊檔案完全不打架、互不重命名
+export NODE_PATH="$LINUX_STORE/node_modules"
+node ez_stress_master.js

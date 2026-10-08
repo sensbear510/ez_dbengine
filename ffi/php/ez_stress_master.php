@@ -114,6 +114,7 @@ for ($i = 0; $i < NUM_THREADS; $i++) {
 }
 
 // 5. 執行 4-Bucket 寫入壓測
+// 5. 執行 4-Bucket 寫入壓測
 echo "\n=== [4-Bucket Stress] Executing append_record ===\n";
 $stressStart = get_tick();
 $workerTimes = [];
@@ -121,6 +122,7 @@ $workerTimes = [];
 for ($t = 0; $t < NUM_THREADS; $t++) {
     $ts = get_tick();
     foreach ($buckets[$t] as $line) {
+        // 直接傳入標準字串 ","，底層 ez_dbengine.php 已處理 uint8_t* 轉型
         $st = $db->append($line, 1, ",");
         if ($st !== 0) {
             fwrite(STDERR, "[Worker {$t} Error] " . EzDBEngine::getDetailedError($st) . "\n");
