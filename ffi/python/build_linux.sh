@@ -32,3 +32,6 @@ echo "===================================================="
 echo "🎉 Python Environment Ready!"
 echo "👉 Run with: cd $PY_DIR && python3 test_ez_stress.py"
 echo "===================================================="
+
+cd "$PY_DIR"
+python3 test_ez_stress.py

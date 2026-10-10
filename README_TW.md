@@ -76,6 +76,24 @@ ffi/
 | **Rust** | Safe FFI Wrapper | 46,173 | **3,314.78 ms** | **13,929.41 TPS** | <img src="docs/test_rust.png" width="180" /> |
 | **PHP (Web UI)** | PHP FFI + Dash | 46,173 | **3,815.17 ms** | **12,102.46 TPS** | <img src="docs/test_php.jpg" width="180" /> |
 
+
+### 🛠️ 後續各語言 FFI 極限優化方針 (Optimization Roadmap)
+
+針對目前落在 2.3 萬 ~ 2.6 萬 TPS 的語言，後續版本將進行以下無鎖與零拷貝重構：
+
+#### 1. Rust SDK
+- **消除熱路徑的 `CString` / `clone()`**：改用裸指標切片 `&[u8]`（`as *const c_char`），避免迴圈中 4.6 萬次微型 heap 分配。
+- **解耦外層互斥鎖**：移除 `Arc<Mutex<...>>`，利用 C 核心先天的無鎖原子保留機制，讓 4 個 Worker 各自持有獨立 Raw Handle 並行直刷。
+- **編譯啟用 LTO**：開啟 `lto = "fat"` 與 `codegen-units = 1` 榨乾編譯器最佳化。
+
+#### 2. Node.js (Koffi)
+- **大塊連續 Buffer 批次注入**：將單一 Bucket 的萬筆資料拼為單一 `Buffer` 指標傳遞，減少 V8 與 C 核心之間數萬次的跨界切換。
+- **多執行緒隔離**：引入 `worker_threads` + `SharedArrayBuffer`，打破單執行緒事件循環競爭。
+
+#### 3. PHP (Web FFI)
+- **預分配連續 C 堆積**：使用 `FFI::new("char[N]")` 批次寫入，避免 Zend Engine 頻繁建立 `zval` 物件觸發 GC。
+- **啟用 Opcache JIT**：在啟動參數加入 `-d opcache.enable_cli=1 -d opcache.jit=tracing`，將 FFI 呼叫就地轉譯為組合語言。
+
 ---
 
 ## 💡 核心設計理念
