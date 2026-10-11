@@ -20,6 +20,7 @@ build_android_arm64/
 *.user
 .vs/
 .vscode/
+.linux_node_modules
 .linux_node_modules/
 source/
 
