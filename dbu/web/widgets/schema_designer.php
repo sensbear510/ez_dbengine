@@ -9,7 +9,7 @@
         overflow-y: auto !important;
     }
     #panelSchema > div:first-child {
-        width: 100% !important; /* 左側設定區在手機/直立平板變為 100% 寬 */
+        width: 100% !important; /* Left configuration panel expands to 100% width on mobile and portrait tablets */
     }
     #panelSchema > div:last-child {
         min-height: 480px !important;
@@ -18,7 +18,7 @@
 </style>
 
 <div id="panelSchema" style="display: none; width: 100%; height: 100%; gap: 16px;">
-    <!-- 左側 380px 指南與路徑面板 -->
+    <!-- Left 380px Instruction and Path Configuration Panel -->
     <div style="width: 380px; background: #17181c; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 10px; font-size: 11px; border: 1px solid var(--border-color);">
         <div style="font-weight: 700; font-size: 13px; color: #fff;" id="lblSchemaTitle">Modify Existing EBF Schema (ez_dbalter)</div>
         
@@ -52,7 +52,7 @@
         </button>
     </div>
 
-    <!-- 右側雙軌定義區 (Flex 3 : Flex 2) -->
+    <!-- Right Dual-Track Definition Workspace (Flex 3 : Flex 2) -->
     <div style="flex: 1; display: flex; flex-direction: column; gap: 12px; overflow: hidden;">
         <!-- 1. EZ_FIELD_NODE Columns Definition (Flex 3) -->
         <div style="flex: 3; background: #17181c; border-radius: 6px; padding: 12px; border: 1px solid var(--border-color); display: flex; flex-direction: column; overflow: hidden;">

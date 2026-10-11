@@ -12,7 +12,7 @@ BUILD_DIR="${CPP_DIR}/build_linux"
 
 mkdir -p "$RUN_LINUX"
 
-# 1. 檢查並獲取 libez_dbengine.so
+# 1. Check and acquire libez_dbengine.so
 SO_TARGET="$RUN_LINUX/libez_dbengine.so"
 if [ ! -f "$SO_TARGET" ]; then
     SO_SOURCE="$ROOT_DIR/build_linux/lib/libez_dbengine.so"
@@ -27,15 +27,15 @@ if [ ! -f "$SO_TARGET" ]; then
 fi
 echo "✅ [OK] Dynamic library verified: $SO_TARGET"
 
-# 2. 複製測試資料
+# 2. Copy test datasets
 if [ -f "$ROOT_DIR/daily_2026-03-19.csv" ]; then
     cp -f "$ROOT_DIR/daily_2026-03-19.csv" "$RUN_LINUX/"
 fi
 
-# 3. 呼叫 CMake 建置測試二進位檔
+# 3. Invoke CMake to build test binaries
 echo "[*] Compiling C++ binaries..."
 
-# 若 CMakeCache.txt 存在且包含 Windows 磁碟路徑，自動清除避免跨平台衝突
+# If CMakeCache.txt exists and contains Windows drive paths, purge automatically to prevent cross-platform conflicts
 if [ -f "$BUILD_DIR/CMakeCache.txt" ]; then
     if grep -q "[A-Za-z]:/" "$BUILD_DIR/CMakeCache.txt" 2>/dev/null; then
         echo "🧹 [Clean] Detected foreign Windows CMakeCache, purging build directory..."

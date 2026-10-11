@@ -40,7 +40,7 @@ inline double get_elapsed_ms(Clock::time_point start, Clock::time_point end) {
     return std::chrono::duration<double, std::milli>(end - start).count();
 }
 
-// 併發任務桶：不再綁定單工 DB 物件，改為傳遞 Handle 與 Engine 引用
+// Concurrent Task Bucket: Passes Handle and Engine reference instead of binding to a simplex DB object
 struct ThreadBucket {
     ez::EzDBEngine* engine{nullptr};
     u64 handle{0};
@@ -94,14 +94,14 @@ void dump_daily_record(const DAILY_RECORD* rec) {
     std::cout << "  ╚═══════════════════════════════════════════════════════════════════╝" << std::endl;
 }
 
-// 4-Worker 併發 Append：直接透過無狀態單例驅動寫入同一個 WorkArea Handle
+// 4-Worker Concurrent Append: Directly writes to the shared WorkArea Handle via the stateless singleton driver
 void ez_append_worker(ThreadBucket* bucket) {
     if (!bucket || !bucket->engine || bucket->handle == 0) return;
 
     auto ts = Clock::now();
 
     for (uint32_t i = 0; i < bucket->line_count; ++i) {
-        // 原子無鎖寫入，底層由 IOCP / io_uring 平行處理
+        // Atomic lock-free write;底层 handled concurrently via IOCP / io_uring
         bucket->engine->append(bucket->handle, bucket->lines[i], 1, ",");
     }
 
@@ -226,7 +226,7 @@ int main() {
 
     std::cout << "=== EDB 2.0 Physical Stress Test (Shared Instance C++ Version) ===" << std::endl;
 
-    // 取得全域單例驅動
+    // Acquire global singleton driver
     ez::EzDBEngine& engine = ez::EzDBEngine::get_instance();
 
     if (!file_exists(TEST_DB)) {
@@ -240,7 +240,7 @@ int main() {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
     try {
-        // 使用同一組常駐 WorkArea Handle
+        // Use the same persistent WorkArea Handle
         u64 handle = engine.use(TEST_DB);
 
         run_4bucket_stress_test(engine, handle, CSV_FILE);
@@ -256,7 +256,7 @@ int main() {
         std::cout << " | Time: " << std::fixed << std::setprecision(3) 
                   << get_elapsed_ms(idx_start, idx_end) << " ms\n";
 
-        /* 索引 Seek 與循序提取：顯式帶入 handle 與 tag_name = "idx_code" 進行順序讀取 */
+        /* Index Seek & Sequential Retrieval: Explicitly pass handle and tag_name = "idx_code" for sequential read */
         EZ_STATUS seek_st = engine.seek_by_tag(handle, "idx_code", "2330");
         if (seek_st == EZ_SUCCESS) {
             DAILY_RECORD buf;
@@ -268,11 +268,11 @@ int main() {
 
                 while (engine.get_record(handle, record_payload.data(), rec_size, false, 0, "idx_code") == EZ_SUCCESS) {
 
-                    // 🔍 關鍵除錯 1：調用底層實體分析器，把這筆記錄的真實欄位切片印出來！
+                    // 🔍 Critical Debug 1: Invoke low-level analyzer to dump raw physical record slice
                     engine.dump_record(handle, record_payload.data());
 
                     data_to_rec(record_payload.data(), &buf);
-                    // 🔍 關鍵除錯 2：印出實際解出來的 buf.code 內容與長度
+                    // 🔍 Critical Debug 2: Print actual decoded buf.code content and length
                     std::cout << ">>> Decoded Code: [" << std::string(buf.code, 12) << "]" 
                       << " (Raw match check: " << std::strncmp(buf.code, "2330", 4) << ")" << std::endl;
 
@@ -291,7 +291,7 @@ int main() {
                       << engine.get_detailed_error(seek_st) << std::endl;
         }
 
-        // 測試完畢關閉 Handle
+        // Close Handle after testing
         engine.close(handle);
 
     } catch (const std::exception& e) {

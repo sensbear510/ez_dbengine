@@ -10,7 +10,7 @@
 
 namespace ez {
 
-// --- Group A: 生命週期與結構維護 ---
+// --- Group A: Lifecycle and Schema Maintenance ---
 
 EZ_STATUS EzDBEngine::create_table(const std::string& path, const std::vector<EZ_FIELD_NODE>& fields) {
     if (fields.empty()) return EZ_ERR_PARAM;
@@ -62,7 +62,7 @@ std::string EzDBEngine::get_name_from_path(const std::string& path, uint32_t max
     return std::string(buf.data());
 }
 
-// --- Group B: 雙軌導航與狀態 ---
+// --- Group B: Dual-Track Navigation and State ---
 
 EZ_STATUS EzDBEngine::go_top(u64 handle, uint32_t tag_id, const std::string& tag_name) {
     if (handle == 0) return EZ_ERR_INVALID_HANDLE;
@@ -119,7 +119,7 @@ uint64_t EzDBEngine::get_record_count(u64 handle) const {
     return handle != 0 ? ez_db_record_count(handle) : 0;
 }
 
-// --- Group C: 資料存取與原子修改 ---
+// --- Group C: Data Access and Atomic Mutations ---
 
 EZ_STATUS EzDBEngine::get_record(u64 handle, void* out_buffer, uint32_t buffer_size, bool include_deleted, uint32_t tag_id, const std::string& tag_name) {
     if (handle == 0) return EZ_ERR_INVALID_HANDLE;
@@ -223,7 +223,7 @@ EZ_STATUS EzDBEngine::get_blob_data(u64 handle, const EZ_BLOB_PTR* blob_ptr, voi
     return ez_db_get_blob_data(handle, blob_ptr, out_buf, out_buf_size);
 }
 
-// --- Group D: 索引維護 ---
+// --- Group D: Index Maintenance ---
 
 EZ_STATUS EzDBEngine::create_index(u64 handle, const std::string& tag_name, const std::string& fields_expr, bool is_unique) {
     if (handle == 0) return EZ_ERR_INVALID_HANDLE;
@@ -248,7 +248,7 @@ EZ_STATUS EzDBEngine::extract_duplicates(u64 handle, uint32_t tag_id) {
     return ez_db_extract_duplicates(handle, tag_id);
 }
 
-// --- Group E: 反射與偵錯工具 ---
+// --- Group E: Reflection and Diagnostics ---
 
 std::string EzDBEngine::get_field_names(u64 handle, const std::string& delim, uint32_t buf_size) {
     if (handle == 0) return "";
@@ -307,7 +307,7 @@ EZ_STATUS EzDBEngine::platform_write_raw(void* hFile, uint64_t offset, const voi
     return _platform_write_raw(hFile, offset, buf, len);
 }
 
-// --- 錯誤診斷子系統 ---
+// --- Error Diagnostic Subsystem ---
 
 std::string EzDBEngine::errstr(EZ_STATUS status) const noexcept {
     ez_pcstr str = ::ez_errstr(status);
@@ -328,13 +328,13 @@ std::string EzDBEngine::get_detailed_error(EZ_STATUS status) const {
     return "[" + static_err + "] (Code: " + std::to_string(status) + ")";
 }
 
-// --- Group F: 狀態觀測器 ---
+// --- Group F: State Observer ---
 
 void EzDBEngine::set_state_observer(EZ_STATE_OBSERVER cb) {
     ez_set_state_observer(cb);
 }
 
-// --- 關聯檢視子系統 (ez_relation_mgr.h) ---
+// --- Relation View Subsystem (ez_relation_mgr.h) ---
 
 bool EzDBEngine::relation_mgr_init() {
     return ez_rl_mgr_init() == EZ_SUCCESS;
@@ -374,7 +374,7 @@ u64 EzDBEngine::relation_load_view_file(const std::string& erl_path, const std::
     return ez_rl_load_view_file(erl_path.c_str(), ebf_handles.data(), static_cast<u16>(ebf_handles.size()));
 }
 
-// --- 量化與向量旋轉 (ez_quant.h) ---
+// --- Quantization and Vector Rotation (ez_quant.h) ---
 
 bool EzDBEngine::quant_compress_f32_4bit(const float* in_vec, uint32_t dim, uint8_t* out_packed, float* out_min, float* out_max) {
     return ez_quant_compress_f32_4bit(in_vec, dim, out_packed, out_min, out_max) == EZ_SUCCESS;

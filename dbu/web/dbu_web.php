@@ -29,16 +29,16 @@ $ffiInitError = null;
 if (!$loaded) {
     $ffiInitError = "Cannot locate ez_dbengine.php SDK file in designated paths.";
 } else {
-    // 1. 檢查 ffi 擴充是否啟用
+    // 1. Check whether FFI extension is installed and enabled
     if (!extension_loaded('ffi')) {
         $ffiInitError = "PHP extension 'ffi' is not installed or enabled in php.ini.";
     } else {
-        // 2. 檢查 ffi.enable 設定是否限制了 Web 環境執行 (截圖中的核心報錯)
+        // 2. Check if ffi.enable directive restricts Web execution
         $ffiEnableSetting = strtolower(ini_get('ffi.enable') ?: '');
         if ($ffiEnableSetting !== 'true' && $ffiEnableSetting !== '1') {
             $ffiInitError = "FFI is restricted by 'ffi.enable = " . htmlspecialchars($ffiEnableSetting) . "'. Launch server with: php -d ffi.enable=true -S 0.0.0.0:8900";
         } else {
-            // 3. 測試 C-Core 函式庫初次繫結
+            // 3. Test initial binding with C-Core library
             try {
                 if (!class_exists('EzDB\EzDBEngine')) {
                     throw new Exception("EzDBEngine class not found in loaded SDK.");
@@ -53,7 +53,7 @@ if (!$loaded) {
 use EzDB\EzDBEngine;
 use EzDB\Field;
 
-// 若為 API 請求且 FFI 異常，直接回傳標準 JSON 錯誤
+// Return standard JSON error response if this is an API request and FFI failed
 if (isset($_GET['api']) && $ffiInitError !== null) {
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode([
@@ -64,7 +64,7 @@ if (isset($_GET['api']) && $ffiInitError !== null) {
 }
 
 // -----------------------------------------------------------------------------
-// [後端 API 路由區 - 真實 C-Core FFI 呼叫 (Engine Singleton + Handle 調度)]
+// [Backend API Routes - Native C-Core FFI Invocations (Engine Singleton & Handle Scheduling)]
 // -----------------------------------------------------------------------------
 if (isset($_GET['api'])) {
     ob_start();
@@ -72,7 +72,7 @@ if (isset($_GET['api'])) {
     $api = $_GET['api'];
 
     try {
-        // 取得常駐的 C 引擎實體 (若 SDK 未實作 getInstance，則 fallback 單例模式)
+        // Retrieve persistent C engine singleton instance (fallback if SDK does not implement getInstance)
         static $engine = null;
         if ($engine === null) {
             $engine = method_exists('EzDB\EzDBEngine', 'getInstance') 
@@ -97,11 +97,11 @@ if (isset($_GET['api'])) {
                 while (($file = readdir($dh)) !== false) {
                     if ($file === '.') continue;
 
-                    // 依目前作業系統平台動態組裝完整實體路徑
+                    // Dynamically assemble full path according to platform directory separator
                     $fullPath = rtrim($realDir, '\\/') . $ds . $file;
                     $isDir = is_dir($fullPath);
 
-                    // 🌟 修正點：只保留目錄與 *.ebf 檔案，過濾掉 .edx、.erl 等其他檔案
+                    // Retain directories and *.ebf files only, filtering out .edx, .erl, etc.
                     if ($isDir || preg_match('/\.ebf$/i', $file)) {
                         $items[] = [
                             'name'      => $file,
@@ -121,7 +121,7 @@ if (isset($_GET['api'])) {
                 return strcasecmp($a['name'], $b['name']);
             });
 
-            // 確保路徑傳入 JSON 時反斜線不被轉義失真，並帶出平台資訊
+            // Prevent escaping backslashes when outputting JSON, include platform info
             echo json_encode([
                 'status'   => 'success',
                 'platform' => PHP_OS_FAMILY,
@@ -136,23 +136,23 @@ if (isset($_GET['api'])) {
             $path = $_POST['path'] ?? '';
             $realPath = realpath($path);
             if (!$realPath || !file_exists($realPath)) {
-                throw new Exception("檔案不存在: $path");
+                throw new Exception("File not found: $path");
             }
 
-            // 直接傳入完整實體路徑，避免 Web 環境 chdir 產生的安全限制與路徑錯亂
+            // Pass absolute file path directly to prevent chdir security restrictions and path conflicts in web environment
             $handle = $engine->use($realPath);
 
-            // 嚴格判定：只有 handle 為 0 時才是真正開檔失敗
+            // Strict verification: Handle value 0 denotes true file open failure
             if ($handle === 0) {
                 $err = EzDBEngine::getDetailedError(-104);
-                throw new Exception("無法掛載 EBF 工作區: $path | $err");
+                throw new Exception("Unable to mount EBF WorkArea: $path | $err");
             }
 
-            // 檢查底層是否有附帶警告（例如缺少同目錄下的 .edx）
+            // Inspect underlying warnings (such as missing .edx in same directory)
             $warningMsg = null;
             $lastErr = EzDBEngine::lastError();
             if (!empty($lastErr) && stripos($lastErr, 'warning') !== false) {
-                $warningMsg = $lastErr . " (請注意：掛載的 .edx 索引檔必須與該 .ebf 放置在同一個目錄中)";
+                $warningMsg = $lastErr . " (Notice: Mounted .edx index file must reside in the same directory as the .ebf table)";
             }
 
             $fields = $engine->getFdt($handle);
@@ -192,7 +192,7 @@ if (isset($_GET['api'])) {
             exit;
         }
 
-        // C-Core 真實讀取向量與 EDX 排序 (透過常駐引擎與 Handle 抓取)
+        // Native C-Core vector read and EDX sorting via persistent engine and handle
         if ($api === 'fetch_rows') {
             $path = $_POST['path'] ?? '';
             $offset = (int)($_POST['offset'] ?? 0);
@@ -292,7 +292,7 @@ if (isset($_GET['api'])) {
                 $st = $engine->delete($rowId, $handle);
             }
             if ($st !== 0) {
-                throw new Exception("刪除標記操作失敗: " . EzDBEngine::getDetailedError($st));
+                throw new Exception("Soft delete operation failed: " . EzDBEngine::getDetailedError($st));
             }
             $engine->commit($handle);
             $newDelCount = $engine->getDeleteCount($handle);
@@ -310,8 +310,8 @@ if (isset($_GET['api'])) {
             $fieldsArr = json_decode($_POST['fields'] ?? '[]', true);
             $indexesArr = json_decode($_POST['indexes'] ?? '[]', true);
 
-            if (empty($newPath)) throw new Exception("請輸入目標檔名");
-            if (empty($fieldsArr)) throw new Exception("至少需包含一個欄位");
+            if (empty($newPath)) throw new Exception("Please specify target filename");
+            if (empty($fieldsArr)) throw new Exception("At least one field definition is required");
 
             $schema = [];
             foreach ($fieldsArr as $f) {
@@ -321,7 +321,7 @@ if (isset($_GET['api'])) {
             $targetFile = (basename($newPath) === $newPath) ? __DIR__ . '/' . $newPath : $newPath;
             $createSt = EzDBEngine::create($targetFile, $schema);
             if ($createSt !== 0) {
-                throw new Exception("建立 EBF 實體檔案失敗: " . EzDBEngine::getDetailedError($createSt));
+                throw new Exception("Failed to create physical EBF file: " . EzDBEngine::getDetailedError($createSt));
             }
 
             if (!empty($indexesArr)) {
@@ -329,7 +329,7 @@ if (isset($_GET['api'])) {
                 foreach ($indexesArr as $idx) {
                     $idxSt = $db->createIndex($idx['name'], $idx['expr'], !empty($idx['unique']));
                     if ($idxSt !== 0) {
-                        throw new Exception("建立索引 [{$idx['name']}] 失敗: " . EzDBEngine::getDetailedError($idxSt));
+                        throw new Exception("Failed to create index [{$idx['name']}]: " . EzDBEngine::getDetailedError($idxSt));
                     }
                 }
             }
@@ -346,7 +346,7 @@ if (isset($_GET['api'])) {
             $limit = (int)($_POST['limit'] ?? 200);
 
             if (!file_exists($masterPath) || !file_exists($childPath)) {
-                throw new Exception("關聯表格檔案不存在");
+                throw new Exception("Relation table files do not exist");
             }
 
             $dbMaster = new EzDBEngine($masterPath);
@@ -443,7 +443,7 @@ if (isset($_GET['api'])) {
             height: 100vh; display: flex; flex-direction: column; overflow: hidden; position: relative;
         }
 
-        /* 1. 頂部選單列 (MenuBar: 36px) 對齊 desktop_main_page.dart */
+        /* 1. Top MenuBar (36px) Aligned with desktop_main_page.dart */
         .top-menubar {
             height: 36px; background-color: #1a1b1f; display: flex;
             align-items: center; padding: 0 14px; border-bottom: 1px solid var(--border-color);
@@ -476,7 +476,7 @@ if (isset($_GET['api'])) {
         .dropdown-divider { height: 1px; background: rgba(255,255,255,0.08); margin: 4px 0; }
         .item-key { color: #777; font-size: 10px; font-family: var(--font-mono); }
 
-        /* 2. 多頁籤 Ribbon (TabBar: 32px) - 預設隱藏 (圖 2) */
+        /* 2. WorkArea Multi-Tab Ribbon (TabBar: 32px) - Hidden by default */
         .workarea-tabbar {
             height: 32px; background-color: var(--bg-color); display: none;
             align-items: center; padding: 0 8px; gap: 4px; overflow-x: auto;
@@ -523,7 +523,7 @@ if (isset($_GET['api'])) {
         .slot-card.active .slot-card-header { color: var(--accent-amber); }
         .slot-card-expr { font-size: 11px; font-family: var(--font-mono); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         
-        /* 4. Smart Seek Bar (48px) - 輸入框拉滿，按鈕靠右各留 10px */
+        /* 4. Smart Seek Bar (48px) - Full-width input, action buttons aligned right with 10px spacing */
         .smart-seek-bar {
             height: 48px; background-color: var(--card-color); display: flex;
             align-items: center; padding: 6px 10px; gap: 10px; border-bottom: 1px solid var(--border-color);
@@ -542,7 +542,7 @@ if (isset($_GET['api'])) {
         }
         .btn-seek.seek-mode { background: var(--accent-amber) !important; color: #17181c !important; }
 
-        /* 5. 虛擬化 DataGrid 架構 (Virtual Spacer + 滑動窗口) */
+        /* 5. Virtualized DataGrid Architecture (Virtual Spacer + Sliding Window) */
         .datagrid-container {
             flex: 1; overflow-y: scroll; overflow-x: auto; position: relative; background: var(--bg-color); outline: none;
         }
@@ -580,7 +580,7 @@ if (isset($_GET['api'])) {
             align-items: center; justify-content: center; gap: 14px; color: #4e5058;
         }
 
-        /* 6. 底部 TOOLBOX 列 (36px) - 常態顯示於狀態列上方 */
+        /* 6. Bottom TOOLBOX Bar (36px) - Always displayed above the status bar */
         .toolbox-bar {
             height: 36px; background-color: #1a1b1f; display: flex;
             align-items: center; padding: 0 14px; border-top: 1px solid var(--border-color);
@@ -597,7 +597,7 @@ if (isset($_GET['api'])) {
             background: rgba(229, 155, 36, 0.15); border-color: var(--accent-amber); color: var(--accent-amber);
         }
 
-        /* 7. 經典 Status Bar (24px) */
+        /* 7. Classic Status Bar (24px) */
         .statusbar {
             height: 24px; background-color: #131417; display: flex;
             align-items: center; padding: 0 10px; border-top: 1px solid var(--border-color);
@@ -606,8 +606,8 @@ if (isset($_GET['api'])) {
         .st-badge { font-weight: 700; color: #555; }
         .st-badge.active { color: var(--accent-amber); }
 
-        /* 8. 升降抽屜工作台 (高度放大為 calc(100vh - 160px)) */
-        /* 8. 升降抽屜工作台 (確保 z-index: 2000，覆蓋於 DataGrid 之上) */
+        /* 8. Collapsible Toolchain Drawer (Height expanded to calc(100vh - 160px)) */
+        /* 8. Collapsible Toolchain Drawer (Ensured z-index: 2000 to overlay above DataGrid) */
         .toolchain-drawer {
             position: absolute; top: 156px; bottom: 24px; left: 0; right: 0;
             background: #202227; border-top: 2px solid var(--accent-amber);
@@ -622,7 +622,7 @@ if (isset($_GET['api'])) {
         }
         .drawer-body { flex: 1; display: flex; overflow: hidden; padding: 12px; gap: 16px; }
 
-        /* Modal 對話框通用 */
+        /* Common Modal Dialog Styles */
         .modal-overlay {
             position: fixed; top: 0; left: 0; right: 0; bottom: 0;
             background: rgba(0,0,0,0.65); backdrop-filter: blur(4px);
@@ -641,16 +641,16 @@ if (isset($_GET['api'])) {
         .explorer-row.selected { background: rgba(229, 155, 36, 0.2); color: #fff; font-weight: 700; }
 
         /* =============================================================
-           RWD: 平板 (Pad: <= 1024px) 與 手機 (Phone: <= 600px) 適配規則
+           RWD: Tablet (Pad: <= 1024px) & Mobile (Phone: <= 600px) Adaptation Rules
         ============================================================= */
         @media screen and (max-width: 1024px) {
             .toolchain-drawer {
-                top: 80px; /* 平板上留出更多工作高度 */
+                top: 80px; /* Reserve expanded working height on tablet form factors */
             }
         }
 
         @media screen and (max-width: 600px) {
-            /* 1. 頂部選單與 Header 堆疊壓縮 */
+            /* 1. Header and top menu stacking compression */
             .header-shell {
                 height: auto;
                 flex-direction: column;
@@ -672,7 +672,7 @@ if (isset($_GET['api'])) {
                 padding: 4px 6px;
             }
 
-            /* 2. Seek Bar 自動換行 */
+            /* 2. Seek Bar auto-wrap */
             .smart-seek-bar {
                 height: auto;
                 flex-wrap: wrap;
@@ -682,12 +682,12 @@ if (isset($_GET['api'])) {
                 max-width: 100%;
             }
 
-            /* 3. 主 DataGrid 凍結欄緊湊化 (對齊 Flutter: 72px) */
+            /* 3. Compact main DataGrid frozen columns (Aligned with Flutter: 72px) */
             .frozen-act { width: 44px; }
             .frozen-num { width: 38px; left: 44px; }
             .frozen-zap { left: 82px; }
 
-            /* 4. 抽屜工作台手機上轉為全螢幕檢視 */
+            /* 4. Fullscreen drawer view on mobile devices */
             .toolchain-drawer {
                 top: 0;
                 bottom: 0;
@@ -701,7 +701,7 @@ if (isset($_GET['api'])) {
                 overflow-y: auto;
             }
 
-            /* 5. 檔案瀏覽器彈窗全螢幕適配 */
+            /* 5. Fullscreen modal adaptation for file explorer */
             .modal-card {
                 width: 95vw !important;
                 height: 85vh !important;
@@ -809,10 +809,10 @@ if (isset($_GET['api'])) {
 </head>
 <body>
 
-    <!-- 全域 Slide Notification 容器 -->
+    <!-- Global Slide Notification Container -->
     <div class="toast-container" id="toastContainer"></div>
 
-    <!-- FFI 崩潰顯式 Notify Bar (頂部紅標警示) -->
+    <!-- FFI Crash Notification Bar (Top Red Alert) -->
     <div id="ffiCrashBar" style="<?php echo $ffiInitError ? 'display:flex;' : 'display:none;'; ?> position:fixed; top:0; left:0; right:0; height:40px; background:#b71c1c; color:#fff; z-index:99999; align-items:center; padding:0 16px; font-size:12px; font-weight:700; box-shadow:0 4px 16px rgba(0,0,0,0.8); gap:12px; border-bottom:1px solid #ff5252;">
         <span style="font-size:16px;">🚨</span>
         <span style="letter-spacing:0.5px;">[C-CORE FFI FAILURE]:</span>
@@ -822,7 +822,7 @@ if (isset($_GET['api'])) {
         <button onclick="location.reload()" style="background:#fff; color:#b71c1c; border:none; padding:4px 12px; font-size:11px; font-weight:800; border-radius:4px; cursor:pointer;">Press F5 to Reload</button>
     </div>
 
-    <!-- 作業區全面鎖死遮罩 (Lockdown Overlay) -->
+    <!-- Workplace Lockdown Overlay -->
     <div id="ffiLockdownOverlay" style="<?php echo $ffiInitError ? 'display:flex;' : 'display:none;'; ?> position:fixed; top:40px; left:0; right:0; bottom:0; background:rgba(10, 11, 14, 0.88); backdrop-filter:blur(6px); z-index:99998; flex-direction:column; align-items:center; justify-content:center; gap:16px;">
         <div style="font-size:54px; opacity:0.6;">🔒</div>
         <div style="font-size:16px; font-weight:800; color:#ff5252; letter-spacing:0.5px;">WorkArea Locked Down</div>
@@ -833,7 +833,7 @@ if (isset($_GET['api'])) {
         </div>
     </div>
 
-    <!-- 1. 頂部選單列 (MenuBar: 36px) -->
+    <!-- 1. Top MenuBar (36px) -->
     <div class="top-menubar">
         <div class="menu-title-logo"><span style="color:var(--accent-amber);">🪙</span> ezDBUtility</div>
         
@@ -862,9 +862,9 @@ if (isset($_GET['api'])) {
                 <div class="dropdown-item" onclick="openModal('#goToRowModal')"><span>Go To Row</span><span class="item-key">Ctrl+G</span></div>
                 <div class="dropdown-divider"></div>
                 
-                <!-- 動態 EDX Tag 1 ~ 8 Slot 清單 -->
+                <!-- Dynamic EDX Tag 1 ~ 8 Slot Container -->
                 <div id="menuIndexSlotContainer">
-                    <!-- 由 updateIndexSlotMenu() 動態依 active tab 的 EDX 渲染 Slot 1~8 -->
+                    <!-- Dynamically populated with active tab EDX slots 1-8 via updateIndexSlotMenu() -->
                 </div>
                 
                 <div class="dropdown-divider"></div>
@@ -884,7 +884,7 @@ if (isset($_GET['api'])) {
         </div>
     </div>
 
-    <!-- 2. 工作區頁籤列 (TabBar: 32px) -->
+    <!-- 2. WorkArea Multi-Tab Bar (TabBar: 32px) -->
     <div class="workarea-tabbar" id="tabBar"></div>
 
     <!-- 3. Header Shell (88px) -->
@@ -908,7 +908,7 @@ if (isset($_GET['api'])) {
         <button class="btn-seek" id="btnSeek" onclick="executeSeek()">➔ Locate (F3)</button>
     </div>
 
-    <!-- 5. 虛擬化 DataGrid 工作區 (對齊 desktop_main_page) -->
+    <!-- 5. Virtualized DataGrid Workplace (Aligned with desktop_main_page) -->
     <div class="datagrid-container" id="gridContainer" tabindex="0" onscroll="onGridScroll()">
         <div class="empty-placeholder" id="emptyPlaceholder">
             <div style="font-size: 48px; opacity: 0.3;">📂</div>
@@ -923,7 +923,7 @@ if (isset($_GET['api'])) {
         </div>
     </div>
 
-    <!-- 6. 抽屜工作台 (Toolchain Drawer) -->
+    <!-- 6. Toolchain Drawer -->
     <div class="toolchain-drawer" id="toolchainDrawer">
         <div class="drawer-header">
             <span id="drawerTitle">WORKBENCH</span>
@@ -935,7 +935,7 @@ if (isset($_GET['api'])) {
         </div>
     </div>
 
-    <!-- 7. 底部 TOOLBOX 切換列 (36px) -->
+    <!-- 7. Bottom TOOLBOX Navigation Bar (36px) -->
     <div class="toolbox-bar" id="toolboxBar">
         <div class="toolbox-title"><span>🛠️</span> TOOLBOX:</div>
         <button class="tool-btn" id="btnRelToggle" onclick="toggleDrawer('relation')">
@@ -946,7 +946,7 @@ if (isset($_GET['api'])) {
         </button>
     </div>
 
-    <!-- 8. 經典 Status Bar (24px) -->
+    <!-- 8. Classic Status Bar (24px) -->
     <div class="statusbar">
         <span id="stFile">READY</span>
         <span id="stSeparator" style="display:none;">|</span>
@@ -958,7 +958,7 @@ if (isset($_GET['api'])) {
         <span style="margin-left: auto; color: var(--accent-amber); font-weight: 700;">R/W</span>
     </div>
 
-    <!-- 伺服器檔案瀏覽器 Modal 對話框 -->
+    <!-- Server File Explorer Modal Dialog -->
     <div class="modal-overlay" id="fileExplorerModal">
         <div class="modal-card">
             <div style="padding: 10px 14px; background: #17181c; font-weight: 700; font-size: 12px; display: flex; justify-content: space-between; border-bottom: 1px solid var(--border-color);">
@@ -977,7 +977,7 @@ if (isset($_GET['api'])) {
         </div>
     </div>
 
-    <!-- 跳列 Modal -->
+    <!-- Go To Row Modal Dialog -->
     <div class="modal-overlay" id="goToRowModal">
         <div class="modal-card" style="width: 320px; height: 160px;">
             <div style="padding: 10px 14px; background: #17181c; font-weight: 700; font-size: 12px; border-bottom: 1px solid var(--border-color);">Go To Row</div>
@@ -991,7 +991,7 @@ if (isset($_GET['api'])) {
         </div>
     </div>
 
-    <!-- About Modal -->
+    <!-- About Modal Dialog -->
     <div class="modal-overlay" id="aboutModal">
         <div class="modal-card" style="width: 380px; height: 200px;">
             <div style="padding: 10px 14px; background: #17181c; font-weight: 700; font-size: 12px; border-bottom: 1px solid var(--border-color);">About ezDBUtility</div>
@@ -1007,15 +1007,15 @@ if (isset($_GET['api'])) {
         </div>
     </div>
 
-    <!-- JavaScript 驅動核心 (區段載入、雙向 Preload、防爆記憶體引擎) -->
+    <!-- JavaScript Driver Core (Chunk Loading, Bidirectional Preload, Memory Guard Engine) -->
     <script>
     
     /**
-     * 彈出 Craftsman Slide Notification 面板
-     * @param {string} title 標題
-     * @param {string} message 內文詳細資訊
-     * @param {'info' | 'warning' | 'error'} type 面板類型
-     * @param {number} duration 停留毫秒數 (預設 4500ms，0 為不自動關閉)
+     * Show Craftsman Slide Notification panel
+     * @param {string} title Toast title
+     * @param {string} message Detailed message body
+     * @param {'info' | 'warning' | 'error'} type Toast type
+     * @param {number} duration Display duration in milliseconds (default 4500ms; 0 to disable auto-dismiss)
      */
     function showToast(title, message, type = 'info', duration = 4500) {
         const container = document.getElementById('toastContainer');
@@ -1040,7 +1040,7 @@ if (isset($_GET['api'])) {
 
         container.appendChild(panel);
 
-        // 觸發進場動畫
+        // Trigger entrance slide animation
         requestAnimationFrame(() => {
             panel.classList.add('show');
         });
@@ -1063,13 +1063,13 @@ if (isset($_GET['api'])) {
     }
 
     // -------------------------------------------------------------
-    // 全域工作區與虛擬化 Chunk Buffer 狀態 (對齊 desktop_main_page)
+    // Global Workplace & Virtualized Chunk Buffer State (Aligned with desktop_main_page)
     // -------------------------------------------------------------
-    const kRowHeight = 36.0;         // 每列固定高度 36px
-    const kChunkSize = 200;          // 每次非同步拉取 200 筆切片
-    const kMaxCacheChunks = 10;      // 記憶體防爆上限: 最多快取 10 個區段 (2,000 筆)
+    const kRowHeight = 36.0;         // Fixed row height: 36px
+    const kChunkSize = 200;          // Asynchronously fetch slices of 200 rows
+    const kMaxCacheChunks = 10;      // Memory leak guard: cache up to 10 chunks (2,000 rows)
 
-    // FFI 核心狀態守衛標記
+    // FFI Core status guard flag
     const isFfiAvailable = <?php echo ($ffiInitError === null) ? 'true' : 'false'; ?>;
 
     let openedTabs = [];
@@ -1079,12 +1079,12 @@ if (isset($_GET['api'])) {
     let currentTagId = 0;           // 0: Natural, 1~8: EDX Tag Slot
     let totalRecords = 0;
 
-    let selectedRowIdx = 0;         // 當前選取之行索引 (0-based)
+    let selectedRowIdx = 0;         // Currently selected row index (0-based)
     let selectedColIdx = 0;
     let activeTool = null;
     let relJoinMode = 0;
 
-    // 主 DataGrid 區段快取資料結構: Map<rowIndex, rowData>
+    // Main DataGrid chunk cache data structure: Map<rowIndex, rowData>
     let mapRowCache = new Map();
     let setLoadingChunks = new Set();
 
@@ -1094,7 +1094,7 @@ if (isset($_GET['api'])) {
     }
 
     // =========================================================================
-    // 1. 開啟 EBF 檔案與動態組件展開
+    // 1. Open EBF File & Dynamic Component Expansion
     // =========================================================================
     function openEbf(path) {
         postApi('open', { path: path }, function(res) {
@@ -1109,7 +1109,7 @@ if (isset($_GET['api'])) {
                 if (!openedTabs.includes(path)) openedTabs.push(path);
                 renderTabs();
 
-                // 展開工作區元件並解除 Menu 禁用限制
+                // Expand workplace components and unlock menu action restrictions
                 document.getElementById('tabBar').style.display = 'flex';
                 document.getElementById('toolboxBar').style.display = 'flex';
                 document.getElementById('emptyPlaceholder').style.display = 'none';
@@ -1136,12 +1136,12 @@ if (isset($_GET['api'])) {
                 initVirtualScroller();
                 document.getElementById('gridContainer').focus();
 
-                // 🌟 使用 Slide Panel 呈現索引掛載提示，不阻斷使用流程
+                // Display non-blocking index mounting notification via slide panel
                 if (res.warning) {
-                    showToast('索引掛載提醒', res.warning, 'warning', 6000);
+                    showToast('Index Mount Notice', res.warning, 'warning', 6000);
                 }
             } else {
-                showToast('開啟失敗', res.message || '無法存取該 EBF 檔案', 'error', 5000);
+                showToast('Open Failed', res.message || 'Unable to access specified EBF file', 'error', 5000);
             }
         });
     }
@@ -1168,7 +1168,7 @@ if (isset($_GET['api'])) {
             if (currentPath) {
                 openEbf(currentPath);
             } else {
-                // 回到圖 2 初始畫面
+                // Revert to initial view layout
                 document.getElementById('tabBar').style.display = 'none';
                 document.getElementById('toolboxBar').style.display = 'none';
                 document.getElementById('emptyPlaceholder').style.display = 'flex';
@@ -1191,7 +1191,7 @@ if (isset($_GET['api'])) {
     function closeCurrentTab() { if (currentPath) closeTab(currentPath); }
 
     // =========================================================================
-    // 2. EDX 8-Slot Carousel 與 排序切換 (核心改動)
+    // 2. EDX 8-Slot Carousel & Index Order Switching
     // =========================================================================
     function renderSlotRibbon(tags) {
         const ribbon = document.getElementById('slotRibbon');
@@ -1248,7 +1248,7 @@ if (isset($_GET['api'])) {
     }
 
     // =========================================================================
-    // 3. 虛擬化 DataGrid 引擎 (撐高高度 + 滑動視窗 + 雙向 Preload 載入)
+    // 3. Virtualized DataGrid Engine (Virtual Spacer + Sliding Window + Bidirectional Preload)
     // =========================================================================
     function renderTableHeaders(fields) {
         let html = `<tr>
@@ -1285,7 +1285,7 @@ if (isset($_GET['api'])) {
         startIdx = Math.max(0, startIdx);
         endIdx = Math.min(totalRecords - 1, endIdx);
 
-        // 雙向 Preload 管線: 確保當前與相鄰區段提前就緒
+        // Bidirectional Preload Pipeline: Keep active and neighboring slices ready
         ensureRowBuffered(startIdx);
         ensureRowBuffered(endIdx);
         triggerDirectionalPreload(startIdx, endIdx);
@@ -1352,14 +1352,14 @@ if (isset($_GET['api'])) {
         }
     }
 
-    // 雙向 Preload 演算法 (Lookahead / Lookback)
+    // Bidirectional Preload Pipeline (Lookahead / Lookback)
     function triggerDirectionalPreload(startIdx, endIdx) {
         const currentChunk = Math.floor(startIdx / kChunkSize);
-        // 向前預載 (Lookahead)
+        // Lookahead preload
         if ((currentChunk + 1) * kChunkSize < totalRecords) {
             ensureChunkBuffered(currentChunk + 1);
         }
-        // 向後預載 (Lookback)
+        // Lookback preload
         if (currentChunk > 0) {
             ensureChunkBuffered(currentChunk - 1);
         }
@@ -1372,12 +1372,12 @@ if (isset($_GET['api'])) {
         ensureChunkBuffered(chunkId);
     }
 
-    // 核心區段非同步拉取 + 滑動淘汰防爆機制
+    // Core Chunk Asynchronous Fetching & Sliding Window Eviction Guard
     function ensureChunkBuffered(chunkId) {
         if (chunkId < 0 || chunkId * kChunkSize >= totalRecords) return;
         if (setLoadingChunks.has(chunkId)) return;
 
-        // 檢查該 Chunk 首筆是否已存在
+        // Check if first record of chunk already exists
         const sampleOffset = chunkId * kChunkSize;
         if (mapRowCache.has(sampleOffset)) return;
 
@@ -1390,7 +1390,7 @@ if (isset($_GET['api'])) {
         }, function(res) {
             setLoadingChunks.delete(chunkId);
             if (res.status === 'success') {
-                // 記憶體防爆上限管制: 超過 10 個區段啟動淘汰 (保留最近點)
+                // Memory guard: trigger eviction if total cached chunks exceed 10 (keep nearest chunks)
                 if (mapRowCache.size >= kChunkSize * kMaxCacheChunks) {
                     pruneDistantChunks(chunkId);
                 }
@@ -1404,7 +1404,7 @@ if (isset($_GET['api'])) {
         });
     }
 
-    // 淘汰距離當前可見視窗最遠的 Chunk
+    // Evict chunks furthest from currently visible viewport
     function pruneDistantChunks(activeChunkId) {
         const chunkKeys = new Set();
         for (let idx of mapRowCache.keys()) {
@@ -1487,7 +1487,7 @@ if (isset($_GET['api'])) {
                 tr.style.background = 'rgba(46, 204, 113, 0.3)';
                 setTimeout(() => tr.style.background = '', 400);
             } else {
-                alert('儲存列資料失敗: ' + (res.message || '未知錯誤'));
+                alert('Failed to save row: ' + (res.message || 'Unknown error'));
             }
         });
     }
@@ -1499,7 +1499,7 @@ if (isset($_GET['api'])) {
                 clearDataBuffer();
                 renderVisibleWindow();
             } else {
-                alert('切換刪除標記失敗: ' + (res.message || '未知錯誤'));
+                alert('Toggle delete mark failed: ' + (res.message || 'Unknown error'));
             }
         });
     }
@@ -1517,7 +1517,7 @@ if (isset($_GET['api'])) {
     function saveAllTabs() { alert('All Tabs Committed.'); }
 
     // =========================================================================
-    // 4. Smart Seek / Locate 執行邏輯 (對齊 Dart C-Core)
+    // 4. Smart Seek / Locate Execution Logic (Aligned with Dart C-Core)
     // =========================================================================
     function activateLocate() { document.getElementById('seekInput').focus(); }
 
@@ -1563,7 +1563,7 @@ if (isset($_GET['api'])) {
     }
 
     // =========================================================================
-    // 5. 抽屜工作台控制與模組初始化 (確保面板正常顯示與切換)
+    // 5. Toolchain Drawer Control & Module Initialization
     // =========================================================================
     function toggleDrawer(tool, isNew = false) {
         const drawer = document.getElementById('toolchainDrawer');
@@ -1573,11 +1573,11 @@ if (isset($_GET['api'])) {
         }
         activeTool = tool;
         
-        // 確保下方 TOOLBOX 切換條同步顯示
+        // Ensure bottom TOOLBOX toggle bar stays visible
         const tbBar = document.getElementById('toolboxBar');
         if (tbBar) tbBar.style.display = 'flex';
 
-        // 顯示主抽屜與子面板
+        // Display main drawer and target sub-panel
         drawer.classList.add('open');
         drawer.style.display = 'flex';
         
@@ -1594,7 +1594,7 @@ if (isset($_GET['api'])) {
         if (tool === 'relation' && typeof initRelationUI === 'function') initRelationUI();
     }
 
-    // 依據 active tab 的 EDX 數目動態渲染 Menu -> Edit -> Slot [1] ~ [8]
+    // Dynamically render Menu -> Edit -> Slot [1] ~ [8] according to active tab EDX tags count
     function updateIndexSlotMenu() {
         const container = document.getElementById('menuIndexSlotContainer');
         if (!container) return;
@@ -1626,7 +1626,7 @@ if (isset($_GET['api'])) {
         const drawer = document.getElementById('toolchainDrawer');
         if (drawer) {
             drawer.classList.remove('open');
-            drawer.style.display = 'none'; // 徹底清除 inline style，讓面板確實關閉/降下
+            drawer.style.display = 'none'; // Clear inline style completely to ensure drawer hides smoothly
         }
 
         const btnSchema = document.getElementById('btnSchemaToggle');
@@ -1634,7 +1634,7 @@ if (isset($_GET['api'])) {
         if (btnSchema) btnSchema.classList.remove('active');
         if (btnRel) btnRel.classList.remove('active');
 
-        // 將子面板隱藏
+        // Hide child panels
         const pSchema = document.getElementById('panelSchema');
         const pRelation = document.getElementById('panelRelation');
         if (pSchema) pSchema.style.display = 'none';
@@ -1645,7 +1645,7 @@ if (isset($_GET['api'])) {
     }
 
     // =========================================================================
-    // 6. Schema Designer 模組前端操作
+    // 6. Schema Designer Client Operations
     // =========================================================================
     function handleNewSchema() { toggleDrawer('schema', true); }
 
@@ -1727,7 +1727,7 @@ if (isset($_GET['api'])) {
 
     function executeSaveSchema() {
         const path = document.getElementById('txtSchemaEbfPath').value.trim();
-        if (!path) return alert('請指定檔案路徑');
+        if (!path) return alert('Please specify file path');
         const fields = [];
         document.querySelectorAll('#tblSchemaFields tbody tr').forEach(tr => {
             fields.push({
@@ -1748,17 +1748,17 @@ if (isset($_GET['api'])) {
 
         postApi('create_table', { new_path: path, fields: JSON.stringify(fields), indexes: JSON.stringify(indexes) }, function(res) {
             if (res.status === 'success') {
-                alert('⚡ EBF 資料表與索引結構已成功建立至磁碟！');
+                alert('⚡ EBF table schema and indexes created successfully!');
                 closeDrawer();
                 openEbf(res.path);
             } else {
-                alert('建立資料表失敗: ' + (res.message || '未知錯誤'));
+                alert('Failed to create table: ' + (res.message || 'Unknown error'));
             }
         });
     }
 
     // =========================================================================
-    // 7. 伺服器檔案瀏覽器 Modal
+    // 7. Server File Explorer Modal
     // =========================================================================
     let selectedExpFile = '';
     let expCallback = null;
@@ -1785,7 +1785,7 @@ if (isset($_GET['api'])) {
                                 openFileExplorer(it.path, expCallback);
                             }
                         } else {
-                            // 確保點選的是 .ebf
+                            // Ensure selected target is a valid .ebf file
                             if (!it.name.toLowerCase().endsWith('.ebf')) return;
 
                             document.querySelectorAll('.explorer-row').forEach(r => r.classList.remove('selected'));
@@ -1799,25 +1799,25 @@ if (isset($_GET['api'])) {
 
                 openModal('#fileExplorerModal');
             } else {
-                alert('瀏覽目錄失敗: ' + (res.message || '未知錯誤'));
+                alert('Browse directory failed: ' + (res.message || 'Unknown error'));
             }
         });
     }
 
     function explorerUp() {
         const cur = document.getElementById('expCurrentPath').value.trim();
-        // 同時相容 Windows 反斜線 與 Unix 正斜線
+        // Support both Windows backslashes and Unix slashes
         const lastSep = Math.max(cur.lastIndexOf('/'), cur.lastIndexOf('\\'));
 
         if (lastSep > 0) {
             let parent = cur.substring(0, lastSep);
-            // 處理 Windows 磁碟根目錄特例 (例如 "C:" -> "C:\")
+            // Handle Windows drive root special case (e.g. "C:" -> "C:\")
             if (parent.length === 2 && parent.charAt(1) === ':') {
                 parent += '\\';
             }
             openFileExplorer(parent, expCallback);
         } else if (lastSep === 0) {
-            // Unix 根目錄 "/"
+            // Unix root directory "/"
             openFileExplorer('/', expCallback);
         }
     }
@@ -1848,10 +1848,10 @@ if (isset($_GET['api'])) {
     }
 
     // =========================================================================
-    // 8. 鍵盤快捷鍵全域監聽 (對齊 desktop_main_page)
+    // 8. Global Keyboard Shortcuts Listener (Aligned with desktop_main_page)
     // =========================================================================
     window.addEventListener('keydown', (e) => {
-        // 若 FFI 處於崩潰鎖死狀態，除 F5 重新整理外其餘快捷鍵全數阻斷
+        // Intercept all shortcuts except F5 reload when FFI is locked down
         if (!isFfiAvailable) {
             if (e.key !== 'F5' && !(e.ctrlKey && e.key.toLowerCase() === 'r')) {
                 e.preventDefault();
@@ -1861,7 +1861,7 @@ if (isset($_GET['api'])) {
         }
 
         if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'SELECT') return;
-        if (activeTool !== null) return; // 子視窗開啟時讓渡鍵盤控制
+        if (activeTool !== null) return; // Yield keyboard control while child panel is open
 
         const viewportHeight = document.getElementById('gridContainer').clientHeight || 500;
         const pageSize = Math.max(1, Math.floor(viewportHeight / kRowHeight) - 1);
@@ -1930,7 +1930,7 @@ if (isset($_GET['api'])) {
         }
     });
 
-    // 依據是否開檔切換 Menu 項目與 Hotkey 作用狀態 (對齊 desktop_main_page)
+    // Toggle Menu item states and shortcuts based on active file status (Aligned with desktop_main_page)
     function updateCommandEnablement(hasActiveEbf) {
         document.querySelectorAll('.menu-requires-ebf').forEach(el => {
             el.classList.toggle('disabled', !hasActiveEbf);
@@ -1938,11 +1938,11 @@ if (isset($_GET['api'])) {
         updateIndexSlotMenu();
     }
 
-    // 防禦閘門：若未開檔，阻止啟動關聯視圖
+    // Defense guard: Prevent launching relation studio without active open tables
     const rawToggleDrawer = toggleDrawer;
     toggleDrawer = function(tool, isNew = false) {
         if (tool === 'relation' && (!currentPath || openedTabs.length === 0)) {
-            alert('請先開啟至少一個 EBF 資料表，方可進入關聯視圖工作室！');
+            alert('Please open at least one EBF table before entering Relation Studio!');
             return;
         }
         rawToggleDrawer(tool, isNew);
@@ -1950,7 +1950,7 @@ if (isset($_GET['api'])) {
 
     window.addEventListener('load', () => {
         console.log('ezDBUtility Workstation Initialized.');
-        updateCommandEnablement(false); // 初始狀態預設嚴格上鎖 (圖 2)
+        updateCommandEnablement(false); // Initial state strictly locked down
     });
     </script>
 </body>

@@ -10,7 +10,7 @@ import 'theme/app_theme.dart';
 import 'toolbox/language.dart';
 import 'toolbox/toolbox.dart';
 
-// 三大核心形態頁面
+// Three core responsive view form factors
 import 'views/desktop/desktop_main_page.dart';
 import 'views/mobile/phone_main_page.dart';
 import 'views/tablet/pad_main_page.dart';
@@ -19,14 +19,14 @@ import 'views/splash_screen.dart';
 final ToolBox toolbox = ToolBox.instance;
 final Language language = Language.instance;
 
-/// 頂層分流進入點
+/// Top-level platform routing entry point
 class PlatformEntryPage extends StatelessWidget {
   final String? strInitialFilePath;
   const PlatformEntryPage({super.key, this.strInitialFilePath});
 
   @override
   Widget build(BuildContext context) {
-    // 1. 原生桌面平台 (Windows / Linux / macOS)
+    // 1. Native desktop platforms (Windows / Linux / macOS)
     if (defaultTargetPlatform == TargetPlatform.windows ||
         defaultTargetPlatform == TargetPlatform.linux ||
         defaultTargetPlatform == TargetPlatform.macOS) {
@@ -36,8 +36,8 @@ class PlatformEntryPage extends StatelessWidget {
       );
     }
 
-    // 2. 行動與平板設備 (Android / iOS)
-    // 以最短邊 600dp 作為 Phone 與 Pad 的分水嶺
+    // 2. Mobile and tablet devices (Android / iOS)
+    // Use 600dp shortest side as the breakpoint between Phone and Pad
     final double shortestSide = MediaQuery.of(context).size.shortestSide;
     final bool isPad = shortestSide >= 600;
 
@@ -78,7 +78,7 @@ class Routes extends StatelessWidget {
       title: language.getValue('TITLE'),
       debugShowCheckedModeBanner: false,
 
-      // 全平台統一套用相同色彩與 Token
+      // Apply unified theme color palette and design tokens across all platforms
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: ThemeMode.system,

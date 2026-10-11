@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.10)
 
-# 🌟 必須在 project() 之前指定 Linux 下的編譯器，避免 CMake 找不到探測路徑
+# Specify compilers under Linux prior to project() to prevent CMake detection failures
 if(NOT WIN32)
     if(NOT DEFINED CMAKE_CXX_COMPILER)
         find_program(SYSTEM_GXX g++)
@@ -28,7 +28,7 @@ include_directories(
     "${ROOT_DIR}/source"
 )
 
-# 依平台指定輸出執行目錄
+# Specify platform-dependent output runtime directories
 if(WIN32)
     set(PLATFORM_RUN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/run_win")
     add_compile_options("/utf-8" "/W4" "/std:c++17")
@@ -46,7 +46,7 @@ else()
     )
 endif()
 
-# 1. 壓測程式
+# 1. Stress test executable
 add_executable(ez_stress_master
     ez_stress_master.cpp 
     ez_dbengine.cpp
@@ -62,7 +62,7 @@ set_target_properties(ez_stress_master PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "${PLATFORM_RUN_DIR}"
 )
 
-# 2. 多表關聯示範程式
+# 2. Multi-table relation demo executable
 add_executable(relation_demo
     relation_demo.cpp
     ez_dbengine.cpp

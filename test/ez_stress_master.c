@@ -123,24 +123,24 @@ void dump_daily_record(const DAILY_RECORD* rec) {
     }
 
     dbg_print("╔═══════════════════════════════════════════════════════════════════╗");
-    dbg_print("║  [DAILY_RECORD_VIEW] 測試端 C 結構體欄位實體分析                    ║");
+    dbg_print("║  [DAILY_RECORD_VIEW]                                              ║");
     dbg_print("╠═══════════════════════════════════════════════════════════════════╣");
     
     /* [A] String Segment */
-    dbg_print("  │ [00] 交易日期   (date)         ➔ \"%.12s\"", rec->date);
-    dbg_print("  │ [01] 證券代碼   (code)         ➔ \"%.12s\"", rec->code);
-    dbg_print("  │ [02] 證券名稱   (name)         ➔ \"%.36s\"", rec->name);
+    dbg_print("  │ [00] (tran.date)         ➔ \"%.12s\"", rec->date);
+    dbg_print("  │ [01] (sym_id)            ➔ \"%.12s\"", rec->code);
+    dbg_print("  │ [02] (symbol)            ➔ \"%.36s\"", rec->name);
     dbg_print("  ├─────────────────────────────────────────────────────────────────┤");
     
     /* [B] Numeric Segment */
-    dbg_print("  │ [03] 成交股數  (trade_volume) ➔ %u", rec->trade_volume);
-    dbg_print("  │ [04] 成交金額  (trade_amount) ➔ %.2f", rec->trade_amount);
-    dbg_print("  │ [05] 開盤價    (open)         ➔ %.2f", rec->open);
-    dbg_print("  │ [06] 最高價    (high)         ➔ %.2f", rec->high);
-    dbg_print("  │ [07] 最低價    (low)          ➔ %.2f", rec->low);
-    dbg_print("  │ [08] 收盤價    (close)        ➔ %.2f", rec->close);
-    dbg_print("  │ [09] 漲跌價差  (diff)         ➔ %.2f", rec->diff);
-    dbg_print("  │ [10] 成交筆數  (trade_count)  ➔ %u", rec->trade_count);
+    dbg_print("  │ [03] (trade_volume) ➔ %u", rec->trade_volume);
+    dbg_print("  │ [04] (trade_amount) ➔ %.2f", rec->trade_amount);
+    dbg_print("  │ [05] (open)         ➔ %.2f", rec->open);
+    dbg_print("  │ [06] (high)         ➔ %.2f", rec->high);
+    dbg_print("  │ [07] (low)          ➔ %.2f", rec->low);
+    dbg_print("  │ [08] (close)        ➔ %.2f", rec->close);
+    dbg_print("  │ [09] (diff)         ➔ %.2f", rec->diff);
+    dbg_print("  │ [10] (trade_count)  ➔ %u", rec->trade_count);
     dbg_print("  ├─────────────────────────────────────────────────────────────────┤");
     /* [C] Checksum Segment */ 
     dbg_print("  ╚═════════════════════════════════════════════════════════════════╝");

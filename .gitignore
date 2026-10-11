@@ -2,7 +2,6 @@
 build_win/
 build_linux/
 build_android_arm64/
-.vscode/
 
 *.obj
 *.o
@@ -21,6 +20,7 @@ build_android_arm64/
 *.user
 .vs/
 .vscode/
+.linux_node_modules/
 source/
 
 # --- [2] Flutter / Dart 專屬隔離 ---

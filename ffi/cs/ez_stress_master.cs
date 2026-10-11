@@ -22,7 +22,7 @@ namespace EzDbEngineBenchmark
         {
             Console.WriteLine("=== EDB 2.0 C# (.NET) High-Concurrency Shared Instance Stress Test ===");
 
-            // 確保環境乾淨，清空既有實體檔案
+            // Ensure clean environment by deleting existing physical files
             try { if (File.Exists(TEST_DB)) File.Delete(TEST_DB); } catch { }
             try { if (File.Exists("ez_full_stress_idx_code.edx")) File.Delete("ez_full_stress_idx_code.edx"); } catch { }
             try { if (File.Exists("ez_full_stress_idx_date.edx")) File.Delete("ez_full_stress_idx_date.edx"); } catch { }
@@ -42,7 +42,7 @@ namespace EzDbEngineBenchmark
             fdt[8]  = EZ_FIELD_NODE.Create("close",        'N',  8, 2);
             fdt[9]  = EZ_FIELD_NODE.Create("diff",         'N',  8, 2);
             fdt[10] = EZ_FIELD_NODE.Create("trade_count",  'N',  8, 0);
-            fdt[11] = new EZ_FIELD_NODE(); // 結尾 Node
+            fdt[11] = new EZ_FIELD_NODE(); // Terminator Node
 
             int createSt = engine.CreateTable(TEST_DB, fdt);
             Console.WriteLine($"[DEBUG] CreateTable Status: {createSt}");
@@ -105,7 +105,7 @@ namespace EzDbEngineBenchmark
             if (File.Exists(csvFilename))
             {
                 using var reader = new StreamReader(csvFilename, Encoding.UTF8);
-                reader.ReadLine(); // 跳過標頭
+                reader.ReadLine(); // Skip header line
                 string? line;
                 while ((line = reader.ReadLine()) != null)
                 {

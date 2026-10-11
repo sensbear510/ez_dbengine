@@ -49,17 +49,17 @@ class ToolBox {
     SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
     ));
-    ezOutput('[訊息] System UI style updated.');
+    ezOutput('[INFO] System UI style updated.');
   }
 
   /// Initialize application document directory
   Future<void> setDocDir() async {
     try {
       _docDir = (await getApplicationDocumentsDirectory()).path;
-      ezOutput('[訊息] Document Directory: $_docDir');
+      ezOutput('[INFO] Document Directory: $_docDir');
     } catch (e) {
       _docDir = Directory.current.path;
-      ezOutput('[訊息] Document Directory fallback: $_docDir');
+      ezOutput('[INFO] Document Directory fallback: $_docDir');
     }
   }
 
@@ -82,25 +82,25 @@ class ToolBox {
     var deviceData = <String, dynamic>{};
     try {
       if (kIsWeb) {
-        ezOutput('[訊息] Platform: Web Engine.');
+        ezOutput('[INFO] Platform: Web Engine.');
       } else if (Platform.isWindows) {
-        ezOutput('[訊息] Platform: Windows Desktop.');
+        ezOutput('[INFO] Platform: Windows Desktop.');
         var windowsInfo = await deviceInfoPlugin.windowsInfo;
         _deviceData = {'computerName': windowsInfo.computerName, 'cores': windowsInfo.numberOfCores};
       } else if (Platform.isMacOS) {
-        ezOutput('[訊息] Platform: macOS Desktop.');
+        ezOutput('[INFO] Platform: macOS Desktop.');
       } else if (Platform.isLinux) {
-        ezOutput('[訊息] Platform: Linux Engine.');
+        ezOutput('[INFO] Platform: Linux Engine.');
       } else if (Platform.isAndroid) {
-        ezOutput('[訊息] Platform: Android Mobile.');
+        ezOutput('[INFO] Platform: Android Mobile.');
         _isAndroid = true;
       } else if (Platform.isIOS) {
-        ezOutput('[訊息] Platform: iOS Mobile.');
+        ezOutput('[INFO] Platform: iOS Mobile.');
         _isIos = true;
       }
       _deviceData = deviceData;
     } catch (e) {
-      ezOutput('[錯誤] Platform detection failed: $e');
+      ezOutput('[ERROR] Platform detection failed: $e');
     }
   }
 
@@ -112,10 +112,10 @@ class ToolBox {
         String countryCode = ('Hant' == myLocale.countryCode) ? 'TW' : (myLocale.countryCode ?? 'TW').toUpperCase();
         _languageCode = myLocale.languageCode;
         _languageFile = '${_languageCode}_$countryCode';
-        ezOutput('[訊息] System Locale detected => $_languageFile');
+        ezOutput('[INFO] System Locale detected => $_languageFile');
       }
     } catch (e) {
-      ezOutput('[錯誤] Locale detection error: $e');
+      ezOutput('[ERROR] Locale detection error: $e');
     }
   }
 
@@ -123,15 +123,15 @@ class ToolBox {
     _languageCode = code;
   }
 
-  // 取得今天日期 格式依照 特殊需求
+  // Retrieve today's date formatted according to specific requirements
   String getToday() {
     final DateTime now = DateTime.now();
 
     if (_languageCode == 'zh_TW') {
-      // 1. 中文月份對照表
+      // 1. Chinese month lookup table
       const List<String> lstTwMonths = <String>['一月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'];
 
-      // 2. 中文日期對照表
+      // 2. Chinese day lookup table
       const List<String> lstTwDays = <String>[
         '一日',
         '二日',
@@ -166,18 +166,18 @@ class ToolBox {
         '三十一日'
       ];
 
-      // 3. 計算民國年 (西元年 - 1911)
+      // 3. Calculate ROC year (Gregorian year - 1911)
       final int iRocYear = now.year - 1911;
 
-      // 4. 精準組合「八月二日115年」
+      // 4. Assemble precisely (e.g., "八月二日115年")
       final String strMonth = lstTwMonths[now.month - 1];
       final String strDay = lstTwDays[now.day - 1];
       final String strResult = '$strMonth$strDay$iRocYear年';
 
-      ezOutput('[訊息] 轉換結果 => $strResult');
+      ezOutput('[INFO] Conversion result => $strResult');
       return strResult;
     } else {
-      // 非中文語系輸出標準英文格式 (強制指定 en_US 避免語系污染)
+      // Output standard English format for non-Chinese locales (enforce en_US to prevent locale pollution)
       return DateFormat('EEE / MMM.d.yyyy', 'en_US').format(now);
     }
   }

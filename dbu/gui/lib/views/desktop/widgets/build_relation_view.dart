@@ -46,7 +46,6 @@ import '../../../toolbox/ez_output.dart';
 import '../../../toolbox/language.dart';
 import '../../../toolbox/ebf_tab_context.dart';
 
-
 /// Model for field projection check items
 class RlFieldProjectionItem {
   final int ebfIndex;
@@ -147,7 +146,7 @@ class _BuildRelationViewState extends State<BuildRelationView> {
     super.dispose();
   }
 
-  /// 統一處理 Relation DataGrid 游標導航與 Master EBF 游標同步
+  /// Unified handler for Relation DataGrid cursor navigation and Master EBF cursor synchronization
   void _navigateRelationRowSelection({
     bool? bMoveDown,
     bool bToHome = false,
@@ -182,20 +181,20 @@ class _BuildRelationViewState extends State<BuildRelationView> {
         m_iSelectedRelationRowIndex = iTargetIndex;
       });
 
-      // 🌟 同步 C 引擎 Master EBF 游標 (1-based)，並帶入當前選用的 Master Tag
+      // Synchronize C engine Master EBF cursor (1-based) with current active Master Tag
       m_dbService.goTo(
         iTargetIndex + 1,
         iHandle: iMasterHandle,
         tagName: strMasterTag,
       );
 
-      // 確保載入對應 Chunk 並保持可見
+      // Ensure corresponding Chunk is loaded and kept visible in viewport
       _ensureRowBuffered(iTargetIndex);
       _ensureRowVisible(iTargetIndex);
     }
   }
 
-  /// 點選列時同步 C 引擎 Master 游標
+  /// Synchronize C engine Master cursor when a row is clicked
   void _selectRelationRow(int index) {
     if (m_selectedMasterTab != null && m_selectedMasterTab!.iHandle != 0) {
       final String strMasterTag = m_selectedMasterTagName ?? '';
@@ -1077,27 +1076,27 @@ class _BuildRelationViewState extends State<BuildRelationView> {
                           if (event is KeyDownEvent || event is KeyRepeatEvent) {
                             final key = event.logicalKey;
 
-                            // 🔽 向下
+                            // Down
                             if (key == LogicalKeyboardKey.arrowDown) {
                               _navigateRelationRowSelection(bMoveDown: true);
                               return KeyEventResult.handled;
                             }
-                            // 🔼 向上
+                            // Up
                             if (key == LogicalKeyboardKey.arrowUp) {
                               _navigateRelationRowSelection(bMoveDown: false);
                               return KeyEventResult.handled;
                             }
-                            // 🛫 Home (跳至第一筆)
+                            // Home (Jump to first record)
                             if (key == LogicalKeyboardKey.home) {
                               _navigateRelationRowSelection(bToHome: true);
                               return KeyEventResult.handled;
                             }
-                            // 🛬 End (跳至最後一筆)
+                            // End (Jump to last record)
                             if (key == LogicalKeyboardKey.end) {
                               _navigateRelationRowSelection(bToEnd: true);
                               return KeyEventResult.handled;
                             }
-                            // ⏩ 水平平移
+                            // Horizontal pan
                             if (key == LogicalKeyboardKey.arrowRight) {
                               if (m_scrollH.hasClients) {
                                 final double target = (m_scrollH.offset + 140.0).clamp(0.0, m_scrollH.position.maxScrollExtent);

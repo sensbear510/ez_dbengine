@@ -154,10 +154,10 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
     );
   }
 
-  /// 是否處於 EDX Tag 索引導航模式
+  /// Indicates whether the active mode is EDX Tag index navigation
   bool get m_bIsTagActive => m_strCurrentSearchMode.startsWith('Seek');
 
-  /// 取得當前作用中的 tag_id (1 ~ 8)；若為 Locate/Natural 模式則傳 0
+  /// Retrieves current active tag_id (1 ~ 8); returns 0 for Locate/Natural mode
   int get m_iCurrentTagId {
     if (!m_bIsTagActive) return 0;
     final int iSlot = m_activeTab?.iActiveSlotIndex ?? m_iActiveSlotIndex;
@@ -173,7 +173,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
     String? selectedPath;
 
     if (Platform.isLinux) {
-      // 🌟 1. 優先呼叫 zenity (Ubuntu/GNOME 原生風格，秒開)
+      // 1. Prioritize calling zenity (Ubuntu/GNOME native dialog, instant launch)
       if (_cmdExists('zenity')) {
         try {
           final res = await Process.run('zenity', [
@@ -191,7 +191,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
         }
       }
 
-      // 🌟 2. 備援呼叫 kdialog (KDE 風格)
+      // 2. Fallback to kdialog (KDE style)
       if (selectedPath == null && _cmdExists('kdialog')) {
         try {
           final res = await Process.run('kdialog', [
@@ -208,7 +208,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
         }
       }
     } else {
-      // 🌟 3. Windows / macOS 維持使用原生 file_picker
+      // 3. Keep native file_picker on Windows / macOS
       try {
         final result = await FilePicker.platform.pickFiles(
           type: FileType.custom,
@@ -220,9 +220,9 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
       }
     }
 
-    // 🌟 4. 關鍵所在：不論是哪個平台選到的路徑，最後都在這裡統一載入！
+    // 4. Unified loading point regardless of platform selection
     if (selectedPath != null && selectedPath.isNotEmpty) {
-      ezOutput('[訊息] Selected Path = $selectedPath');
+      ezOutput('[INFO] Selected Path = $selectedPath');
       await _openEbfFile(selectedPath);
     }
   }
@@ -238,7 +238,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
 
   /// Opens Schema Designer in "New Mode" (Create Mode) with isolated draft tab
   void _handleOpenNewSchema() {
-    // 🛡️ Check if an empty Untitled draft tab already exists to prevent duplicates
+    // Check if an empty Untitled draft tab already exists to prevent duplicates
     final int iExistingDraftIndex = m_listTabs.indexWhere(
       (EbfTabContext tab) => tab.iHandle == 0 && tab.strFilePath.isEmpty && tab.strFileName == 'Untitled.ebf',
     );
@@ -342,7 +342,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
       onExitRequested: _handleAppExit,
     );
 
-    // 🛡️ BINDING: Register hardware-level keyboard interceptor
+    // Register hardware-level keyboard interceptor
     HardwareKeyboard.instance.addHandler(_handleGlobalHotkeys);
 
     if (widget.strInitialFilePath != null && widget.strInitialFilePath!.isNotEmpty) {
@@ -361,7 +361,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
 
   @override
   void dispose() {
-    // 🛡️ UNBINDING: Remove hardware-level keyboard interceptor to prevent memory leaks
+    // Remove hardware-level keyboard interceptor to prevent memory leaks
     HardwareKeyboard.instance.removeHandler(_handleGlobalHotkeys);
 
     m_lifecycleListener.dispose();
@@ -398,14 +398,14 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
   }
 
   // =========================================================================
-  // ⌨️ Hardware-Level Global Hotkey Interceptor
+  // Keyboard Interceptor: Hardware-Level Global Hotkeys
   // =========================================================================
 
   bool _handleGlobalHotkeys(KeyEvent event) {
     // Only process KeyDown events to avoid duplicate triggers
     if (event is! KeyDownEvent) return false;
 
-    // 🛡️ GUARD: If any bottom workbench tool (Relation Studio or Schema Designer) is active,
+    // If bottom workbench tool (Relation Studio or Schema Designer) is active,
     // bypass global navigation/grid hotkeys so sub-grids and input fields can handle events natively.
     if (m_activeTab?.strActiveBottomTool != null) {
       return false;
@@ -422,7 +422,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
         final int iHandle = m_activeTab!.iHandle;
         final int tagId = m_iCurrentTagId;
 
-        // 🌟 呼叫 goTop 並帶入目前 tagId
+        // Invoke goTop with current tagId
         m_dbService.goTop(iHandle: iHandle, tagId: tagId);
 
         setState(() {
@@ -444,7 +444,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
         final int iTotal = m_dbService.getLastRec(iHandle: iHandle, tagId: tagId);
 
         if (iTotal > 0) {
-          // 🌟 呼叫 goBottom 並帶入目前 tagId
+          // Invoke goBottom with current tagId
           m_dbService.goBottom(iHandle: iHandle, tagId: tagId);
 
           setState(() {
@@ -744,13 +744,13 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
       final bool bIsCurrentlyActive = (iCurrentActive == iSlotIndex) && m_strCurrentSearchMode.startsWith('Seek');
 
       if (bIsCurrentlyActive) {
-        // 點擊已選取 Tag -> 退回 Locate (Natural EBF 物理序)
+        // Clicking an already selected tag reverts to Locate (Natural EBF physical order)
         m_strCurrentSearchMode = 'Locate';
         if (m_activeTab != null) {
           m_activeTab!.iActiveSlotIndex = -1;
         }
       } else {
-        // 啟動指定 EDX Tag
+        // Activate specified EDX Tag
         if (m_activeTab != null) {
           m_activeTab!.iActiveSlotIndex = iSlotIndex;
         }
@@ -758,7 +758,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
         m_strCurrentSearchMode = 'Seek [$iSlotNum]';
       }
 
-      // 🌟 關鍵：清空舊排序快取、重置行號與捲軸，觸發依新 EDX 排序重新載入 200 筆
+      // Clear cache, reset row number and scrollbars to trigger 200-row reload under new EDX order
       _clearDataBuffer();
       m_iSelectedRowIndex = 0;
       m_iCurrentRecNo = 1;
@@ -770,7 +770,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
       }
     });
 
-    // 同步 C 引擎游標回到首筆 (gotop 帶入當前 tagId)
+    // Synchronize C engine cursor to top (gotop includes current tagId)
     if (m_activeTab != null && m_activeTab!.iHandle != 0) {
       m_dbService.goTop(
         iHandle: m_activeTab!.iHandle,
@@ -795,7 +795,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
     setState(() {
       m_iSelectedRowIndex = iRowId - 1;
       m_iCurrentRecNo = iRowId;
-      // 🛡️ FIX: Ensure column index doesn't go out of bounds or trigger strange horizontal shifts after jump
+      // Ensure column index doesn't go out of bounds or trigger strange horizontal shifts after jump
       if (m_iSelectedColIndex < 0) {
         m_iSelectedColIndex = 0;
       }
@@ -931,7 +931,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
     final int? iHandle = m_activeTab?.iHandle;
     if (iHandle == null || iHandle == 0) return;
 
-    // 🛡️ Double protection: Before performing an I/O search, ensure again that the underlying C engine's working directory is under the current tab.
+    // Double protection: Ensure underlying C engine working directory matches current tab before I/O search
     if (m_activeTab?.strFilePath != null && m_activeTab!.strFilePath.isNotEmpty) {
       Directory.current = File(m_activeTab!.strFilePath).parent.path;
     }
@@ -944,11 +944,11 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
       final String strTargetField = lstFdt[iColIdx].name;
 
       // Synchronous physical cursor
-      // Because DataGrid's readRecordVector will move the C engine cursor to the end of the buffer (e.g., the 200th record).
-      // Therefore, before Locate, the C engine cursor must be forcibly pulled back to the currently selected point in the UI (m_iCurrentRecNo).
+      // Because DataGrid readRecordVector moves C engine cursor to buffer end (e.g. 200th record),
+      // pull cursor back to current UI selection (m_iCurrentRecNo) before Locate.
       int iTargetSyncRec = m_iCurrentRecNo > 0 ? m_iCurrentRecNo : 1;
 
-      // If the command is "bSeekNext", move the cursor down one stroke to avoid repeatedly finding the same stroke.
+      // Advance cursor by one for seek-next to prevent finding the identical record repeatedly
       if (bSeekNext && m_iCurrentRecNo > 0) {
         iTargetSyncRec++;
       }
@@ -1019,23 +1019,23 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
     final int iHandle = m_activeTab!.iHandle;
     final int tagId = m_iCurrentTagId;
 
-    // 1. 取得當前軌道總筆數 (Natural 為 wa->total_recs，Tag 為 tag->node_count)
+    // 1. Retrieve total record count for current track (total_recs for Natural, node_count for Tag)
     final int iTotal = m_dbService.getLastRec(iHandle: iHandle, tagId: tagId);
     if (iTotal <= 0) return;
 
     if (bMoveDown) {
       // ==========================================
-      // 🔽 按向下鍵
+      // Down arrow navigation
       // ==========================================
       if (m_iSelectedRowIndex < iTotal - 1) {
-        // 正常往下移動：選取列加 1
+        // Move down: Increment selected row
         m_iSelectedRowIndex++;
         m_bIsBof = false;
         m_bIsEof = false;
-        // 強制將 C 引擎定位至新的選取列 (1-based)，徹底粉碎背景快取帶來的游標偏移
+        // Reposition C engine to new 1-based row, overriding any cursor drift from background caching
         m_dbService.goTo(m_iSelectedRowIndex + 1, iHandle: iHandle, tagId: tagId);
       } else {
-        // 已經在最後一列，再按向下：觸發越過末筆邊界，產生真實的 EOF！
+        // Boundary check: Pressing down on the last row triggers EOF
         m_dbService.goTo(iTotal, iHandle: iHandle, tagId: tagId);
         m_dbService.skip(1, iHandle: iHandle, tagId: tagId);
         m_bIsEof = m_dbService.isEof(iHandle: iHandle, tagId: tagId);
@@ -1043,17 +1043,17 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
       }
     } else {
       // ==========================================
-      // 🔼 按向上鍵
+      // Up arrow navigation
       // ==========================================
       if (m_iSelectedRowIndex > 0) {
-        // 正常往上移動：選取列減 1
+        // Move up: Decrement selected row
         m_iSelectedRowIndex--;
         m_bIsBof = false;
         m_bIsEof = false;
-        // 強制將 C 引擎定位至新的選取列 (1-based)，保證往上 100% 絕對會動！
+        // Reposition C engine to new 1-based row for consistent upward navigation
         m_dbService.goTo(m_iSelectedRowIndex + 1, iHandle: iHandle, tagId: tagId);
       } else {
-        // 已經在第 0 列 (第一筆)，再按向上：觸發越過首筆邊界，產生真實的 BOF！
+        // Boundary check: Pressing up on row 0 triggers BOF
         m_dbService.goTo(1, iHandle: iHandle, tagId: tagId);
         m_dbService.skip(-1, iHandle: iHandle, tagId: tagId);
         m_bIsBof = m_dbService.isBof(iHandle: iHandle, tagId: tagId);
@@ -1061,7 +1061,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
       }
     }
 
-    // 取得目前游標對應的真實 EBF 實體列號
+    // Retrieve corresponding physical EBF record number
     setState(() {
       m_iCurrentRecNo = m_dbService.getRecNo(iHandle: iHandle, tagId: tagId);
     });
@@ -1083,7 +1083,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
       m_iEditingRowIndex = null;
     });
 
-    // 🌟 同步當前作用中的 Tag 游標
+    // Synchronize cursor for currently active Tag
     m_dbService.goTo(
       iTargetRecNo,
       iHandle: m_activeTab!.iHandle,
@@ -1242,7 +1242,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
       const SingleActivator(LogicalKeyboardKey.f4, control: true): () {
         if (m_strActiveTabId != null) _closeTab(m_strActiveTabId!);
       },
-      // 🎯 Restore directional navigation hotkeys to CallbackShortcuts where they worked flawlessly
+      // Restore directional navigation hotkeys to CallbackShortcuts where they worked flawlessly
       const SingleActivator(LogicalKeyboardKey.arrowDown): () => _navigateRowSelection(bMoveDown: true),
       const SingleActivator(LogicalKeyboardKey.arrowUp): () => _navigateRowSelection(bMoveDown: false),
       const SingleActivator(LogicalKeyboardKey.arrowRight): () => _navigateColSelection(bMoveRight: true),
@@ -1316,7 +1316,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
                   bottomNavigationBar: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      // 🎯 Hide TOOLBOX completely when no EBF tabs exist
+                      // Hide TOOLBOX completely when no EBF tabs exist
                       if (m_listTabs.isNotEmpty) ...<Widget>[
                         _buildBottomToolNavigationBar(context, theme, craftsmanColors),
                         Divider(height: 1.0, thickness: 1.0, color: craftsmanColors.m_colorBorder ?? theme.dividerColor),
@@ -1338,7 +1338,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
                 AnimatedPositioned(
                   duration: const Duration(milliseconds: 300),
                   curve: Curves.easeInOutCubic,
-                  // 🎯 修復：頂部留出 MenuBar(36) + TabBar(32) + HeaderShell(88) 的總高度 156.0px
+                  // Top offset keeps room for MenuBar(36) + TabBar(32) + HeaderShell(88) = total 156.0px
                   top: bHasActiveTool ? 156.0 : MediaQuery.of(context).size.height,
                   bottom: bHasActiveTool ? 24.0 : -MediaQuery.of(context).size.height,
                   left: 0.0,
@@ -1396,7 +1396,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
   }
 
   // =========================================================================
-  // 📋 Dynamic MenuBar Builder
+  // MenuBar Builder: Dynamic Navigation Header
   // =========================================================================
 
   Widget _buildTopMenuBar(BuildContext context, ThemeData theme, CraftsmanColors craftsmanColors) {
@@ -1525,7 +1525,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
   }
 
   // =========================================================================
-  // 📊 Classic DBU Status Bar Component
+  // Status Bar: Classic DBU Status Bar Component
   // =========================================================================
 
   Widget _buildStatusBar({
@@ -1557,7 +1557,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
           _buildDivider(),
           _buildStatusItem(Icons.format_list_numbered, 'REC: $iCurrentRecNo / $iTotalRecs'),
           _buildDivider(),
-          // 🎯 BOF / EOF Status Indicator Badges
+          // BOF / EOF Status Indicator Badges
           _buildStatusItem(
             Icons.vertical_align_top,
             'BOF',
@@ -1615,7 +1615,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
   }
 
   // =========================================================================
-  // 📑 Multi-Tab Ribbon Component
+  // Tab Bar: Multi-Tab Ribbon Component
   // =========================================================================
 
   Widget _buildWorkAreaTabBar(BuildContext context, ThemeData theme, CraftsmanColors craftsmanColors) {
@@ -1637,8 +1637,8 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
                     setState(() {
                       m_strActiveTabId = tab.strId;
                       m_strActiveEbfPath = tab.strFilePath;
-                      // When switching tabs, you must force the C engine's "working directory" to switch back to the folder where the file is located.
-                      // Otherwise, the C engine's EDX Index Tree will not be able to find the corresponding entity file!
+                      // When switching tabs, force C engine working directory back to target file directory
+                      // to ensure EDX index tree correctly resolves underlying entity files.
                       if (tab.strFilePath.isNotEmpty) {
                         try {
                           Directory.current = File(tab.strFilePath).parent.path;
@@ -1690,7 +1690,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
   }
 
   // =========================================================================
-  // 📌 Header Shell & EDX 8-Slot Focus Carousel Ribbon
+  // Header Shell: Anchor & EDX 8-Slot Focus Carousel Ribbon
   // =========================================================================
 
   Widget _buildHeaderShell(BuildContext context, ThemeData theme, CraftsmanColors craftsmanColors) {
@@ -1818,7 +1818,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
   }
 
   // =========================================================================
-  // 🔍 Smart Seek / Locate Bar Component
+  // Search Bar: Smart Seek / Locate Bar Component
   // =========================================================================
 
   Widget _buildSmartSeekBar(BuildContext context, ThemeData theme, CraftsmanColors craftsmanColors) {
@@ -1884,7 +1884,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
   }
 
   // =========================================================================
-  // 📊 Dynamic DataGrid Workplace Architecture
+  // Workplace Grid: Dynamic DataGrid Workplace Architecture
   // =========================================================================
 
   Widget _buildDataGridWorkplace(BuildContext context, ThemeData theme, CraftsmanColors craftsmanColors, bool bUseDesktopMode) {
@@ -2018,7 +2018,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
     required bool bIsZap,
     required ThemeData theme,
   }) {
-    // 🎨 1. Non-Editing Display Mode with Crystal Clear Focus Borders
+    // 1. Non-Editing Display Mode with Crystal Clear Focus Borders
     if (!bIsEditing) {
       return Container(
         width: 150.0,
@@ -2050,7 +2050,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
       );
     }
 
-    // ✏️ 2. Active Editing Mode (Text Input Active)
+    // 2. Active Editing Mode (Text Input Active)
     final String strKey = '${iRowIndex}_$strFieldName';
     final controller = m_mapCellControllers.putIfAbsent(
       strKey,
@@ -2354,7 +2354,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
   }
 
   // =========================================================================
-  // ⚡ High-Performance Data Buffer Manager
+  // Performance: High-Performance Data Buffer Manager
   // =========================================================================
 
   static const int kChunkSize = 200;
@@ -2423,9 +2423,9 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
       if (m_mapRowCache.containsKey(iTargetRowIndex)) return;
 
       final int iHandle = activeTab.iHandle;
-      final int tagId = m_iCurrentTagId; // 擇一傳入 tagId (1~8 或 0)
+      final int tagId = m_iCurrentTagId; // Provide tagId (1~8 or 0)
 
-      // 取得當前軌道的總記錄數 (Tag 模式為 node_count，Natural 為 total_recs)
+      // Retrieve total record count for current track (node_count for Tag, total_recs for Natural)
       final int iTotalRecs = m_dbService.getLastRec(
         iHandle: iHandle,
         tagId: tagId,
@@ -2444,14 +2444,14 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
 
       if (iCountToFetch <= 0) return;
 
-      // 🌟 1. 定位游標：定位至該 Tag 幾何的第 iStartRec 個節點 (1-based)
+      // 1. Position cursor: Position at node iStartRec under this Tag geometry (1-based)
       m_dbService.goTo(
         iStartRec,
         iHandle: iHandle,
         tagId: tagId,
       );
 
-      // 🌟 2. 向量拉取：C 引擎內部自 EDX 讀出 RowID 並散佈讀取 EBF 組裝出有序切片
+      // 2. Vector fetch: C engine reads RowIDs from EDX and scatter-reads EBF to build ordered chunk
       final List<EzRecordReader> lstReaders = m_dbService.readRecordVector(
         iCount: iCountToFetch,
         iHandle: iHandle,
@@ -2465,7 +2465,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
         final int iRowIdx = iCurrentTrackIndex - 1;
         final EzRecordReader reader = lstReaders[iIdx];
 
-        // 取得該節點對應的 EBF 實體 RowID (用於刪除狀態與 replace 辨識)
+        // Retrieve physical EBF RowID for node (used for deletion state and row replace mapping)
         m_dbService.goTo(iCurrentTrackIndex, iHandle: iHandle, tagId: tagId);
         final int iPhysicalRowId = m_dbService.getRecNo(iHandle: iHandle, tagId: tagId);
         final bool bIsZap = m_dbService.isDeleted(iPhysicalRowId, iHandle);
@@ -2475,8 +2475,8 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
         }).toList();
 
         m_mapRowCache[iRowIdx] = <String, dynamic>{
-          'iRecNo': iPhysicalRowId, // 真正 EBF 實體列號
-          'iTrackPos': iCurrentTrackIndex, // 當前 Key 排序下的序號 (1, 2, 3...)
+          'iRecNo': iPhysicalRowId, // Actual physical EBF row number
+          'iTrackPos': iCurrentTrackIndex, // Order position under current Key sequence (1, 2, 3...)
           'bIsZap': bIsZap,
           'values': lstValues,
         };
@@ -2517,7 +2517,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
   }
 
   // =========================================================================
-  // 📱 Mobile Navigation Dock (< 600px)
+  // Mobile Dock: Bottom Navigation Dock (< 600px)
   // =========================================================================
 
   Widget _buildMobileBottomDock(BuildContext context, ThemeData theme, CraftsmanColors craftsmanColors) {
@@ -2540,7 +2540,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
   }
 
   // =========================================================================
-  // 🧰 Bottom Tool Navigation Bar & Panel View Builder Methods
+  // Bottom Toolbox: Navigation Bar & Panel View Builders
   // =========================================================================
 
   Widget _buildBottomToolNavigationBar(BuildContext context, ThemeData theme, CraftsmanColors craftsmanColors) {
@@ -2648,7 +2648,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
           onLoadEbfRequested: _handleOpenEbfDialog,
           onCollapse: () => _toggleBottomTool(null),
           onTableCreated: (String strFilePath) {
-            // 🎯 Convert draft tab directly if currently in draft state
+            // Convert draft tab directly if currently in draft state
             if (tab.iHandle == 0 || tab.strFilePath.isEmpty) {
               _convertDraftToOpenedEbf(tab.strId, strFilePath);
             } else {

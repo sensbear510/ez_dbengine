@@ -11,7 +11,7 @@ set RUN_WIN=%CPP_DIR%run_win
 
 if not exist "%RUN_WIN%" mkdir "%RUN_WIN%"
 
-:: 1. 檢查並獲取 ez_dbengine.dll 與 import lib
+:: 1. Check and acquire ez_dbengine.dll and import lib
 if not exist "%RUN_WIN%\ez_dbengine.dll" (
     if exist "%ROOT_DIR%build_win\bin\Release\ez_dbengine.dll" (
         copy /Y "%ROOT_DIR%build_win\bin\Release\ez_dbengine.dll" "%RUN_WIN%\"
@@ -33,16 +33,16 @@ if not exist "%RUN_WIN%\ez_dbengine.lib" (
 )
 echo ✅ [OK] Windows libraries verified.
 
-:: 2. 複製測試資料
+:: 2. Copy test datasets
 if exist "%ROOT_DIR%daily_2026-03-19.csv" (
     copy /Y "%ROOT_DIR%daily_2026-03-19.csv" "%RUN_WIN%\"
 ) else if exist "%CPP_DIR%daily_2026-03-19.csv" (
     copy /Y "%CPP_DIR%daily_2026-03-19.csv" "%RUN_WIN%\"
 )
 
-:: 3. 呼叫 CMake 建置測試專案 (使用 Windows 專用目錄 build_win)
+:: 3. Invoke CMake to build test project (using dedicated Windows directory build_win)
 set BUILD_DIR=%CPP_DIR%build_win
-:: 若偵測到 Linux 的斜線路徑快取，或直接清空重建以確保乾淨
+:: Purge and recreate build directory if Linux forward-slash path cache is detected to ensure clean state
 if exist "%BUILD_DIR%\CMakeCache.txt" (
     findstr /C:"/home/" "%BUILD_DIR%\CMakeCache.txt" >nul 2>&1
     if !ERRORLEVEL! equ 0 (

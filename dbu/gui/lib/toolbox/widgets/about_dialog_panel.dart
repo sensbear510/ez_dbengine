@@ -32,7 +32,7 @@ class AboutDialogPanel extends StatelessWidget {
 
     return Center(
       child: ConstrainedBox(
-        // RWD 防護：桌面與平板限制最大寬度 480px，手機螢幕下則自適應填滿
+        // RWD protection: Constrain max width to 480px on desktop and tablet, dynamically fit screen width on mobile
         constraints: const BoxConstraints(maxWidth: 480.0),
         child: Container(
           key: const Key('ez_db_about_panel_container'),

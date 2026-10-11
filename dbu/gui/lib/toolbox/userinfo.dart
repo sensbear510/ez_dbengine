@@ -9,7 +9,7 @@ const USERFILE = "user.json";
 
 final ToolBox toolbox = ToolBox.instance;
 
-// 使用者資訊
+// User profile and account information
 class User {
   int id;
   String email;
@@ -59,7 +59,7 @@ class User {
         'login_type': logintype
       };
 
-  // 檢查電話或電子郵件是否為空
+  // Check whether phone and email are both empty or invalid
   bool checkAccountIsNull() {
     var result = true;
     if (phone.isNotEmpty) {
@@ -70,12 +70,12 @@ class User {
     return result;
   }
 
-  // 傳回使用者代碼
+  // Return user ID
   int getId() {
     return id;
   }
 
-  // 設定使用者代碼
+  // Set user ID
   void setId(int theId) {
     id = theId;
   }

@@ -9,17 +9,17 @@
         overflow-y: auto !important;
     }
     #panelRelation > div:first-child {
-        width: 100% !important; /* 左側 440px 精靈在手機/直立平板變為 100% 寬 */
+        width: 100% !important; /* Left 440px wizard expands to 100% width on mobile and portrait tablets */
         max-height: 380px !important;
     }
     #panelRelation > div:last-child {
-        min-height: 400px !important; /* 右側 Live DataGrid 保證足夠滾動空間 */
+        min-height: 400px !important; /* Ensure adequate scroll space for right-hand Live DataGrid */
     }
 }
 </style>
 
 <div id="panelRelation" style="display: none; width: 100%; height: 100%; gap: 16px;">
-    <!-- 左側 440px 關聯精靈面板 (4-Stage Wizard) -->
+    <!-- Left 440px Relation Wizard Panel (4-Stage Wizard) -->
     <div style="width: 440px; background: #17181c; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 8px; font-size: 11px; border: 1px solid var(--border-color); overflow-y: auto;">
         <div style="display: flex; justify-content: space-between; align-items: center;">
             <span style="font-weight: 700; font-size: 13px; color: #fff;">Relation View Properties (View Builder)</span>
@@ -78,9 +78,9 @@
         </div>
     </div>
 
-    <!-- 右側 Live Relation Vector Preview 區塊 (純唯讀獨立 DataGrid 引擎) -->
+    <!-- Right Live Relation Vector Preview Section (Strictly Read-Only Independent DataGrid Engine) -->
     <div style="flex: 1; background: #17181c; border-radius: 6px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border-color);">
-        <!-- 頂部 Master Key Seek 搜尋條 -->
+        <!-- Top Master Key Seek Toolbar -->
         <div style="height: 42px; background: #1f2025; display: flex; align-items: center; padding: 0 14px; gap: 10px; border-bottom: 1px solid var(--border-color);">
             <span style="font-size: 11px; font-weight: 700; color: var(--accent-amber);" id="lblRelLiveHeader">Live Relation Vector Preview (0 REC)</span>
             <div style="margin-left: auto; display: flex; align-items: center; gap: 8px;">
@@ -90,7 +90,7 @@
             </div>
         </div>
 
-        <!-- 虛擬實時關聯 DataGrid 表格容器 -->
+        <!-- Virtualized Live Relation DataGrid Table Container -->
         <div style="flex: 1; overflow-y: scroll; overflow-x: auto; background: var(--bg-color); position: relative; outline: none;" id="relLiveGridContainer" tabindex="0" onscroll="onRelGridScroll()">
             <div id="relEmptyHint" style="height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #555;">
                 <span style="font-size: 36px; opacity: 0.3;">🔗</span>
@@ -108,10 +108,10 @@
 
 <script>
 // =============================================================================
-// Relation Studio 專屬私有狀態與虛擬化 Chunk Buffer (與主畫面完全隔離)
+// Relation Studio Private State & Virtualized Chunk Buffer (Fully isolated from Main View)
 // =============================================================================
-const kRelRowHeight = 32.0;       // 對齊 build_relation_view.dart (32px)
-const kRelChunkSize = 200;        // 200 筆隨需 Chunk
+const kRelRowHeight = 32.0;       // Aligned with build_relation_view.dart (32px)
+const kRelChunkSize = 200;        // 200-record on-demand chunk
 const kRelMaxCacheChunks = 10;
 
 let relMapCache = new Map();
@@ -122,7 +122,7 @@ let relSelectedRowIdx = 0;
 let relMasterFields = [];
 let relChildFields = [];
 let relActiveProjections = [];
-let activeRelationHandle = 0;     // C 核心回傳的原生 View Handle
+let activeRelationHandle = 0;     // Native View Handle returned by C-Core
 
 function initRelationUI() {
     const mSel = document.getElementById('selRelMaster');
@@ -246,7 +246,7 @@ function getSelectedProjections() {
     return list;
 }
 
-// 1. Action: Build Relation View (1:1 對齊 build_relation_view.dart)
+// 1. Action: Build Relation View (1:1 Aligned with build_relation_view.dart)
 function executeBuildRelation(cbSuccess) {
     const mPath = document.getElementById('selRelMaster').value;
     const cPath = document.getElementById('selRelChild').value;
@@ -288,7 +288,7 @@ function executeSaveErl() {
     const projs = getSelectedProjections();
     if (projs.length === 0) return alert('至少需勾選一個投影欄位！');
 
-    // 依 build_relation_view.dart 規則產生標準檔名
+    // Generate standard filename according to build_relation_view.dart naming rules
     const mName = mPath.split(/[\/\\]/).pop().replace(/\.ebf$/i, '');
     const mTag = document.getElementById('selRelMTag').value || 'NONE';
     const cTagName = cTag || 'NONE';
@@ -332,7 +332,7 @@ function executeLoadErl() {
     });
 }
 
-// 4. Action: Activate View (對齊 build_relation_view.dart 的 _executeActivateView)
+// 4. Action: Activate View (Aligned with _executeActivateView in build_relation_view.dart)
 function executeActivateRelation() {
     const mPath = document.getElementById('selRelMaster').value;
     if (!mPath) return alert('請先選取 Master 表格');
@@ -340,7 +340,7 @@ function executeActivateRelation() {
     relActiveProjections = getSelectedProjections();
     if (relActiveProjections.length === 0) return alert('至少需勾選一個投影欄位！');
 
-    // 若 Handle 為 0，先執行 Build
+    // Trigger Build first if Handle is 0
     if (activeRelationHandle === 0) {
         executeBuildRelation((hRel) => {
             _activateRelationViewInternal();
@@ -363,7 +363,7 @@ function _activateRelationViewInternal() {
     thHtml += '</tr>';
     thead.innerHTML = thHtml;
 
-    // 拉取第一批次
+    // Fetch initial chunk batch
     ensureRelRowBuffered(0);
 }
 
@@ -430,7 +430,7 @@ function renderRelVisibleWindow() {
     }
 }
 
-// 隨需向量緩衝區載入器 (呼叫 C 核心 ez_rl_get_record_vector)
+// On-demand vector buffer loader (invoking C-Core ez_rl_get_record_vector)
 function ensureRelRowBuffered(targetIndex) {
     if (targetIndex < 0 || (relTotalRecords > 0 && targetIndex >= relTotalRecords)) return;
     if (relMapCache.has(targetIndex)) return;
@@ -482,7 +482,7 @@ function selectRelRowIndex(index) {
     relSelectedRowIdx = index;
     renderRelVisibleWindow();
 
-    // 同步 Master EBF 游標 (1-based)
+    // Synchronize Master EBF cursor (1-based)
     const mPath = document.getElementById('selRelMaster').value;
     const mTag = document.getElementById('selRelMTag').value || '';
     postApi('seek_locate', {
@@ -505,7 +505,7 @@ function ensureRelRowVisible(index) {
     }
 }
 
-// Master Key Seek (對齊 build_relation_view.dart)
+// Master Key Seek (Aligned with build_relation_view.dart)
 function executeRelSeek() {
     const key = document.getElementById('txtRelSeekInput').value.trim();
     if (!key) return;

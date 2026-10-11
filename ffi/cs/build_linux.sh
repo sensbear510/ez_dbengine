@@ -11,7 +11,7 @@ RUN_LINUX="$CS_DIR/run_linux"
 
 mkdir -p "$RUN_LINUX"
 
-# 1. 確保 libez_dbengine.so 已在 run_linux 或根目錄派發到位
+# 1. Ensure libez_dbengine.so is properly deployed in run_linux or project root
 SO_TARGET="$RUN_LINUX/libez_dbengine.so"
 if [ ! -f "$SO_TARGET" ]; then
     SO_SOURCE="$ROOT_DIR/build_linux/lib/libez_dbengine.so"
@@ -26,12 +26,12 @@ if [ ! -f "$SO_TARGET" ]; then
 fi
 echo "✅ [OK] Dynamic library verified: $SO_TARGET"
 
-# 2. 發布獨立執行檔至 run_linux
+# 2. Publish standalone binary to run_linux
 echo "[*] Publishing C# project to $RUN_LINUX..."
 cd "$CS_DIR"
 dotnet publish -c Release -r linux-x64 --self-contained false -o "$RUN_LINUX"
 
-# 3. 若有測試資料檔，複製至 run_linux
+# 3. Copy test data file to run_linux if available
 if [ -f "$ROOT_DIR/daily_2026-03-19.csv" ]; then
     cp -f "$ROOT_DIR/daily_2026-03-19.csv" "$RUN_LINUX/"
 elif [ -f "$CS_DIR/daily_2026-03-19.csv" ]; then

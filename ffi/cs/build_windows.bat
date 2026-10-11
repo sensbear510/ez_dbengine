@@ -11,7 +11,7 @@ set RUN_WIN=%CS_DIR%run_win
 
 if not exist "%RUN_WIN%" mkdir "%RUN_WIN%"
 
-:: 1. 確保 ez_dbengine.dll 已在 run_win 就位
+:: 1. Ensure ez_dbengine.dll is in place within run_win
 if not exist "%RUN_WIN%\ez_dbengine.dll" (
     if exist "%ROOT_DIR%build_win\bin\ez_dbengine.dll" (
         copy /Y "%ROOT_DIR%build_win\bin\ez_dbengine.dll" "%RUN_WIN%\"
@@ -25,13 +25,13 @@ if not exist "%RUN_WIN%\ez_dbengine.dll" (
 )
 echo ✅ [OK] Dynamic library verified.
 
-:: 2. 發布專案至 run_win
+:: 2. Publish project to run_win
 echo [*] Publishing C# project to %RUN_WIN%...
 cd /d "%CS_DIR%"
 call dotnet publish -c Release -r win-x64 --self-contained false -o "%RUN_WIN%"
 if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 
-:: 3. 複製測試資料
+:: 3. Copy test datasets
 if exist "%ROOT_DIR%daily_2026-03-19.csv" (
     copy /Y "%ROOT_DIR%daily_2026-03-19.csv" "%RUN_WIN%\"
 ) else if exist "%CS_DIR%daily_2026-03-19.csv" (

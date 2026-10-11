@@ -10,7 +10,7 @@
 #include <ctype.h>
 #include "ez_engine_loader.h"
 
-/* 🌟 解決 MSVC 下找不到 strcasecmp / strncasecmp 的 LNK2019 錯誤 */
+/* Fix MSVC LNK2019 unresolved external symbol error for strcasecmp / strncasecmp */
 #ifdef _WIN32
     #ifndef strcasecmp
         #define strcasecmp _stricmp
@@ -24,21 +24,21 @@ EzEngineAPI ez;
 static LibHandle g_engine_lib = NULL;
 
 typedef struct {
-    int index;                      /* 槽位編號 (1 ~ 16) */
-    unsigned long long handle;      /* 引擎回傳的 WorkArea Handle */
-    char filename[256];             /* EBF 檔案名稱 */
-    u32 active_tag_id;              /* 0: Natural (實體序), 1~8: 指定 EDX Tag */
-    char active_tag_name[64];       /* 作用中 Tag 名稱 */
+    int index;                      /* Slot index (1 ~ 16) */
+    unsigned long long handle;      /* WorkArea Handle returned by engine */
+    char filename[256];             /* EBF file name */
+    u32 active_tag_id;              /* 0: Natural (physical order), 1~8: Specified EDX Tag */
+    char active_tag_name[64];       /* Active Tag name */
 } ShellWorkArea;
 
 ShellWorkArea g_work_areas[MAX_WORK_AREAS];
-int g_current_slot = -1;     /* 0-based, -1 表示未選中任何 WorkArea */
+int g_current_slot = -1;     /* 0-based; -1 indicates no WorkArea selected */
 
-/* --- Relation View 狀態變數 --- */
+/* --- Relation View state variables --- */
 static u64 g_active_rel_handle = 0;
 static char g_active_rel_name[64] = {0};
 
-/* --- 內部輔助函式 --- */
+/* --- Internal helper functions --- */
 
 static void trim_spaces(char* s) {
     if (!s) return;
@@ -151,7 +151,7 @@ int load_ez_engine_symbols(const char* lib_path) {
 }
 
 /* ===================================================================== */
-/* 🛠️ 命令列指令實作 (Command Implementations)                            */
+/* Command Implementations                                               */
 /* ===================================================================== */
 
 static void cmd_cls(const char* args) {
@@ -209,7 +209,7 @@ static void cmd_list(const char* args) {
     int count = 0;
 
     #ifdef _WIN32
-        /* Windows 原生目錄檔案巡訪 (使用 FindFirstFileA / FindNextFileA) */
+        /* Native Windows directory traversal (using FindFirstFileA / FindNextFileA) */
         char search_pattern[1024];
         snprintf(search_pattern, sizeof(search_pattern), "%s\\*%s", cwd, ext);
 
@@ -226,7 +226,7 @@ static void cmd_list(const char* args) {
             FindClose(hFind);
         }
     #else
-        /* Linux / POSIX 目錄檔案巡訪 */
+        /* Linux / POSIX directory traversal */
         DIR* dir = opendir(cwd);
         if (!dir) {
             perror("opendir");
@@ -292,10 +292,10 @@ static void cmd_use(const char* args) {
     g_work_areas[free_slot].index = free_slot + 1;
     g_work_areas[free_slot].handle = h;
     strncpy(g_work_areas[free_slot].filename, filename, sizeof(g_work_areas[free_slot].filename) - 1);
-    g_work_areas[free_slot].active_tag_id = 0;       /* 預設開啟為 Natural 順序 */
+    g_work_areas[free_slot].active_tag_id = 0;       /* Defaults to Natural order upon opening */
     g_work_areas[free_slot].active_tag_name[0] = '\0';
     g_current_slot = free_slot;
-    /* 🌟 關鍵補強：開表後立即將游標定位到第 1 筆 (Natural 順序) */
+    /* Position cursor to the first record immediately after opening (Natural order) */
     ez.ez_db_gotop(h, 0, NULL);
 
     printf("  [Success] Database opened successfully.\n");
@@ -379,7 +379,7 @@ static void cmd_close(const char* args) {
     }
 }
 
-/* 切換 EDX Tag / Natural 軌道核心指令 */
+/* Core command to switch EDX Tag / Natural track */
 static void cmd_order(const char* args) {
     if (g_current_slot == -1) {
         printf("  [Error] No active database selected. Use 'USE' or 'SELECT' first.\n");
@@ -387,7 +387,7 @@ static void cmd_order(const char* args) {
     }
     ShellWorkArea* slot = &g_work_areas[g_current_slot];
 
-    /* 若無參數，直接顯示當前狀態 */
+    /* Display current state if no arguments are provided */
     if (!args || *args == '\0') {
         if (slot->active_tag_id == 0) {
             printf("  [Order] Active Order: Natural Order (Physical EBF Sequence)\n");
@@ -398,15 +398,15 @@ static void cmd_order(const char* args) {
         return;
     }
 
-    /* 取得目前的 Tag 定義陣列 */
+    /* Retrieve current Tag definition array */
     const EZ_TAG_INFO* tags = ez.ez_db_get_tags(slot->handle);
 
-    /* 判斷是否為單純的 Slot ID (長度 1，且為數字 '0'~'8') */
+    /* Determine whether argument is a single Slot ID (length 1, digit '0'~'8') */
     if (strlen(args) == 1 && isdigit((unsigned char)*args)) {
         u32 slot_id = (u32)atoi(args);
         
         if (slot_id == 0) {
-            /* 切換回 Natural 實體順序 */
+            /* Switch back to Natural physical order */
             slot->active_tag_id = 0;
             slot->active_tag_name[0] = '\0';
             ez.ez_db_gotop(slot->handle, 0, NULL);
@@ -417,20 +417,20 @@ static void cmd_order(const char* args) {
             return;
         }
 
-        /* 驗證該槽位是否有掛載索引 */
+        /* Verify whether the slot has an index mounted */
         if (!tags || tags[slot_id - 1].tag_name[0] == '\0') {
             printf("  [Error] Tag slot [%u] is empty. No index mounted.\n", slot_id);
             return;
         }
 
-        /* 正式套用 Slot ID 切換 */
+        /* Apply Slot ID switch */
         slot->active_tag_id = slot_id;
         strncpy(slot->active_tag_name, tags[slot_id - 1].tag_name, sizeof(slot->active_tag_name) - 1);
         ez.ez_db_gotop(slot->handle, slot->active_tag_id, slot->active_tag_name);
         printf("  [Success] Switched order to Tag ID [%u] (%s).\n", slot->active_tag_id, slot->active_tag_name);
         
     } else {
-        /* 將參數視為 Tag Name 進行查找 */
+        /* Treat argument as Tag Name for lookup */
         char tag_name[64] = {0};
         sscanf(args, "%63s", tag_name);
 
@@ -448,7 +448,7 @@ static void cmd_order(const char* args) {
             return;
         }
 
-        /* 正式套用 Tag Name 切換 */
+        /* Apply Tag Name switch */
         slot->active_tag_id = (u32)(found_idx + 1);
         strncpy(slot->active_tag_name, tags[found_idx].tag_name, sizeof(slot->active_tag_name) - 1);
         ez.ez_db_gotop(slot->handle, slot->active_tag_id, slot->active_tag_name);
@@ -1067,7 +1067,7 @@ static void cmd_alter_table(const char* args) {
 }
 
 /* ===================================================================== */
-/* 🔗 關聯視圖指令實作 (Relation View Subsystem)                         */
+/* Relation View Subsystem                                               */
 /* ===================================================================== */
 
 static void cmd_set_relation(const char* args) {
@@ -1103,7 +1103,7 @@ static void cmd_set_relation(const char* args) {
     char child_ref[64] = {0};
     char child_tag[64] = {0};
     char view_name[64] = "rel_view";
-    EZ_RL_JOIN_MODE join_mode = EZ_RL_JOIN_LEFT; /* 預設為 LEFT OUTER JOIN */
+    EZ_RL_JOIN_MODE join_mode = EZ_RL_JOIN_LEFT; /* Defaults to LEFT OUTER JOIN */
 
     const char* p_to = strstr(args, "TO ");
     const char* p_into = strstr(args, "INTO ");
@@ -1116,7 +1116,7 @@ static void cmd_set_relation(const char* args) {
         return;
     }
 
-    /* 檢查是否指定 INNER JOIN */
+    /* Check if INNER JOIN is specified */
     if (strstr(args, "INNER") != NULL || strstr(args, "inner") != NULL) {
         join_mode = EZ_RL_JOIN_INNER;
     } else if (strstr(args, "LEFT") != NULL || strstr(args, "left") != NULL ||
@@ -1158,13 +1158,13 @@ static void cmd_set_relation(const char* args) {
         return;
     }
 
-    /* 初始化關聯管理器 (冪等安全調用) */
+    /* Initialize relation manager (idempotent safe call) */
     if (ez.ez_rl_mgr_init) ez.ez_rl_mgr_init();
 
-    /* 1. 準備 EBF Handles 陣列 */
+    /* 1. Prepare EBF Handles array */
     u64 h_ebf[2] = { parent_wa->handle, child_wa->handle };
 
-    /* 2. 準備投影節點陣列 (最多 16 欄) */
+    /* 2. Prepare projection node array (up to 16 columns) */
     EZ_RL_NODE_DESC node_arr[16];
     memset(node_arr, 0, sizeof(node_arr));
     u16 node_idx = 0;
@@ -1186,7 +1186,7 @@ static void cmd_set_relation(const char* args) {
         }
     }
 
-    /* 3. 準備外鍵連結鏈 (Link) */
+    /* 3. Prepare foreign key linkage chain (Link) */
     EZ_RL_LINK_DESC link_arr[1];
     memset(link_arr, 0, sizeof(link_arr));
     link_arr[0].parent_ebf_index = 0;
@@ -1196,7 +1196,7 @@ static void cmd_set_relation(const char* args) {
     link_arr[0].parent_fk_lens[0] = (u16)matched_f->len;
     strncpy((char*)link_arr[0].child_tag_name, child_tag, 47);
 
-    /* 4. 組裝主描述體 EZ_RL_VIEW_DESC */
+    /* 4. Assemble main descriptor EZ_RL_VIEW_DESC */
     EZ_RL_VIEW_DESC desc;
     memset(&desc, 0, sizeof(EZ_RL_VIEW_DESC));
     desc.relation_name = view_name;
@@ -1208,7 +1208,7 @@ static void cmd_set_relation(const char* args) {
     desc.links = link_arr;
     desc.link_count = 1;
 
-    /* 呼叫底層 C 引擎建構關聯視圖實體 */
+    /* Call underlying C engine to build relation view entity */
     u64 hRel = ez.ez_rl_build_view(&desc);
     if (hRel == 0) {
         printf("  [Error] Failed to build relation view. Key geometry mismatch or missing tag '%s'.\n", child_tag);
@@ -1348,7 +1348,7 @@ static void cmd_exit(const char* args) {
 }
 
 /* ===================================================================== */
-/* 🧭 命令分派表 (Command Dispatch Table)                                */
+/* Command Dispatch Table                                                */
 /* ===================================================================== */
 
 typedef struct {
@@ -1415,7 +1415,7 @@ void parse_and_dispatch(char* line) {
     trim_spaces(line);
     if (*line == '\0') return;
 
-    /* 支援 SQL 與 xBase 複合句型處理 */
+    /* Handle composite SQL and xBase statement patterns */
     if (strncasecmp(line, "CREATE TABLE", 12) == 0) {
         cmd_create_table(line + 12);
         return;
@@ -1474,7 +1474,7 @@ void parse_and_dispatch(char* line) {
 }
 
 /* ===================================================================== */
-/* 🚀 主進入點 (Main Entry Point)                                        */
+/* Main Entry Point                                                      */
 /* ===================================================================== */
 #ifndef TEST_AGENT
 int main(int argc, char* argv[]) {
@@ -1516,7 +1516,7 @@ int main(int argc, char* argv[]) {
                                          slot->active_tag_name[0] ? slot->active_tag_name : NULL);
             u64 del_cnt = ez.ez_db_get_delete_count(slot->handle);
 
-            /* 經典 DBU 頂部單行狀態儀表板 */
+            /* Classic DBU top single-line status dashboard */
             printf("  +---------------------------------------------------+\n");
             printf("  | REC: %-8lld / %-8lld | %-3s | %-3s | DEL: %-5llu |\n",
                    (long long)rec, (long long)total, bof ? "BOF" : "   ", eof ? "EOF" : "   ", (unsigned long long)del_cnt);
