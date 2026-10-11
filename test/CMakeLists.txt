@@ -15,11 +15,11 @@ if(WIN32)
     )
 endif()
 
-# 1. C 壓力測試目標
+# 1. C Stress test target
 add_executable(ez_stress_master ez_stress_master.c)
 target_link_libraries(ez_stress_master PRIVATE ez_dbengine)
 
-# 2. 向量量化演算法測試目標
+# 2. Vector quantization algorithm test target
 add_executable(test_quant test_quant.c)
 target_link_libraries(test_quant PRIVATE ez_dbengine)
 

@@ -29,7 +29,7 @@ void main(List<String> args) {
         defaultTargetPlatform == TargetPlatform.linux ||
         defaultTargetPlatform == TargetPlatform.macOS;
 
-    // 1. Desktop 視窗管理器初始化
+    // 1. Initialize Desktop Window Manager
     if (isDesktop) {
       await windowManager.ensureInitialized();
       WindowOptions windowOptions = const WindowOptions(
@@ -48,7 +48,7 @@ void main(List<String> args) {
     }
 
     if (_reentry) {
-      ezOutput("[訊息] 重進入忽略");
+      ezOutput("[INFO] Reentry ignored");
       return;
     }
 
@@ -59,10 +59,10 @@ void main(List<String> args) {
 
     _reentry = true;
 
-    // 2. 行動端系統樣式與方向配置（桌面端不限制旋轉）
+    // 2. Mobile system style and orientation configuration (desktop does not restrict orientation)
     if (!isDesktop) {
       await ToolBox.redoSystemStyle();
-      // 支援方向：保留旋轉能力，由後續各 Page 自行決定直橫向或自適應
+      // Supported orientations: Retain rotation capabilities, individual pages determine orientation dynamically
       await SystemChrome.setPreferredOrientations(<DeviceOrientation>[
         DeviceOrientation.portraitUp,
         DeviceOrientation.portraitDown,
@@ -71,27 +71,26 @@ void main(List<String> args) {
       ]);
     }
 
-    // 3. 原生平台目錄配置
+    // 3. Configure native platform storage directories
     toolbox.getPlatformSupport(false);
     await toolbox.setDocDir();
 
-    // 4. 網路連線診斷
+    // 4. Internet connectivity diagnostics
     if (await toolbox.getInternetConnect()) {
-      ezOutput("[訊息] 已連線至網際網路");
+      ezOutput("[INFO] Connected to the Internet");
     } else {
-      ezOutput("[訊息] 尚未連線至網路");
+      ezOutput("[INFO] Not connected to the network");
     }
 
-    // 5. 行動端語系偵測
-    if (defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS) {
+    // 5. Mobile locale detection
+    if (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS) {
       await toolbox.getLocalInfo();
     }
     language.setLanguage(toolbox.languageFile);
     await language.loadData();
 
     String strToday = toolbox.getToday();
-    ezOutput('[訊息] 本日 = $strToday');
+    ezOutput('[INFO] Today = $strToday');
 
     String? initialFilePath;
     if (args.isNotEmpty && args.first.toLowerCase().endsWith('.ebf')) {
@@ -105,9 +104,9 @@ void main(List<String> args) {
       ),
     );
   }, (Object error, StackTrace stackTrace) {
-    ezOutput('[錯誤] 發生例外中斷');
+    ezOutput('[ERROR] Uncaught exception occurred');
     ezOutput('>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>');
-    ezOutput('錯誤代碼 : $error');
-    ezOutput('錯誤來源 : $stackTrace');
+    ezOutput('Error code : $error');
+    ezOutput('Stack trace : $stackTrace');
   });
 }

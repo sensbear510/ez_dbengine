@@ -48,7 +48,7 @@ class DbService {
     final int h = _resolveHandle(iHandle, 'clearTags');
     if (h == 0) return;
 
-    ezOutput('[訊息] Clearing inline EDX tag slots on handle #0x${_toHex(h)}...');
+    ezOutput('[INFO] Clearing inline EDX tag slots on handle #0x${_toHex(h)}...');
     m_ezDb.clearTags(h);
   }
 
@@ -109,13 +109,13 @@ class DbService {
 
   /// Initializes the underlying EZ_ENGINE I/O core
   int ioInit({int mode = -1, int slotCount = 0, int blockSize = 0}) {
-    ezOutput('[訊息] Executing ioInit(mode: $mode, slots: $slotCount, blockSize: $blockSize)...');
+    ezOutput('[INFO] Executing ioInit(mode: $mode, slots: $slotCount, blockSize: $blockSize)...');
     return m_ezDb.ioInit(mode: mode, slotCount: slotCount, blockSize: blockSize);
   }
 
   /// Builds database file and default index from field schema list
   int create(String strPath, List<EzField> lstFields) {
-    ezOutput('[訊息] Creating database => $strPath with ${lstFields.length} fields.');
+    ezOutput('[INFO] Creating database => $strPath with ${lstFields.length} fields.');
     return m_ezDb.create(strPath, lstFields);
   }
 
@@ -127,7 +127,7 @@ class DbService {
     final String strCleanTag = strTagName.trim();
     if (strCleanTag.isEmpty) return -1;
 
-    ezOutput('[訊息] Creating index tag [$strCleanTag] on handle #0x${_toHex(h)}...');
+    ezOutput('[INFO] Creating index tag [$strCleanTag] on handle #0x${_toHex(h)}...');
 
     return m_ezDb.createIndex(h, strCleanTag, strFieldsStr, isUnique: bIsUnique);
   }
@@ -137,7 +137,7 @@ class DbService {
     final int h = _resolveHandle(iHandle, 'alter');
     if (h == 0) return -1;
 
-    ezOutput('[訊息] Altering schema on handle #0x${_toHex(h)} => $strPath');
+    ezOutput('[INFO] Altering schema on handle #0x${_toHex(h)} => $strPath');
     return using((arena) {
       final mapPtr = lstFields.toNativeMap(arena);
       return m_ezDb.alter(h, strPath, mapPtr, nullptr);
@@ -149,13 +149,13 @@ class DbService {
     final int h = _resolveHandle(iHandle, 'reconstruct');
     if (h == 0) return -1;
 
-    ezOutput('[訊息] Reconstructing database on handle #0x${_toHex(h)} => $strPath');
+    ezOutput('[INFO] Reconstructing database on handle #0x${_toHex(h)} => $strPath');
     return m_ezDb.reconstruct(h, strPath, ptrReport);
   }
 
   /// Opens database dataset and registers current WorkArea handle
   int use(String strPath, Pointer<EzMigrateReport> ptrReport) {
-    ezOutput('[訊息] Opening database via use() => $strPath');
+    ezOutput('[INFO] Opening database via use() => $strPath');
     int iHandle = m_ezDb.use(strPath, ptrReport);
 
     // u64 Valid Check: Non-zero represents valid WorkArea pointer address
@@ -165,9 +165,9 @@ class DbService {
       m_strCurrentFileName = strPath.split(RegExp(r'[/\\]')).last;
       m_bIsFileOpen = true;
 
-      ezOutput('[訊息] Database opened successfully! Handle = #0x${iHandle.toUnsigned(64).toRadixString(16)}');
+      ezOutput('[INFO] Database opened successfully! Handle = #0x${iHandle.toUnsigned(64).toRadixString(16)}');
     } else {
-      ezOutput('[錯誤] Failed to open database, NULL u64 handle returned from C engine.');
+      ezOutput('[ERROR] Failed to open database, NULL u64 handle returned from C engine.');
       m_bIsFileOpen = false;
     }
     return iHandle;
@@ -178,7 +178,7 @@ class DbService {
     final int h = _resolveHandle(iHandle, 'close');
     if (h == 0) return -1;
 
-    ezOutput('[訊息] Closing database handle #0x${_toHex(h)}');
+    ezOutput('[INFO] Closing database handle #0x${_toHex(h)}');
     int iRes = m_ezDb.close(h);
 
     if (h == m_iWorkAreaHandle) {
@@ -192,7 +192,7 @@ class DbService {
 
   /// Closes all active database handles
   int closeAll() {
-    ezOutput('[訊息] Closing all active database handles...');
+    ezOutput('[INFO] Closing all active database handles...');
     m_iWorkAreaHandle = 0;
     m_bIsFileOpen = false;
     m_strCurrentFileName = '';
@@ -340,7 +340,7 @@ class DbService {
   }
 
   int getRecSiz({int? iHandle}) {
-    final int h = _resolveHandle(iHandle, 'getRecSiz');    
+    final int h = _resolveHandle(iHandle, 'getRecSiz');
     return h == 0 ? 0 : m_ezDb.getRecordSize(h);
   }
 
@@ -550,7 +550,7 @@ class DbService {
     final int h = _resolveHandle(iHandle, 'pack');
     if (h == 0) return -1;
 
-    ezOutput('[訊息] Packing database handle #0x${_toHex(h)} => $strPath');
+    ezOutput('[INFO] Packing database handle #0x${_toHex(h)} => $strPath');
     return m_ezDb.pack(h, strPath);
   }
 
@@ -665,24 +665,24 @@ class DbService {
 
   /// Initializes the global Relation Manager subsystem
   int rlMgrInit() {
-    ezOutput('[訊息] Initializing Relation Manager Subsystem...');
+    ezOutput('[INFO] Initializing Relation Manager Subsystem...');
     return m_ezDb.rlMgrInit();
   }
 
   /// Cleans up the global Relation Manager subsystem
   int rlMgrCleanup() {
-    ezOutput('[訊息] Cleaning up Relation Manager Subsystem...');
+    ezOutput('[INFO] Cleaning up Relation Manager Subsystem...');
     return m_ezDb.rlMgrCleanup();
   }
 
   /// One-Shot Declarative Builder: Audits geometry & spawns Relation View Handle
   int rlBuildView(RlViewDesc desc) {
-    ezOutput('[訊息] Building Relation View [${desc.relationName}] with ${desc.ebfHandles.length} tables...');
+    ezOutput('[INFO] Building Relation View [${desc.relationName}] with ${desc.ebfHandles.length} tables...');
     int hRel = m_ezDb.rlBuildView(desc);
     if (hRel != 0) {
-      ezOutput('[成功] Relation View [${desc.relationName}] created! Handle = #0x${_toHex(hRel)}');
+      ezOutput('[INFO] Relation View [${desc.relationName}] created! Handle = #0x${_toHex(hRel)}');
     } else {
-      ezOutput('[錯誤] Failed to build Relation View [${desc.relationName}], Key geometry or schema mismatch!');
+      ezOutput('[ERROR] Failed to build Relation View [${desc.relationName}], Key geometry or schema mismatch!');
     }
     return hRel;
   }
@@ -693,7 +693,7 @@ class DbService {
       ezOutput('[ERROR db_service] rlDestroyView failed: Relation Handle is NULL (#0x0)');
       return -1;
     }
-    ezOutput('[訊息] Destroying Relation View Handle #0x${_toHex(hRel)}...');
+    ezOutput('[INFO] Destroying Relation View Handle #0x${_toHex(hRel)}...');
     return m_ezDb.rlDestroyView(hRel);
   }
 
@@ -708,18 +708,18 @@ class DbService {
 
   /// Exports a relation view definition descriptor to an .ERL file
   int rlSaveViewFile(RlViewDesc desc, String strErlPath) {
-    ezOutput('[訊息] Exporting Relation View definition to $strErlPath...');
+    ezOutput('[INFO] Exporting Relation View definition to $strErlPath...');
     return m_ezDb.rlSaveViewFile(desc, strErlPath);
   }
 
   /// Imports an .ERL file and spawns active relation handle directly
   int rlLoadViewFile(String strErlPath, List<int> lstEbfHandles) {
-    ezOutput('[訊息] Importing .ERL view file from $strErlPath...');
+    ezOutput('[INFO] Importing .ERL view file from $strErlPath...');
     int hRel = m_ezDb.rlLoadViewFile(strErlPath, lstEbfHandles);
     if (hRel != 0) {
-      ezOutput('[成功] Imported .ERL View successfully! Handle = #0x${_toHex(hRel)}');
+      ezOutput('[INFO] Imported .ERL View successfully! Handle = #0x${_toHex(hRel)}');
     } else {
-      ezOutput('[錯誤] Failed to import .ERL file. File corrupt or geometry mismatch!');
+      ezOutput('[ERROR] Failed to import .ERL file. File corrupt or geometry mismatch!');
     }
     return hRel;
   }

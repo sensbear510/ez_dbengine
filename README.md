@@ -401,6 +401,23 @@ All benchmarks are evaluated under the same 4-Bucket parallel ingestion and phys
 | **Rust** | Safe FFI Wrapper | 46,173 | **3,314.78 ms** | **13,929.41 TPS** | <img src="docs/test_rust.png" width="180" /> |
 | **PHP (Web UI)** | PHP FFI + Dash | 46,173 | **3,815.17 ms** | **12,102.46 TPS** | <img src="docs/test_php.png" width="180" /> |
 
+### 🛠️ Optimization Roadmap for Language-Specific FFI Bindings
+
+To further improve throughput for languages currently performing in the 23K–26K TPS range, upcoming releases will introduce lock-free and zero-copy refactoring:
+
+#### 1. Rust SDK
+- **Eliminate `CString` and `clone()` on Hot Paths**: Transition to raw byte slice pointers `&[u8]` (`as *const c_char`), completely avoiding 46K+ micro-heap allocations per run within inner loops.
+- **Decouple External Synchronization Primitives**: Remove `Arc<Mutex<...>>` and leverage the C engine's native lock-free atomic reservation, allowing worker threads to append directly using isolated raw handles.
+- **Enable Link-Time Optimization (LTO)**: Activate `lto = "fat"` and set `codegen-units = 1` in `Cargo.toml` to maximize compiler inlining and vectorization.
+
+#### 2. Node.js (Koffi)
+- **Contiguous Buffer Batch Injection**: Batch record sets per bucket into a single continuous `Buffer` before crossing the FFI boundary, minimizing V8 context switching overhead.
+- **Multi-Threaded Worker Isolation**: Integrate `worker_threads` with `SharedArrayBuffer` to eliminate main event loop contention across cores.
+
+#### 3. PHP (Web FFI)
+- **Pre-Allocated Contiguous C Heap**: Allocate batch memory directly via `FFI::new("char[N]")` to avoid frequent Zend Engine `zval` allocations and garbage collection pressure.
+- **Enable Opcache JIT**: Run with `-d opcache.enable_cli=1 -d opcache.jit=tracing` to compile high-frequency FFI loops directly into native assembly.
+
 ---
 
 ## 💡 Core Philosophy
@@ -416,8 +433,8 @@ A major pain point in traditional file-based databases is frequent index corrupt
 ### 3. OS-Level High-Concurrency I/O Models
 `ez_dbengine` deeply integrates modern OS asynchronous "Jet I/O" technologies with adaptive fallback mechanisms:
 * **Windows:** Supports `IOCP` / `ReadFileEx`.
-* **Linux / Android:** Supports cutting-edge `io_uring`, with backward compatibility for `epoll` and `AIO`.
-* **macOS / iOS:** Supports `kqueue` and `POSIX aio`.
+* **Linux / Android:** Supports cutting-edge `io_uring`, with backward compatibility for `POSIX` .
+* **macOS / iOS:** Supports  `POSIX`.
 
 Through a **Adaptive 16–256 Slot Dynamic Ring Buffer** and a **Lock-free atomic polling mechanism**, it achieves non-blocking data throughput, pushing local data processing speeds to hardware limits.
 
@@ -433,7 +450,7 @@ This engine is best suited for:
 * **Performance-Critical Components**: Systems where every millisecond of latency and every byte of memory footprint matters.
 
 ### 🚀 Compatibility Notice
-ez_dbengine implements an adaptive I/O strategy. For advanced features like Windows IoRing or Linux io_uring, the engine performs runtime probes. If the OS environment does not support efficient zero-copy buffer registration, it gracefully falls back to highly-optimized IOCP or epoll modes, ensuring reliable performance regardless of the target machine's configuration.
+ez_dbengine implements an adaptive I/O strategy. For advanced features like Windows IoRing or Linux io_uring, the engine performs runtime probes. If the OS environment does not support efficient zero-copy buffer registration, it gracefully falls back to highly-optimized IOCP or posix modes, ensuring reliable performance regardless of the target machine's configuration.
 
 ---
 

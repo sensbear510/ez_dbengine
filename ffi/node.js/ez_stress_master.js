@@ -17,12 +17,12 @@ async function cleanOldFiles() {
             if (file.endsWith('.ebf') || file.endsWith('.edx')) {
                 try {
                     await fs.promises.unlink(file);
-                    console.log(`已清理遺留檔案: ${file}`);
+                    console.log(`Cleaned residual file: ${file}`);
                 } catch (e) {}
             }
         }
     } catch (err) {
-        console.error('清理舊檔發生錯誤:', err);
+        console.error('Error cleaning residual files:', err);
     }
 }
 
@@ -48,7 +48,7 @@ async function run4BucketStressTest(engine, handle, csvFilename) {
     } else {
         console.log("[WARNING] CSV file not found, generating 10,000 mock records...");
         for (let i = 0; i < 10000; i++) {
-            buckets[i % NUM_THREADS].push("2026-03-19,0050,元大台灣50,1523000,213220000.00,140.00,141.50,139.80,141.00,1.00,1250");
+            buckets[i % NUM_THREADS].push("2026-03-19,0050,Yuanta Taiwan Top 50,1523000,213220000.00,140.00,141.50,139.80,141.00,1.00,1250");
             totalRecords++;
         }
     }
@@ -146,7 +146,7 @@ async function main() {
         }
         console.log(`>>> 2330 Rolling Read Count: ${rollingCount}`);
     } else {
-        console.log("[INFO] 搜尋 2330 未找到符合的紀錄");
+        console.log("[INFO] Target '2330' not found");
     }
 
     engine.close(handle);

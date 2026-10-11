@@ -2,7 +2,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-// --- 1. 跨平台動態載入 (DLL / SO) 巨集與型態定義 ---
+// --- 1. Cross-platform dynamic library loading (DLL / SO) macros and type definitions ---
 #ifdef _WIN32
     #include <windows.h>
     typedef HMODULE LibHandle;
@@ -43,7 +43,7 @@
 #include "ez_def.h"
 #include "ez_relation_mgr.h"
 
-/* --- 1. 定義所有 API 的函式指標型態 (Function Pointer Typedefs) --- */
+/* --- 1. Function Pointer Typedefs for Engine APIs --- */
 
 typedef int (*pfn_ez_db_create)(ez_pcstr path, const EZ_FIELD_NODE* map);
 typedef int (*pfn_ez_db_alter)(const u64 h, ez_pcstr path, EZ_FIELD_NODE* new_map, EZ_MIGRATE_REPORT* report);
@@ -123,7 +123,7 @@ typedef int (*pfn_ez_rl_save_view_file)(const EZ_RL_VIEW_DESC* desc, const ez_ch
 typedef u64 (*pfn_ez_rl_load_view_file)(const ez_char* erl_path, const u64* h_ebf_array, u16 ebf_count);
 
 
-/* --- 2. 宣告全域函式指標變數結構 (Global Function Pointers Bundle) --- */
+/* --- 2. Global Function Pointers Bundle --- */
 typedef struct {
     pfn_ez_db_create              ez_db_create;
     pfn_ez_db_alter               ez_db_alter;
@@ -193,13 +193,13 @@ typedef struct {
     pfn_ez_rl_load_view_file      ez_rl_load_view_file;
 } EzEngineAPI;
 
-/* 宣告全域實例供外部呼叫 */
+/* External declaration of global instance for external access */
 extern EzEngineAPI ez;
 
 #define MAX_WORK_AREAS 16
 
 typedef struct {
-    int index;                      // 槽位編號 (1 ~ 16)
-    unsigned long long handle;      // 引擎回傳的 DB Handle
-    char filename[256];             // EBF 檔案名稱
+    int index;                      // Slot index (1 ~ 16)
+    unsigned long long handle;      // DB Handle returned by engine
+    char filename[256];             // EBF file name
 } WorkAreaSlot;

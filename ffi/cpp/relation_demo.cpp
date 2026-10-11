@@ -10,20 +10,20 @@
 #include "ez_dbengine.hpp"
 
 int main() {
-    // 取得常駐引擎單例
+    // Acquire persistent engine singleton instance
     ez::EzDBEngine& engine = ez::EzDBEngine::get_instance();
 
-    // 1. 初始化全域 Relation Subsystem
+    // 1. Initialize global Relation Subsystem
     engine.relation_mgr_init();
 
     try {
-        // 2. 開啟實體 EBF 資料表並取得 WorkArea Handles (無狀態調度，不 new 個別實體)
+        // 2. Open physical EBF tables and obtain WorkArea Handles (stateless dispatch without instantiating objects)
         u64 hCustomer = engine.use("customer.ebf");
         u64 hOrders   = engine.use("orders.ebf");
 
         u64 ebfs[] = { hCustomer, hOrders };
 
-        // 3. 定義檢視欄位投影節點 (Field Projections)
+        // 3. Define view field projection nodes (Field Projections)
         EZ_RL_NODE_DESC nodes[] = {
             { 0, "CUST_ID",  "CUSTOMER_ID"  },
             { 0, "NAME",     "CUSTOMER_NAME"},
@@ -31,7 +31,7 @@ int main() {
             { 1, "AMOUNT",   "ORDER_AMOUNT" }
         };
 
-        // 4. 定義外鍵幾何關聯 (Foreign Key Links)
+        // 4. Define foreign key geometric links (Foreign Key Links)
         EZ_RL_LINK_DESC links[] = {
             {
                 0,                          // Parent EBF Index in ebfs array
@@ -43,10 +43,10 @@ int main() {
             }
         };
 
-        // 5. 組裝陳述式關聯描述符 (Declarative View Descriptor)
+        // 5. Assemble declarative view descriptor (Declarative View Descriptor)
         EZ_RL_VIEW_DESC view_desc{};
         view_desc.relation_name = "CustomerOrdersView";
-        view_desc.join_mode     = EZ_RL_JOIN_LEFT; // EZ_RL_JOIN_LEFT 或 EZ_RL_JOIN_INNER
+        view_desc.join_mode     = EZ_RL_JOIN_LEFT; // EZ_RL_JOIN_LEFT or EZ_RL_JOIN_INNER
         view_desc.h_ebf_array   = ebfs;
         view_desc.ebf_count     = 2;
         view_desc.nodes         = nodes;
@@ -54,16 +54,16 @@ int main() {
         view_desc.links         = links;
         view_desc.link_count    = 1;
 
-        // 6. 建構關聯檢視，取得 Relation Handle (h_rel)
+        // 6. Build relation view and obtain Relation Handle (h_rel)
         u64 hRel = engine.relation_build_view(view_desc);
 
         if (hRel != 0) {
             std::cout << "Relation View built successfully! Handle: " << hRel << std::endl;
 
-            // 7. 將關聯結構佈局匯出為 .ERL 二進位檔
+            // 7. Export relation structural layout to binary .ERL file
             engine.relation_save_view_file(view_desc, "customer_orders.erl");
 
-            // 8. 取得縫合後的記錄向量資料
+            // 8. Retrieve stitched record vector data
             EZ_RELATION_TABLE* pRelTable = static_cast<EZ_RELATION_TABLE*>(engine.relation_get_table(hRel));
             if (pRelTable) {
                 uint8_t buffer[1024] = {0};
@@ -73,11 +73,11 @@ int main() {
                 }
             }
 
-            // 9. 銷毀關聯檢視資源
+            // 9. Destroy relation view resources
             engine.relation_destroy_view(hRel);
         }
 
-        // 10. 依序釋放底層工作區 Handle
+        // 10. Sequentially release underlying WorkArea Handles
         engine.close(hCustomer);
         engine.close(hOrders);
 
@@ -85,7 +85,7 @@ int main() {
         std::cerr << "Exception: " << e.what() << std::endl;
     }
 
-    // 11. 清理 Relation Subsystem
+    // 11. Clean up Relation Subsystem
     engine.relation_mgr_cleanup();
     return 0;
 }

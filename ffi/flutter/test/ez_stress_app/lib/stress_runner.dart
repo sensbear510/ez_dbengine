@@ -4,10 +4,10 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:ffi';
-// ✅ 標準化 Package 載入
+// Standard package import
 import 'package:ez_dbengine/ez_dbengine.dart';
 
-// 壓測報告數據
+// Stress test report data model
 class StressReport {
   final int totalRecords;
   final double totalElapsedMs;
@@ -24,7 +24,7 @@ class StressReport {
   });
 }
 
-// 傳遞給 Worker Isolate 的參數
+// Arguments passed to worker isolate
 class WorkerPayload {
   final int dbHandle;
   final List<String> lines;
@@ -34,19 +34,19 @@ class WorkerPayload {
   WorkerPayload(this.dbHandle, this.lines, this.threadId, this.replyPort);
 }
 
-// --- Worker Isolate (對應 C 語言的 ez_append_worker) ---
+// --- Worker Isolate (corresponds to C implementation ez_append_worker) ---
 void _ezAppendWorker(WorkerPayload payload) {
-  // 每個 Isolate 建立一個 EzDB 實例來調用 FFI API
+  // Instantiate EzDB instance per isolate to invoke FFI APIs
   final ezDb = EzDB();
   final stopwatch = Stopwatch()..start();
   int errorCount = 0;
 
   for (final line in payload.lines) {
-    // 呼叫 append API (指定分隔符號為 CSV 的逗號 ",") 並檢查狀態碼
+    // Invoke append API with CSV comma delimiter and verify status code
     final int st = ezDb.append(payload.dbHandle, line, delimiter: ',');
     if (st != 0) {
       errorCount++;
-      // 印出由 C 核心診斷系統回傳的精確錯誤描述
+      // Output detailed error description returned by C-Core diagnostics
       stderr.writeln('[Worker ${payload.threadId} Error] ${ezDb.getDetailedError(st)}');
     }
   }
@@ -60,7 +60,7 @@ void _ezAppendWorker(WorkerPayload payload) {
   });
 }
 
-// --- 壓測主控制器 ---
+// --- Stress Test Master Controller ---
 class StressRunner {
   static Future<StressReport> runFullStressTest(String csvPath, Function(String) onLog) async {
     final logs = <String>[];
@@ -88,7 +88,7 @@ class StressRunner {
 
     log("=== EDB 2.0 Physical Stress Test (Flutter FFI Master) ===");
 
-    // 1. Schema 定義 (對應 ez_stress_master.c 的 fdt)
+    // 1. Schema definition (aligned with fdt in ez_stress_master.c)
     final fields = [
       const EzField("date", 'C', 10),
       const EzField("code", 'C', 12),
@@ -103,33 +103,33 @@ class StressRunner {
       const EzField("trade_count", 'N', 8),
     ];
 
-    // 2. 建檔 ezDb.create
-    log("[DEBUG] 建立 DB Schema: $testDb");
+    // 2. Create table schema via ezDb.create
+    log("[DEBUG] Creating DB Schema: $testDb");
     final status = ezDb.create(testDb, fields);
     if (status != 0) {
-      throw Exception("ezDb.create 失敗: ${ezDb.getDetailedError(status)}");
+      throw Exception("ezDb.create failed: ${ezDb.getDetailedError(status)}");
     }
 
-    // 3. 開檔 ezDb.use
+    // 3. Open table via ezDb.use
     final dbHandle = ezDb.use(testDb, nullptr);
     if (dbHandle == 0) {
-      throw Exception("ezDb.use 開啟資料庫失敗: ${ezDb.lastError()}");
+      throw Exception("ezDb.use failed to open database: ${ezDb.lastError()}");
     }
 
     ezDb.dumpWorkarea(dbHandle);
 
-    // 4. 讀取 CSV 並進行 4-Bucket Round-Robin 分配
+    // 4. Read CSV file and perform 4-bucket round-robin distribution
     final csvFile = File(csvPath);
     if (!csvFile.existsSync()) {
-      throw Exception("找不到 CSV 檔案: $csvPath");
+      throw Exception("CSV file not found: $csvPath");
     }
 
     final lines = await csvFile.readAsLines();
-    if (lines.isEmpty) throw Exception("CSV 檔案內容為空");
+    if (lines.isEmpty) throw Exception("CSV file content is empty");
 
-    // 跳過 CSV Header 列，並清理每行行尾可能殘留的換行空白
+    // Skip CSV header and clean residual trailing whitespace
     final dataLines = lines.skip(1).map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
-    log("=== [4-Bucket Stress] 讀取 CSV 完成，共 ${dataLines.length} 筆 ===");
+    log("=== [4-Bucket Stress] CSV parse complete: ${dataLines.length} records ===");
 
     final List<List<String>> buckets = List.generate(4, (_) => []);
     for (int i = 0; i < dataLines.length; i++) {
@@ -137,11 +137,11 @@ class StressRunner {
     }
 
     for (int i = 0; i < 4; i++) {
-      log("  ├─► Bucket [$i] 載入 ${buckets[i].length} 筆資料");
+      log("  ├─► Bucket [$i] loaded with ${buckets[i].length} records");
     }
 
-    // 5. 啟動 4 個 Worker Isolates 進行並行 ezDb.append
-    log("=== [4-Bucket Stress] 啟動 4 個 Worker Isolates 進行並行寫入 ===");
+    // 5. Spawn 4 worker isolates for concurrent ezDb.append
+    log("=== [4-Bucket Stress] Spawning 4 worker isolates for concurrent append ===");
     final totalStopwatch = Stopwatch()..start();
 
     final List<Future<Map<String, dynamic>>> workerFutures = [];
@@ -162,7 +162,7 @@ class StressRunner {
       final tId = res['threadId'] as int;
       final eMs = res['elapsedMs'] as double;
       threadTimes[tId] = eMs;
-      log("  │ Thread [$tId] 執行時間: ${eMs.toStringAsFixed(3)} ms (${buckets[tId].length} 筆)");
+      log("  │ Thread [$tId] Execution Time: ${eMs.toStringAsFixed(3)} ms (${buckets[tId].length} recs)");
     }
 
     final totalInjected = dataLines.length;
@@ -171,30 +171,30 @@ class StressRunner {
     log("╔═══════════════════════════════════════════════════════════════════╗");
     log("║  [4-THREAD BUCKET STRESS REPORT]                                  ║");
     log("╠═══════════════════════════════════════════════════════════════════╣");
-    log("  │ 總注入資料筆數 : $totalInjected");
-    log("  │ 總執行時間     : ${totalMs.toStringAsFixed(3)} ms");
-    log("  │ 整體吞吐量 (TPS): ${overallTps.toStringAsFixed(2)} TPS");
+    log("  │ Total Injected Records : $totalInjected");
+    log("  │ Total Elapsed Time     : ${totalMs.toStringAsFixed(3)} ms");
+    log("  │ Overall Throughput     : ${overallTps.toStringAsFixed(2)} TPS");
     log("╚═══════════════════════════════════════════════════════════════════╝");
 
     final int commitSt = ezDb.commit(dbHandle);
     if (commitSt != 0) {
-      log("[WARN] ezDb.commit 回傳非零狀態: ${ezDb.getDetailedError(commitSt)}");
+      log("[WARN] ezDb.commit returned non-zero status: ${ezDb.getDetailedError(commitSt)}");
     }
 
-    // 6. 建立 Tag 索引 (idx_code -> code)
-    log("=== 建立 Tag 索引 (idx_code -> code) ===");
+    // 6. Build tag index (idx_code -> code)
+    log("=== Building Tag Index (idx_code -> code) ===");
     final int idxSt = ezDb.createIndex(dbHandle, "idx_code", "code", isUnique: true);
     if (idxSt != 0) {
-      log("[ERROR] createIndex 失敗: ${ezDb.getDetailedError(idxSt)}");
+      log("[ERROR] createIndex failed: ${ezDb.getDetailedError(idxSt)}");
     }
 
-    // 7. 搜尋 2330 並利用 EzRecordReader 解析內容
-    log("=== 執行 seekByName 搜尋 '2330' ===");
+    // 7. Locate record '2330' and parse payload via EzRecordReader
+    log("=== Executing seekByName for '2330' ===");
     if (ezDb.seekByName(dbHandle, "idx_code", ["2330"])) {
       int count = 0;
 
       while (true) {
-        // 使用 EzRecordReader 直讀二進位 Buffer
+        // Read raw binary buffer directly using EzRecordReader
         final reader = ezDb.readRecord(dbHandle);
         if (reader == null) break;
 
@@ -206,18 +206,18 @@ class StressRunner {
         final closePrice = reader.doubleAt(104, 8);
 
         count++;
-        log("  [讀取成功 #$count] 日期: $date | 代碼: $code | 名稱: $name | 收盤價: $closePrice");
+        log("  [FETCH SUCCESS #$count] Date: $date | Code: $code | Name: $name | Close: $closePrice");
 
         if (ezDb.skip(dbHandle, 1) != 0) break;
       }
-      log(">>> 2330 滾動讀取完成，共找到: $count 筆記錄");
+      log(">>> 2330 rolling read complete, matched records: $count");
     } else {
-      log("[INFO] 搜尋 2330 未找到符合的紀錄");
+      log("[INFO] Target '2330' not found");
     }
 
-    // 8. 關閉資料庫
+    // 8. Safely close database
     ezDb.closeAll();
-    log("所有作業完成，資料庫已安全關閉。");
+    log("All operations completed successfully. WorkArea closed safely.");
 
     return StressReport(
       totalRecords: totalInjected,

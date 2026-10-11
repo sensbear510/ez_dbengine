@@ -13,7 +13,7 @@ TEST_APP_DIR="$FLUTTER_DIR/test/ez_stress_app"
 
 mkdir -p "$RUN_LINUX"
 
-# 1. 檢查並確保 libez_dbengine.so 已在 run_linux 就位
+# 1. Verify and ensure libez_dbengine.so is present in run_linux
 SO_TARGET="$RUN_LINUX/libez_dbengine.so"
 if [ ! -f "$SO_TARGET" ]; then
     SO_SOURCE="$ROOT_DIR/build_linux/lib/libez_dbengine.so"
@@ -28,7 +28,7 @@ if [ ! -f "$SO_TARGET" ]; then
 fi
 echo "✅ [OK] Dynamic library verified: $SO_TARGET"
 
-# 2. 解析固定版本的依賴
+# 2. Resolve fixed version dependencies
 echo "[*] Resolving dependencies with flutter pub get..."
 cd "$PKG_DIR"
 flutter pub get
@@ -36,16 +36,16 @@ flutter pub get
 cd "$TEST_APP_DIR"
 flutter pub get
 
-# 3. 透過 Flutter 編譯完整的 Linux Release Bundle
+# 3. Build full Linux Release Bundle via Flutter
 echo "[*] Compiling Linux App via flutter build linux --release..."
 flutter build linux --release
 
-# 4. 同步 Flutter Bundle 產物至 run_linux
+# 4. Sync Flutter bundle artifacts to run_linux
 BUNDLE_DIR="$TEST_APP_DIR/build/linux/x64/release/bundle"
 echo "[*] Syncing bundle artifacts into $RUN_LINUX..."
 cp -rf "$BUNDLE_DIR/"* "$RUN_LINUX/"
 
-# 確保主程式同層級與 bundle 內部 lib 目錄皆持有 .so
+# Ensure both application root and bundle internal lib directories hold .so
 cp -f "$SO_TARGET" "$RUN_LINUX/lib/" 2>/dev/null || true
 
 echo "===================================================="
@@ -53,3 +53,6 @@ echo "🎉 Linux Flutter App Build Complete!"
 echo "📍 Output directory: $RUN_LINUX"
 echo "👉 Run with: cd $RUN_LINUX && ./ez_stress_app"
 echo "===================================================="
+cd "$RUN_LINUX"
+LIBGL_ALWAYS_SOFTWARE=1 DISPLAY=:0 ./ez_stress_app 
+cd "$FLUTTER_DIR"

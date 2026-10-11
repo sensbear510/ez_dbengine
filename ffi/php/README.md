@@ -45,7 +45,7 @@ php -r "var_dump(extension_loaded('ffi'));"
 **Suitable for terminal environments to run automated tests and benchmark Transactions Per Second (TPS):**
 ```text
 cd ffi/php
-php ez_stress_master.php
+php -d ffi.enable=true -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=64M ez_stress_master.php
 ```
 
 模式 B：Web UI Visualization Dashboard
@@ -53,11 +53,11 @@ php ez_stress_master.php
 * **1. Launch PHP Built-in Web Server:** 
 ```text
 cd ffi/php
-php -S localhost:8900
+php -d ffi.enable=true -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=64M -S 0.0.0.0:8080
 ```
 * **2. Access via Browser:** 
 ```text
-http://localhost:8900/ez_stress_master_html.php
+http://localhost:8080/ez_stress_master_html.php
         
 ```
 ## 💡 Architectural Features
@@ -91,7 +91,7 @@ http://localhost:8900/ez_stress_master_html.php
            
   4. Access Dashboard URL:
      --------------------------------------------------------------
-     http://localhost:8900/ez_stress_master_html.php
+     http://localhost:8000/ez_stress_master_html.php
   =================================================================
   
 ```

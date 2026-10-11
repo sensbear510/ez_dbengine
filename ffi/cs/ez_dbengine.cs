@@ -7,7 +7,7 @@ using System.Collections.Generic;
 namespace EzDbEngine
 {
     // =========================================================================
-    // 結構體對齊 (完全還原原版原始定義)
+    // Struct Alignment (Preserving exact original layout definitions)
     // =========================================================================
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
@@ -154,7 +154,7 @@ namespace EzDbEngine
     public delegate void EZ_STATE_OBSERVER(uint slot, uint ev, ulong offset, uint len, IntPtr buffer);
 
     // =========================================================================
-    // Native P/Invoke 原始符號導出
+    // Native P/Invoke Primitive Exports
     // =========================================================================
 
     public static class NativeEngine
@@ -189,7 +189,7 @@ namespace EzDbEngine
             });
         }
 
-        // Group A: 生命週期與結構維護
+        // Group A: Lifecycle & Schema Maintenance
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         public static extern int ez_db_create(string path, [In] EZ_FIELD_NODE[] map);
 
@@ -217,7 +217,7 @@ namespace EzDbEngine
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         public static extern void ez_db_get_name_from_path(string path, [Out] byte[] out_name, uint max_len);
 
-        // Group B: 雙軌導航與狀態
+        // Group B: Dual-Track Navigation & Status
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         public static extern int ez_db_gotop(ulong h, uint tag_id, string? tag_name);
 
@@ -254,7 +254,7 @@ namespace EzDbEngine
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern ulong ez_db_record_count(ulong h);
 
-        // Group C: 資料存取與原子更新 (維持 UTF-8 payload 傳遞)
+        // Group C: Data Access & Atomic Updates (Passing UTF-8 payloads)
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         public static extern int ez_db_get_record(ulong h, uint tag_id, string? tag_name, [Out] byte[] buffer, uint buffer_size, [MarshalAs(UnmanagedType.I1)] bool include_deleted);
 
@@ -304,7 +304,7 @@ namespace EzDbEngine
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern int ez_db_get_blob_data(ulong h, ref EZ_BLOB_PTR blob_ptr, [Out] byte[] out_buf, uint out_buf_size);
 
-        // Group D: 索引維護
+        // Group D: Index Maintenance
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         public static extern int ez_db_create_index(ulong h, string tag_name, string fields_str, [MarshalAs(UnmanagedType.I1)] bool is_unique);
 
@@ -317,7 +317,7 @@ namespace EzDbEngine
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern int ez_db_extract_duplicates(ulong h, uint tag_id);
 
-        // Group E: 反射與偵錯工具
+        // Group E: Reflection & Diagnostics
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         public static extern int ez_db_get_field_names(ulong h, [Out] byte[] out_buf, uint buf_size, string delim);
 
@@ -339,14 +339,14 @@ namespace EzDbEngine
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern void ez_set_state_observer(EZ_STATE_OBSERVER cb);
 
-        // 錯誤診斷子系統導出
+        // Error Diagnostic Subsystem Exports
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr ez_errstr(int status);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr ez_last_error();
 
-        // 關聯檢視子系統
+        // Relation View Subsystem
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern int ez_rl_mgr_init();
 
@@ -371,7 +371,7 @@ namespace EzDbEngine
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         public static extern ulong ez_rl_load_view_file(string erl_path, [In] ulong[] h_ebf_array, ushort ebf_count);
 
-        // 量化子系統
+        // Quantization Subsystem
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern int ez_quant_compress_f32_4bit([In] float[] in_vec, uint dim, [Out] byte[] out_packed, ref float out_min, ref float out_max);
 
@@ -380,7 +380,7 @@ namespace EzDbEngine
     }
 
     // =========================================================================
-    // 完整高階無狀態驅動單例
+    // High-Level Stateless Driver Singleton
     // =========================================================================
 
     public sealed class EzDBEngine
@@ -390,7 +390,7 @@ namespace EzDbEngine
 
         private EzDBEngine() { }
 
-        // --- Group A: 生命週期與結構維護 ---
+        // --- Group A: Lifecycle & Schema Maintenance ---
         public int CreateTable(string path, EZ_FIELD_NODE[] fields) => 
             NativeEngine.ez_db_create(path, fields);
 
@@ -424,7 +424,7 @@ namespace EzDbEngine
             return Encoding.UTF8.GetString(buf, 0, len);
         }
 
-        // --- Group B: 雙軌導航與狀態 ---
+        // --- Group B: Dual-Track Navigation & Status ---
         public int GoTop(ulong handle, uint tagId = 0, string? tagName = null) => 
             NativeEngine.ez_db_gotop(handle, tagId, string.IsNullOrEmpty(tagName) ? null : tagName);
 
@@ -455,7 +455,7 @@ namespace EzDbEngine
         public uint GetRecordSize(ulong handle) => NativeEngine.ez_db_recsize(handle);
         public ulong GetRecordCount(ulong handle) => NativeEngine.ez_db_record_count(handle);
 
-        // --- Group C: 資料存取與原子更新 ---
+        // --- Group C: Data Access & Atomic Updates ---
         public int GetRecord(ulong handle, byte[] buffer, uint tagId = 0, string? tagName = null, bool includeDeleted = false)
         {
             if (buffer == null || buffer.Length == 0) return -104; // EZ_ERR_PARAM
@@ -516,7 +516,7 @@ namespace EzDbEngine
             return NativeEngine.ez_db_get_blob_data(handle, ref blobPtr, outBuf, (uint)outBuf.Length);
         }
 
-        // --- Group D: 索引維護 ---
+        // --- Group D: Index Maintenance ---
         public int CreateIndex(ulong handle, string tagName, string fieldExpr, bool isUnique = false) => 
             NativeEngine.ez_db_create_index(handle, tagName, fieldExpr, isUnique);
 
@@ -529,7 +529,7 @@ namespace EzDbEngine
         public int ExtractDuplicates(ulong handle, uint tagId) => 
             NativeEngine.ez_db_extract_duplicates(handle, tagId);
 
-        // --- Group E: 反射與偵錯工具 ---
+        // --- Group E: Reflection & Diagnostics ---
         public string GetFieldNames(ulong handle, string delim = ",", uint bufSize = 1024)
         {
             byte[] buf = new byte[bufSize];
@@ -551,7 +551,7 @@ namespace EzDbEngine
             {
                 IntPtr nodePtr = IntPtr.Add(pFdt, i * structSize);
                 var node = Marshal.PtrToStructure<EZ_FIELD_NODE>(nodePtr);
-                if (node.type == 0) break; // 👈 嚴格還原原版判斷式
+                if (node.type == 0) break; // Strict parity check against original definition
                 list.Add(node);
                 i++;
             }
@@ -580,7 +580,7 @@ namespace EzDbEngine
         public void DumpWorkarea(ulong handle) => NativeEngine.ez_db_dump_workarea(handle);
         public void SetStateObserver(EZ_STATE_OBSERVER cb) => NativeEngine.ez_set_state_observer(cb);
 
-        // --- 錯誤診斷子系統 ---
+        // --- Error Diagnostic Subsystem ---
         public string ErrStr(int status)
         {
             IntPtr ptr = NativeEngine.ez_errstr(status);
@@ -604,7 +604,7 @@ namespace EzDbEngine
             return $"[{staticErr}] (Code: {status})";
         }
 
-        // --- 關聯檢視子系統 ---
+        // --- Relation View Subsystem ---
         public int RelationMgrInit() => NativeEngine.ez_rl_mgr_init();
         public int RelationMgrCleanup() => NativeEngine.ez_rl_mgr_cleanup();
 
@@ -632,7 +632,7 @@ namespace EzDbEngine
         public ulong RelationLoadViewFile(string erlPath, ulong[] ebfHandles) => 
             NativeEngine.ez_rl_load_view_file(erlPath, ebfHandles, (ushort)ebfHandles.Length);
 
-        // --- 量化子系統 ---
+        // --- Quantization Subsystem ---
         public int QuantCompressF32(float[] inVec, uint dim, byte[] outPacked, ref float outMin, ref float outMax) => 
             NativeEngine.ez_quant_compress_f32_4bit(inVec, dim, outPacked, ref outMin, ref outMax);
 

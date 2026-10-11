@@ -53,7 +53,6 @@ Thumbs.db
 build_win/
 build_linux/
 build_android_arm64/
-.vscode/
 
 *.obj
 *.o
@@ -72,6 +71,7 @@ build_android_arm64/
 *.user
 .vs/
 .vscode/
+.linux_node_modules/
 source/
 
 # --- [2] Flutter / Dart 專屬隔離 ---
@@ -105,8 +105,33 @@ CMakeLists.txt
 local.properties
 
 # GUI / Flutter 建置發布產物
+dbu/gui/build
 dbu/gui/run_win/
+dbu/gui/run_linux/
 dbu/gui/run_android/
 *.apk
 kernel_blob.bin
+<<<<<<< HEAD
+>>>>>>> feat/ffi-dbu-dev
+=======
+ffi/*/build_win/
+ffi/*/build_linux/
+ffi/*/run_win/
+ffi/*/run_linux/
+ffi/*/build/
+ffi/*/debug/
+ffi/*/release/
+ffi/*/bin/
+test/*.csv
+test/*.ebf
+test/*.edx
+test/debug
+test/release
+test/.manifest
+test/ez_stress_master
+test/test_quant
+*.ebf
+*.edx
+*.zbf
+*.erl
 >>>>>>> feat/ffi-dbu-dev

@@ -483,11 +483,30 @@ impl EzDbEngine {
         if res == 0 { Some(buf) } else { None }
     }
 
+    /// 高效能熱路徑專用：直接吃已含 \0 的位元組指標，0 次 Heap 分配
+    #[inline(always)]
+    pub unsafe fn append_raw(&self, handle: u64, data_ptr: *const c_char, rec_count: u32, delim_ptr: *const c_char) -> i32 {
+        ffi::ez_db_append(handle, data_ptr, rec_count, delim_ptr)
+    }
+
+    /// 常規 Safe append：優化 delimiter 避免重複分配
     pub fn append(&self, handle: u64, data: &str, rec_count: u32, delimiter: &str) -> i32 {
         let c_data = match CString::new(data) { Ok(c) => c, Err(_) => return -106 };
-        let c_delim = match CString::new(delimiter) { Ok(c) => c, Err(_) => return -106 };
-        unsafe { ffi::ez_db_append(handle, c_data.as_ptr(), rec_count, c_delim.as_ptr()) }
+        // 針對常見的逗號做靜態快取，避免重複分配
+        if delimiter == "," {
+            static COMMA_CSTR: &[u8] = b",\0";
+            unsafe { ffi::ez_db_append(handle, c_data.as_ptr(), rec_count, COMMA_CSTR.as_ptr() as *const c_char) }
+        } else {
+            let c_delim = match CString::new(delimiter) { Ok(c) => c, Err(_) => return -106 };
+            unsafe { ffi::ez_db_append(handle, c_data.as_ptr(), rec_count, c_delim.as_ptr()) }
+        }
     }
+
+    //pub fn append(&self, handle: u64, data: &str, rec_count: u32, delimiter: &str) -> i32 {
+    //    let c_data = match CString::new(data) { Ok(c) => c, Err(_) => return -106 };
+    //    let c_delim = match CString::new(delimiter) { Ok(c) => c, Err(_) => return -106 };
+    //    unsafe { ffi::ez_db_append(handle, c_data.as_ptr(), rec_count, c_delim.as_ptr()) }
+    //}
 
     pub fn insert(&self, handle: u64, data: &str, rec_count: u32, delimiter: &str) -> i32 {
         let c_data = match CString::new(data) { Ok(c) => c, Err(_) => return -106 };

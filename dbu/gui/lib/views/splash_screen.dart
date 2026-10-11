@@ -8,7 +8,7 @@
  */
 
 import 'package:flutter/material.dart';
-import '../rotues.dart'; // 對接平台分流器
+import '../rotues.dart'; // Target platform dispatcher
 import '../services/db_service.dart';
 import '../theme/app_theme.dart';
 import '../toolbox/language.dart';
@@ -114,12 +114,12 @@ class _SplashScreenState extends State<SplashScreen> {
     );
   }
 
-  /// Sub-Block: Background Craftsman Splash Image (滿版自適應裁剪)
+  /// Sub-Block: Background Craftsman Splash Image (Full-bleed adaptive cropping)
   Widget _buildBackgroundImage() {
     return Image.asset(
       'assets/images/splash.jpeg',
       key: const Key('ez_db_splash_bg_image'),
-      fit: BoxFit.cover, // 改為 cover 消除黑邊
+      fit: BoxFit.cover, // Switched to cover to eliminate letterboxing/black borders
       alignment: Alignment.center,
     );
   }
@@ -143,13 +143,13 @@ class _SplashScreenState extends State<SplashScreen> {
     );
   }
 
-  /// Sub-Block: Top Floating HUD Badge Container (依螢幕寬度自適應)
+  /// Sub-Block: Top Floating HUD Badge Container (Adaptive to screen width)
   Widget _buildTopHudBadge(BuildContext context) {
     final CraftsmanColors craftsmanColors = context.craftsmanColors;
     final ThemeData theme = Theme.of(context);
     final double screenWidth = MediaQuery.of(context).size.width;
 
-    // 自適應 HUD 寬度限制
+    // Adaptive HUD max width constraint
     final double hudMaxWidth = (screenWidth * 0.85).clamp(240.0, 360.0);
 
     return Padding(
@@ -210,7 +210,7 @@ class _SplashScreenState extends State<SplashScreen> {
     final CraftsmanColors craftsmanColors = context.craftsmanColors;
     final ThemeData theme = Theme.of(context);
 
-    // 進度條寬度自適應為 HUD 的 85%
+    // Progress bar width adaptively scaled to 85% of parent HUD
     final double barWidth = parentWidth * 0.85;
 
     return SizedBox(

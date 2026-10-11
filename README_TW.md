@@ -356,6 +356,24 @@ ffi/
 | **Rust** | Safe FFI Wrapper | 46,173 | **3,314.78 ms** | **13,929.41 TPS** | <img src="docs/test_rust.png" width="180" /> |
 | **PHP (Web UI)** | PHP FFI + Dash | 46,173 | **3,815.17 ms** | **12,102.46 TPS** | <img src="docs/test_php.jpg" width="180" /> |
 
+
+### 🛠️ 後續各語言 FFI 極限優化方針 (Optimization Roadmap)
+
+針對目前落在 2.3 萬 ~ 2.6 萬 TPS 的語言，後續版本將進行以下無鎖與零拷貝重構：
+
+#### 1. Rust SDK
+- **消除熱路徑的 `CString` / `clone()`**：改用裸指標切片 `&[u8]`（`as *const c_char`），避免迴圈中 4.6 萬次微型 heap 分配。
+- **解耦外層互斥鎖**：移除 `Arc<Mutex<...>>`，利用 C 核心先天的無鎖原子保留機制，讓 4 個 Worker 各自持有獨立 Raw Handle 並行直刷。
+- **編譯啟用 LTO**：開啟 `lto = "fat"` 與 `codegen-units = 1` 榨乾編譯器最佳化。
+
+#### 2. Node.js (Koffi)
+- **大塊連續 Buffer 批次注入**：將單一 Bucket 的萬筆資料拼為單一 `Buffer` 指標傳遞，減少 V8 與 C 核心之間數萬次的跨界切換。
+- **多執行緒隔離**：引入 `worker_threads` + `SharedArrayBuffer`，打破單執行緒事件循環競爭。
+
+#### 3. PHP (Web FFI)
+- **預分配連續 C 堆積**：使用 `FFI::new("char[N]")` 批次寫入，避免 Zend Engine 頻繁建立 `zval` 物件觸發 GC。
+- **啟用 Opcache JIT**：在啟動參數加入 `-d opcache.enable_cli=1 -d opcache.jit=tracing`，將 FFI 呼叫就地轉譯為組合語言。
+
 ---
 
 ## 💡 核心設計理念
@@ -372,8 +390,8 @@ ffi/
 ### 3.自適應非同步 I/O 實裝 作業系統級高併發 I/O 模型
 傳統的區域資料庫受限於單執行緒的同步 I/O。`ez_engine` 在底層深度整合了現代作業系統的非同步噴射 I/O 技術，並針對不同核心提供自適應的降級機制：
 * **Windows**: 支援  `IOCP` / `ReadFileEx`
-* **Linux / Android**: 支援 cutting-edge `io_uring`, 並向下相容 高併發的 `epoll` 與 標準的 `AIO` 事件驅動機制.
-* **macOS / iOS**: 支援  `kqueue` / `POSIX aio`
+* **Linux / Android**: 支援 cutting-edge `io_uring`, 並向下相容 高併發的 `posix` 無鎖機制.
+* **macOS / iOS**: 支援  `POSIX`
 
 透過底層 64 Slots 的環形緩衝 (Ring Buffer) 與 Lock-free 原子輪詢叫號機制，實現無阻塞的資料吞吐，讓本地資料處理速度（特別是在行動裝置的快閃記憶體上）達到硬體極限。
 
@@ -395,7 +413,7 @@ ffi/
 
 ![ez_engine 0.9 系統架構圖](./docs/ez_dbengine_architecture.png)
 
-> **Figure 1**: ez_engine 物理儲存與非同步 I/O 引擎架構。展示了從前端 FFI (Flutter/Python/Rust) 到核心 16 個 WorkArea Slots，再透過 64-Slot Ring Buffer 噴射至各平台原生 I/O (io_uring/kqueue/IOCP/epoll/POSIX ) 的完整流程。
+> **Figure 1**: ez_engine 物理儲存與非同步 I/O 引擎架構。展示了從前端 FFI (Flutter/Python/Rust) 到核心 16 個 WorkArea Slots，再透過 64-Slot Ring Buffer 噴射至各平台原生 I/O (io_uring/IOCP/POSIX ) 的完整流程。
 
 ## ✨ 底層技術特性
 

@@ -1,95 +1,92 @@
 # EDB 2.0 C# (.NET) High-Concurrency FFI Subsystem
 
-本模組提供 ez_dbengine 原生動態庫（C-Core）在 C# / .NET 環境下的極速 FFI 介面與高併發架構支援。
+This module provides high-performance FFI interfaces and high-concurrency architecture support for the ez_dbengine native dynamic library (C-Core) under C# / .NET environments.
 
 ---
 
-## 目錄結構說明
+## Directory Structure
 
 ```text
 ffi/cs/
-├── build_windows.bat           # 專屬 Windows 一鍵編譯腳本 (輸出至 run_win)
-├── build_linux.sh              # 專屬 Linux 一鍵編譯腳本 (輸出至 run_linux)
-├── run_win/                    # Windows 執行環境 (ez_dbengine.dll + ez_stress_master.exe)
-├── run_linux/                  # Linux 執行環境 (libez_dbengine.so + ez_stress_master)
-├── ez_stress_master.csproj     # .NET 專案檔
-├── ez_dbengine.cs              # 核心驅動 (Native P/Invoke 原始宣告 + EzDBEngine 無狀態單例)
-├── ez_db_adapter.cs            # 業務適配層 (Shared Instance 句柄池 + 欄位自動映射)
-└── ez_stress_master.cs         # 核心極限壓測基準 (直接調用 EzDBEngine + 跨執行緒句柄調度)
+├── build_windows.bat           # Dedicated Windows one-click build script (outputs to run_win)
+├── build_linux.sh              # Dedicated Linux one-click build script (outputs to run_linux)
+├── run_win/                    # Windows runtime environment (ez_dbengine.dll + ez_stress_master.exe)
+├── run_linux/                  # Linux runtime environment (libez_dbengine.so + ez_stress_master)
+├── ez_stress_master.csproj     # .NET project file
+├── ez_dbengine.cs              # Core driver (Native P/Invoke declarations + EzDBEngine stateless singleton)
+├── ez_db_adapter.cs            # Business adapter layer (Shared Instance handle pool + auto field mapping)
+└── ez_stress_master.cs         # Core stress benchmark (direct EzDBEngine invocation + multi-threaded handle dispatch)
 ```
 
-# 核心設計與角色分工 (Architecture Roles)
-* 1. ez_dbengine.cs (底層無狀態單例驅動)
-職責：封裝所有原生 C-API（P/Invoke）符號、記憶體封裝結構體（EZ_FIELD_NODE、EZ_TAG_INFO）以及 EzDBEngine.Instance 無狀態單例。
+# Core Design & Architecture Roles
 
-特性：
+* 1. ez_dbengine.cs (Low-Level Stateless Singleton Driver)
+Responsibility: Encapsulates all native C-API (P/Invoke) symbols, memory layout structures (EZ_FIELD_NODE, EZ_TAG_INFO), and the EzDBEngine.Instance stateless singleton.
 
-完全無狀態（Stateless）：所有 CRUD、導航與檢索 API 皆需顯式傳入 ulong handle，驅動本身不保存任何 Table 或 Cursor 狀態。
+Characteristics:
+- Completely Stateless: All CRUD, navigation, and retrieval APIs require an explicit `ulong handle`; the driver itself retains no Table or Cursor state.
+- Thread-Safe: Supports concurrent atomic Append and in-place Row Replace operations across multiple threads, interfacing directly with OS asynchronous queues (Windows IOCP / Linux io_uring).
 
-線程安全（Thread-Safe）：支援多執行緒並行發起原子 Append 與就地 Row Replace，直接對接底層 OS 的極速異步佇列（Windows IOCP / Linux io_uring）。
+* 2. ez_db_adapter.cs (Business Layer Shared Instance Adapter)
+Responsibility: Designed specifically for WebAPI / SaaS (such as ASP.NET Core, microservices) data mapping and connection caching pools.
 
-* 2. ez_db_adapter.cs (業務層 Shared Instance 適配器)
-職責：專為 WebAPI / SaaS（如 ASP.NET Core、微服務）設計的資料映射與快取池層。
+Characteristics:
+- Handle Registry: Internally maintains a `ConcurrentDictionary<string, ulong>`, ensuring each table is opened only once during the process lifecycle to eliminate redundant Use/Close operations per request/session.
+- Automatic Payload Packaging: Accepts high-level dictionaries (e.g., `Dictionary<string, string>`) and automatically constructs CSV payloads based on FDT schemas for atomic writes.
 
-特性：
+* 3. ez_stress_master.cs (Driver Stress Benchmark)
+Note: `ez_stress_master` directly invokes `EzDBEngine.Instance` by default without going through `ez_db_adapter`.
 
-句柄快取（Handle Registry）：內部維護 ConcurrentDictionary<string, ulong>，確保同一張資料表在 Process 生命週期內只開啟一次，杜絕每個 Request/Session 重複 Use/Close。
+Reason: The primary goal of the benchmark is to measure the raw throughput and hardware concurrency performance of the C-Core + FFI pipeline itself. The test runner manages 4 worker threads and passes the same `ulong handle` to each thread to verify atomic write TPS; to evaluate business-layer caching mechanisms, refer to `EzDbAdapter` instead.
 
-自動封裝 Payload：接收高階資料字典（如 Dictionary<string, string>），自動根據 FDT 結構組裝 CSV Payload 進行原子寫入。
+# Execution Guide
 
-* 3. ez_stress_master.cs (驅動極限壓力測試)
-注意：ez_stress_master 預設直接調用 EzDBEngine.Instance，不透過 ez_db_adapter。
+* 1. Prepare Native Dynamic Libraries and Data Files
+Ensure the project directory (`ffi/cs`) or output directory contains:
+- `ez_dbengine.dll` (Windows) or `libez_dbengine.so` (Linux)
+- `daily_2026-03-19.csv` (Real-world post-market test dataset)
 
-原因：壓測的主要目標是量測 C-Core + FFI 驅動管線 本身的極限吞吐量（Throughput）與硬體並發效能。測試程式自行管理 4-Worker 執行緒並將同一組 ulong handle 傳入各執行緒，以驗證底層無鎖與原子寫入的極限 TPS；若需測試業務層快取池機制，可另外參考 EzDbAdapter 的調用方式。
-
-# 編譯與執行說明 (Execution Guide)
-
-* 1. 準備原生動態庫與資料檔
-請確認專案目錄（ffi/cs）或輸出目錄下具備：
-
-ez_dbengine.dll (Windows) 或 libez_dbengine.so (Linux)
-
-daily_2026-03-19.csv (測試用真實盤後資料)
-
-* 2. Windows 一鍵編譯與執行
+* 2. Windows One-Click Build & Execution
 ```text
 build_windows.bat
 cd run_win
 ez_stress_master.exe
 ```
-* 3. Linux 一鍵編譯與執行
+
+* 3. Linux One-Click Build & Execution
 ```text
 chmod +x build_linux.sh
 ./build_linux.sh
 cd run_linux
 ./ez_stress_master
 ```
-* 4. 使用 .NET CLI 直接執行
+
+* 4. Run Directly via .NET CLI
 ```text
 dotnet run -c Release
 ```
 
-# ffi 說明
+# FFI Overview & Setup
 ```text
  =================================================================
  ez_stress_master.cs - EDB 2.0 C# (.NET) Physical Stress Master & Benchmark
  
  =================================================================
- [C# / .NET 原生 P/Invoke 環境配置與執行說明 / Execution Guide]
+ [C# / .NET Native P/Invoke Configuration & Execution Guide]
  
- 1. 專案初始化與檔名切換 (Project Setup & Rename):
+ 1. Project Initialization & File Rename:
     --------------------------------------------------------------
     cd ffi/cs
     dotnet new console --force && ren Program.cs ez_stress_master.cs
  
- 2. 檔名與資料檔準備 (Native Library & Data Files):
+ 2. Native Library & Data Files Preparation:
     --------------------------------------------------------------
-    請確認專案目錄 (ffi/cs) 下已包含：
-    - ez_dbengine.dll (或 libez_dbengine.so)
+    Ensure the project directory (ffi/cs) includes:
+    - ez_dbengine.dll (or libez_dbengine.so)
     - daily_2026-03-19.csv
  
- 3. 執行極速壓力測試 (Release Run Mode):
+ 3. Execute High-Speed Stress Test (Release Run Mode):
     --------------------------------------------------------------
     dotnet run -c Release
  =================================================================
- ```
+```

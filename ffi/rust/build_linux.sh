@@ -46,3 +46,7 @@ echo "🎉 Linux Rust Build Complete!"
 echo "📍 Output directory: $RUN_LINUX"
 echo "👉 Run with: cd $RUN_LINUX && ./ez_stress_master"
 echo "===================================================="
+
+cd "$RUN_LINUX"
+./ez_stress_master
+cd "$RUST_DIR"

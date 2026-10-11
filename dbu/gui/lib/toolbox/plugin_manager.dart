@@ -23,16 +23,16 @@ abstract class EzPlugin {
   /// Supported platform matrix for elegant fallback/hiding
   Set<TargetPlatform> get m_setSupportedPlatforms;
 
-  /// Lifecycle: [ 登記 Register ]
+  /// Lifecycle: [ Register ]
   Future<bool> onRegister();
 
-  /// Lifecycle: [ 載入 Load ]
+  /// Lifecycle: [ Load ]
   Future<bool> onLoad();
 
-  /// Lifecycle: [ 除登 Unregister ]
+  /// Lifecycle: [ Unregister ]
   Future<bool> onUnregister();
 
-  /// Lifecycle: [ 卸載 Unload ]
+  /// Lifecycle: [ Unload ]
   Future<bool> onUnload();
 }
 
@@ -48,100 +48,100 @@ class PluginManager {
   final Map<String, EzPlugin> m_mapRegistry = <String, EzPlugin>{};
   final Map<String, bool> m_mapLoadedStatus = <String, bool>{};
 
-  /// Lifecycle Hook 1: [ 登記 Register ]
+  /// Lifecycle Hook 1: [ Register ]
   Future<bool> registerPlugin(EzPlugin plugin) async {
     String strName = plugin.m_strPluginName;
 
     if (m_mapRegistry.containsKey(strName)) {
-      ezOutput('[警告] Plugin [$strName] is already registered.');
+      ezOutput('[WARN] Plugin [$strName] is already registered.');
       return false;
     }
 
     // Check platform compatibility gracefully
     if (!plugin.m_setSupportedPlatforms.contains(defaultTargetPlatform)) {
-      ezOutput('[訊息] Plugin [$strName] does not support current platform ($defaultTargetPlatform). Hiding gracefully.');
-      return false; 
+      ezOutput('[INFO] Plugin [$strName] does not support current platform ($defaultTargetPlatform). Hiding gracefully.');
+      return false;
     }
 
-    ezOutput('[訊息] Registering Plugin: $strName...');
+    ezOutput('[INFO] Registering Plugin: $strName...');
     bool bSuccess = await plugin.onRegister();
-    
+
     if (bSuccess) {
       m_mapRegistry[strName] = plugin;
       m_mapLoadedStatus[strName] = false;
-      ezOutput('[訊息] Plugin [$strName] registered successfully.');
+      ezOutput('[INFO] Plugin [$strName] registered successfully.');
     } else {
-      ezOutput('[錯誤] Plugin [$strName] failed during registration.');
+      ezOutput('[ERROR] Plugin [$strName] failed during registration.');
     }
-    
+
     return bSuccess;
   }
 
-  /// Lifecycle Hook 2: [ 載入 Load ]
+  /// Lifecycle Hook 2: [ Load ]
   Future<bool> loadPlugin(String strName) async {
     if (!m_mapRegistry.containsKey(strName)) {
-      ezOutput('[錯誤] Cannot load Plugin [$strName] because it is not registered.');
+      ezOutput('[ERROR] Cannot load Plugin [$strName] because it is not registered.');
       return false;
     }
 
     if (m_mapLoadedStatus[strName] == true) {
-      ezOutput('[訊息] Plugin [$strName] is already loaded.');
+      ezOutput('[INFO] Plugin [$strName] is already loaded.');
       return true;
     }
 
-    ezOutput('[訊息] Loading Plugin: $strName...');
+    ezOutput('[INFO] Loading Plugin: $strName...');
     EzPlugin plugin = m_mapRegistry[strName]!;
     bool bSuccess = await plugin.onLoad();
 
     if (bSuccess) {
       m_mapLoadedStatus[strName] = true;
-      ezOutput('[訊息] Plugin [$strName] loaded and operational.');
+      ezOutput('[INFO] Plugin [$strName] loaded and operational.');
     } else {
-      ezOutput('[錯誤] Plugin [$strName] failed to load.');
+      ezOutput('[ERROR] Plugin [$strName] failed to load.');
     }
 
     return bSuccess;
   }
 
-  /// Lifecycle Hook 3: [ 除登 Unregister ]
+  /// Lifecycle Hook 3: [ Unregister ]
   Future<bool> unregisterPlugin(String strName) async {
     if (!m_mapRegistry.containsKey(strName)) {
       return false;
     }
 
-    ezOutput('[訊息] Unregistering Plugin: $strName...');
+    ezOutput('[INFO] Unregistering Plugin: $strName...');
     EzPlugin plugin = m_mapRegistry[strName]!;
     bool bSuccess = await plugin.onUnregister();
 
     if (bSuccess) {
-      ezOutput('[訊息] Plugin [$strName] unregistered successfully.');
+      ezOutput('[INFO] Plugin [$strName] unregistered successfully.');
     } else {
-      ezOutput('[錯誤] Plugin [$strName] failed to unregister properly.');
+      ezOutput('[ERROR] Plugin [$strName] failed to unregister properly.');
     }
 
     return bSuccess;
   }
 
-  /// Lifecycle Hook 4: [ 卸載 Unload ]
+  /// Lifecycle Hook 4: [ Unload ]
   Future<bool> unloadPlugin(String strName) async {
     if (!m_mapRegistry.containsKey(strName)) {
       return false;
     }
 
-    ezOutput('[訊息] Unloading Plugin: $strName...');
+    ezOutput('[INFO] Unloading Plugin: $strName...');
     EzPlugin plugin = m_mapRegistry[strName]!;
-    
+
     // Ensure it's unregistered before unloading
     await unregisterPlugin(strName);
-    
+
     bool bSuccess = await plugin.onUnload();
 
     if (bSuccess) {
       m_mapRegistry.remove(strName);
       m_mapLoadedStatus.remove(strName);
-      ezOutput('[訊息] Plugin [$strName] completely unloaded and removed from registry.');
+      ezOutput('[INFO] Plugin [$strName] completely unloaded and removed from registry.');
     } else {
-      ezOutput('[錯誤] Plugin [$strName] failed to unload completely.');
+      ezOutput('[ERROR] Plugin [$strName] failed to unload completely.');
     }
 
     return bSuccess;
@@ -149,12 +149,12 @@ class PluginManager {
 
   /// Gracefully shutdown all plugins
   Future<void> disposeAll() async {
-    ezOutput('[訊息] Initiating global plugin shutdown sequence...');
+    ezOutput('[INFO] Initiating global plugin shutdown sequence...');
     List<String> lstPluginNames = m_mapRegistry.keys.toList();
-    
+
     for (String strName in lstPluginNames) {
       await unloadPlugin(strName);
     }
-    ezOutput('[訊息] All plugins disposed.');
+    ezOutput('[INFO] All plugins disposed.');
   }
 }

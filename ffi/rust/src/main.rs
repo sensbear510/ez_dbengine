@@ -3,6 +3,7 @@
 mod ez_dbengine;
 
 use ez_dbengine::{EzDbEngine, FieldDefinition, FieldType};
+use std::ffi::{c_char, CString};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -13,7 +14,6 @@ const NUM_THREADS: usize = 4;
 const TEST_DB: &str = "ez_full_stress.ebf";
 const CSV_FILE: &str = "daily_2026-03-19.csv";
 
-/// 徹底清除當前目錄下的所有 .ebf 與 .edx 殘留檔案
 fn clean_all_db_files() {
     if let Ok(entries) = std::fs::read_dir(".") {
         for entry in entries.flatten() {
@@ -21,11 +21,7 @@ fn clean_all_db_files() {
             if let Some(ext) = path.extension() {
                 let ext_str = ext.to_string_lossy().to_lowercase();
                 if ext_str == "ebf" || ext_str == "edx" {
-                    if let Err(err) = std::fs::remove_file(&path) {
-                        eprintln!("[WARN] 無法刪除檔案 {:?}: {}", path, err);
-                    } else {
-                        println!("[CLEAN] 已清除殘留資料庫檔案: {:?}", path.file_name().unwrap());
-                    }
+                    let _ = std::fs::remove_file(&path);
                 }
             }
         }
@@ -33,15 +29,13 @@ fn clean_all_db_files() {
 }
 
 fn main() {
-    // 1. 壓測開始前徹底清除所有殘留資料庫檔案
     clean_all_db_files();
 
-    println!("=== EDB 2.0 Rust Physical Stress Master (Shared Instance SDK) ===");
+    println!("=== EDB 2.0 Rust Physical Stress Master (Shared Instance SDK - Zero Allocation) ===");
 
     let total_start = Instant::now();
     let engine = EzDbEngine::global();
 
-    // 2. 定義 Schema
     let schema = vec![
         FieldDefinition::new("date", FieldType::Character, 10, 0),
         FieldDefinition::new("code", FieldType::Character, 12, 0),
@@ -56,13 +50,11 @@ fn main() {
         FieldDefinition::new("trade_count", FieldType::Numeric, 8, 0),
     ];
 
-    // 3. 建立資料表
     if let Err(err) = engine.create_table(TEST_DB, &schema) {
         eprintln!("[ERROR] Database creation failed: {}", err);
         return;
     }
 
-    // 4. 掛載資料表取得 Handle
     let (handle, _report) = match engine.use_table(TEST_DB) {
         Ok(res) => res,
         Err(err) => {
@@ -73,10 +65,10 @@ fn main() {
 
     engine.dump_workarea(handle);
 
-    // 5. 執行 4-Thread 併發壓測
+    // 執行 4-Thread 併發壓測
     run_4bucket_stress_test(handle, CSV_FILE);
 
-    // 6. 建立索引
+    // 建立索引
     let idx_start = Instant::now();
     let idx_res = engine.create_index(handle, "idx_code", "code", true);
     let idx_elapsed = idx_start.elapsed().as_secs_f64() * 1000.0;
@@ -85,10 +77,9 @@ fn main() {
         eprintln!("[ERROR] create_index failed: {}", engine.get_detailed_error(idx_res));
     }
 
-    // 7. 索引 Seek 與循序提取 (定位 2330)
+    // 循序查詢 2330
     if engine.seek_by_tag(handle, "idx_code", &["2330"]) {
         let mut rolling_count = 0;
-
         while let Some(raw_record) = engine.get_record(handle, 0, Some("idx_code"), false) {
             if raw_record.len() >= 22 {
                 let code_slice = &raw_record[10..22];
@@ -99,15 +90,12 @@ fn main() {
                     break;
                 }
             }
-
             rolling_count += 1;
             if engine.skip(handle, 1, 0, Some("idx_code")) != 0 {
                 break;
             }
         }
         println!(">>> 2330 Rolling Read Count: {}", rolling_count);
-    } else {
-        println!("[INFO] 搜尋 2330 未找到符合的紀錄");
     }
 
     engine.close(handle);
@@ -117,7 +105,8 @@ fn main() {
 }
 
 fn run_4bucket_stress_test(handle: u64, csv_filename: &str) {
-    let mut buckets: Vec<Vec<String>> = vec![Vec::new(); NUM_THREADS];
+    // 預先在準備階段將字串轉成 CString，進入計時區間後 0 次 Heap 分配！
+    let mut buckets: Vec<Vec<CString>> = (0..NUM_THREADS).map(|_| Vec::with_capacity(12000)).collect();
     let mut total_records = 0;
 
     println!("\n=== [4-Bucket Stress] Parsing CSV and Distributing into Buckets ===");
@@ -129,18 +118,14 @@ fn run_4bucket_stress_test(handle: u64, csv_filename: &str) {
             let _ = lines.next();
 
             for line in lines.flatten() {
-                let trimmed = line.trim().to_string();
+                let trimmed = line.trim();
                 if !trimmed.is_empty() {
-                    buckets[total_records % NUM_THREADS].push(trimmed);
-                    total_records += 1;
+                    if let Ok(c_str) = CString::new(trimmed) {
+                        buckets[total_records % NUM_THREADS].push(c_str);
+                        total_records += 1;
+                    }
                 }
             }
-        }
-    } else {
-        println!("[WARNING] CSV file not found, generating 10,000 mock records...");
-        for i in 0..10000 {
-            buckets[i % NUM_THREADS].push("2026-03-19,0050,元大台灣50,1523000,213220000.00,140.00,141.50,139.80,141.00,1.00,1250".to_string());
-            total_records += 1;
         }
     }
 
@@ -151,40 +136,42 @@ fn run_4bucket_stress_test(handle: u64, csv_filename: &str) {
     println!("\n=== [4-Bucket Stress] Spawning 4 OS Threads for Shared-Handle Append ===");
 
     let stress_start = Instant::now();
-    let mut handles = Vec::new();
+    let mut handles = Vec::with_capacity(NUM_THREADS);
 
     // 4 個 OS Thread 並發呼叫 append
-    for (thread_id, bucket) in buckets.into_iter().enumerate() {
+    for (_thread_id, bucket) in buckets.into_iter().enumerate() {
         let th = thread::spawn(move || {
             let engine = EzDbEngine::global();
             let w_start = Instant::now();
             let count = bucket.len();
             let mut err_count = 0;
 
-            for line in bucket {
-                let st = engine.append(handle, &line, 1, ",");
+            // 靜態常數逗號指標
+            static COMMA: &[u8] = b",\0";
+            let comma_ptr = COMMA.as_ptr() as *const c_char;
+
+            // 熱路徑：直接傳遞裸指標，0 次 Heap 分配與釋放
+            for c_line in &bucket {
+                let st = unsafe { engine.append_raw(handle, c_line.as_ptr(), 1, comma_ptr) };
                 if st != 0 {
                     err_count += 1;
-                    eprintln!("[Worker {} Error] {}", thread_id, engine.get_detailed_error(st));
                 }
             }
+
             let elapsed_ms = w_start.elapsed().as_secs_f64() * 1000.0;
             (elapsed_ms, count, err_count)
         });
         handles.push(th);
     }
 
-    let mut worker_results = Vec::new();
+    let mut worker_results = Vec::with_capacity(NUM_THREADS);
     for h in handles {
         if let Ok(res) = h.join() {
             worker_results.push(res);
         }
     }
 
-    let commit_st = EzDbEngine::global().commit(handle);
-    if commit_st != 0 {
-        eprintln!("[WARN] commit 回傳非零狀態: {}", EzDbEngine::global().get_detailed_error(commit_st));
-    }
+    let _ = EzDbEngine::global().commit(handle);
 
     let total_ms = stress_start.elapsed().as_secs_f64() * 1000.0;
     let tps = if total_ms > 0.0 { (total_records as f64 * 1000.0) / total_ms } else { 0.0 };

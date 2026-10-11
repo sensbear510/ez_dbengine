@@ -1,10 +1,10 @@
-/* Flutter 原生專案跨平台執行 (Flutter Native Apps):
+/* Flutter Native Apps Cross-Platform Execution:
  *    --------------------------------------------------------------
- *    flutter run -d windows        # Flutter Windows 原生桌面版
- *    flutter run -d chrome         # Flutter Web 網頁版
- *    flutter run -d android        # Flutter Android 行動版
- *    flutter run -d linux          # Flutter Linux 原生桌面版
- *    flutter run -d macos          # Flutter macoOs 原生桌面版
+ *    flutter run -d windows        # Flutter Windows native desktop app
+ *    flutter run -d chrome         # Flutter Web app
+ *    flutter run -d android        # Flutter Android mobile app
+ *    flutter run -d linux          # Flutter Linux native desktop app
+ *    flutter run -d macos          # Flutter macOS native desktop app
  * =================================================================
  */
 import 'dart:io';
@@ -21,7 +21,7 @@ class EzStressMasterApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'ez_engine FFI 壓測大師',
+      title: 'ez_engine FFI Stress Master',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true),
       home: const StressDashboardScreen(),
@@ -49,7 +49,7 @@ class _StressDashboardScreenState extends State<StressDashboardScreen> {
     });
   }
 
-  /// 清除當前工作目錄下所有的 .ebf 與 .edx 實體檔案
+  /// Cleans up all residual physical .ebf and .edx files in current working directory
   Future<void> _cleanResidualDbFiles() async {
     try {
       final currentDir = Directory.current;
@@ -60,15 +60,15 @@ class _StressDashboardScreenState extends State<StressDashboardScreen> {
           if (path.endsWith('.ebf') || path.endsWith('.edx')) {
             try {
               entity.deleteSync();
-              _addLog("[CLEAN] 已清理遺留檔案: ${entity.uri.pathSegments.last}");
+              _addLog("[CLEAN] Cleaned residual file: ${entity.uri.pathSegments.last}");
             } catch (err) {
-              _addLog("[WARN] 無法刪除檔案 ${entity.path}: $err");
+              _addLog("[WARN] Failed to delete file ${entity.path}: $err");
             }
           }
         }
       }
     } catch (e) {
-      _addLog("[WARN] 掃描工作目錄清理檔案失敗: $e");
+      _addLog("[WARN] Directory scan and file cleanup failed: $e");
     }
   }
 
@@ -80,7 +80,7 @@ class _StressDashboardScreenState extends State<StressDashboardScreen> {
     });
 
     try {
-      // 壓測開始前，強制徹底清除目前目錄下的所有 .ebf 與 .edx 檔案
+      // Force thorough cleanup of all .ebf and .edx files in working directory before test
       await _cleanResidualDbFiles();
 
       final report = await StressRunner.runFullStressTest(_csvPathController.text, _addLog);
@@ -88,7 +88,7 @@ class _StressDashboardScreenState extends State<StressDashboardScreen> {
         _lastReport = report;
       });
     } catch (e) {
-      _addLog("🚨 [ERROR] 壓測過程發生例外: $e");
+      _addLog("🚨 [ERROR] Exception occurred during stress test: $e");
     } finally {
       setState(() {
         _isRunning = false;
@@ -100,13 +100,13 @@ class _StressDashboardScreenState extends State<StressDashboardScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('ez_engine FFI 壓測大師 (Desktop)'),
+        title: const Text('ez_engine FFI Stress Master (Desktop)'),
         actions: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16.0),
             child: Center(
               child: Text(
-                _isRunning ? '⚡ 4-Isolate 壓測中...' : '🟢 系統就緒',
+                _isRunning ? '⚡ 4-Isolate Stress Testing...' : '🟢 System Ready',
                 style: TextStyle(color: _isRunning ? Colors.amber : Colors.greenAccent, fontWeight: FontWeight.bold),
               ),
             ),
@@ -125,7 +125,7 @@ class _StressDashboardScreenState extends State<StressDashboardScreen> {
                     Expanded(
                       child: TextField(
                         controller: _csvPathController,
-                        decoration: const InputDecoration(labelText: 'CSV 檔案路徑', border: OutlineInputBorder(), isDense: true),
+                        decoration: const InputDecoration(labelText: 'CSV File Path', border: OutlineInputBorder(), isDense: true),
                       ),
                     ),
                     const SizedBox(width: 16),
@@ -136,7 +136,7 @@ class _StressDashboardScreenState extends State<StressDashboardScreen> {
                         backgroundColor: Colors.blueAccent,
                       ),
                       icon: const Icon(Icons.flash_on),
-                      label: const Text('啟動 4-Bucket 壓測'),
+                      label: const Text('Start 4-Bucket Stress Test'),
                     ),
                   ],
                 ),
@@ -146,9 +146,9 @@ class _StressDashboardScreenState extends State<StressDashboardScreen> {
             if (_lastReport != null)
               Row(
                 children: [
-                  _buildMetricCard("總寫入筆數", "${_lastReport!.totalRecords} 筆", Colors.cyan),
-                  _buildMetricCard("總耗時", "${_lastReport!.totalElapsedMs.toStringAsFixed(2)} ms", Colors.orange),
-                  _buildMetricCard("整體 TPS", "${_lastReport!.tps.toStringAsFixed(2)} /s", Colors.greenAccent),
+                  _buildMetricCard("Total Injected", "${_lastReport!.totalRecords} records", Colors.cyan),
+                  _buildMetricCard("Total Elapsed", "${_lastReport!.totalElapsedMs.toStringAsFixed(2)} ms", Colors.orange),
+                  _buildMetricCard("Overall TPS", "${_lastReport!.tps.toStringAsFixed(2)} /s", Colors.greenAccent),
                 ],
               ),
             const SizedBox(height: 16),

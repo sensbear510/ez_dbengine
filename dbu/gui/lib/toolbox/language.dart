@@ -25,7 +25,7 @@ class Language {
   /// Set target language code (e.g., 'zh_TW', 'en_US')
   void setLanguage(String code) {
     _code = (code.length != 5) ? "en_US" : code;
-    ezOutput('[訊息] 目前的語系設定 : $_code');
+    ezOutput('[INFO] Current language setting: $_code');
   }
 
   String getLanguage() {
@@ -50,27 +50,27 @@ class Language {
   /// Load localized JSON dictionary file from assets/language/
   Future<bool> loadData() async {
     if (null != data) {
-      ezOutput('[訊息] 有殘存語系資料, 先清除');
+      ezOutput('[INFO] Lingering language data detected, clearing first');
       data!.clear();
       data = null;
     }
 
     // Path aligned with assets/language/<code.json>
     String strFile = 'assets/language/$_code.json';
-    ezOutput('[訊息] 語系訊息字串檔案 => $strFile');
+    ezOutput('[INFO] Localization message file => $strFile');
 
     if (!await existsLanguage(strFile)) {
-      ezOutput('[訊息] 語系檔案不存在, 使用英語語系 => ($strFile)');
+      ezOutput('[INFO] Language file does not exist, falling back to English => ($strFile)');
       strFile = 'assets/language/en_US.json';
     }
 
     try {
       String dataResult = await rootBundle.loadString(strFile);
       data = json.decode(dataResult);
-      ezOutput('[訊息] 語系資料載入完成, 筆數 => ${data?.length}');
+      ezOutput('[INFO] Language data loaded successfully, count => ${data?.length}');
       return (data != null && data!.isNotEmpty);
     } catch (e) {
-      ezOutput('[錯誤] 解析語系 JSON 發生例外 => $e');
+      ezOutput('[ERROR] Exception occurred while parsing language JSON => $e');
       return false;
     }
   }
@@ -78,11 +78,11 @@ class Language {
   /// Retrieve localized string value by key
   String getValue(String key) {
     if (null == data) {
-      ezOutput('[訊息] 語系字串沒有被載入!! 無法取得字串.');
+      ezOutput('[INFO] Language strings have not been loaded! Unable to retrieve string.');
       return key;
     }
     if (!data!.containsKey(key)) {
-      ezOutput('[訊息] 語系字串表沒有這個資料!! => $key');
+      ezOutput('[INFO] Key not found in localization string table! => $key');
       return key;
     }
     return data![key].toString();

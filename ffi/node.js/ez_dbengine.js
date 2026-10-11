@@ -34,10 +34,10 @@ function resolveLibrary() {
 const lib = resolveLibrary();
 
 // =========================================================================
-// 1. 嚴格對齊 C 結構體 (ez_def.h / ez_relation_mgr.h 1-Byte Alignment)
+// 1. C-Core Structure Alignment (ez_def.h / ez_relation_mgr.h 1-Byte Alignment)
 // =========================================================================
 
-// 52 + 1 + 4 + 1 + 1 + 4 + 1 = 64 Bytes，精確對齊 C 核心定義
+// 52 + 1 + 4 + 1 + 1 + 4 + 1 = 64 Bytes, exactly aligned with C-Core definitions
 const EZ_FIELD_NODE = koffi.pack('EZ_FIELD_NODE', {
     name: koffi.array('uint8_t', 52),
     type: 'uint8_t',
@@ -106,11 +106,11 @@ const EZ_RL_VIEW_DESC = koffi.struct('EZ_RL_VIEW_DESC', {
 });
 
 // =========================================================================
-// 2. 原生 C 符號繫結
+// 2. Native C Symbol Bindings
 // =========================================================================
 
 const native = {
-    // Group A: 生命週期與維護
+    // Group A: Lifecycle & Schema Maintenance
     dbcreate: lib.func('int ez_db_create(const char *path, const EZ_FIELD_NODE *map)'),
     dbalter: lib.func('int ez_db_alter(uint64_t h, const char *path, const EZ_FIELD_NODE *new_map, _Out_ EZ_MIGRATE_REPORT *report)'),
     dbReconstruct: lib.func('int ez_db_reconstruct(uint64_t h, const char *path, _Out_ EZ_MIGRATE_REPORT *report)'),
@@ -121,7 +121,7 @@ const native = {
     dbSetVacuum: lib.func('void ez_db_set_vacuum(uint64_t h, float threshold, uint32_t min_deleted)'),
     dbGetNameFromPath: lib.func('void ez_db_get_name_from_path(const char *path, _Out_ char *out_name, uint32_t max_len)'),
 
-    // Group B: 雙軌導航與狀態
+    // Group B: Dual-Track Navigation & Status
     dbgotop: lib.func('int ez_db_gotop(uint64_t h, uint32_t tag_id, const char *tag_name)'),
     dbgobottom: lib.func('int ez_db_gobottom(uint64_t h, uint32_t tag_id, const char *tag_name)'),
     dbskip: lib.func('int ez_db_skip(uint64_t h, uint32_t tag_id, const char *tag_name, int32_t n)'),
@@ -134,7 +134,7 @@ const native = {
     dbRecsize: lib.func('uint32_t ez_db_recsize(uint64_t h)'),
     dbRecordCount: lib.func('uint64_t ez_db_record_count(uint64_t h)'),
 
-    // Group C: 資料存取與原子更新 (data 採用 const char * 確保以 null-terminated UTF-8 傳遞)
+    // Group C: Data Access & Atomic Mutations (data uses const char * to guarantee null-terminated UTF-8)
     getRecord: lib.func('int ez_db_get_record(uint64_t h, uint32_t tag_id, const char *tag_name, _Out_ uint8_t *buffer, uint32_t buffer_size, bool include_deleted)'),
     getRecordVector: lib.func('int ez_db_get_record_vector(uint64_t h, uint32_t tag_id, const char *tag_name, _Out_ void *out_struct_array, _Inout_ uint32_t *p_count, uint32_t struct_size, bool strip_str, bool include_deleted)'),
     dbseekByTag: lib.func('int ez_db_seek_by_tag(uint64_t h, const char *tag_name, ...)'),
@@ -154,13 +154,13 @@ const native = {
     dbcommit: lib.func('int ez_db_commit(uint64_t h)'),
     dbGetBlobData: lib.func('int ez_db_get_blob_data(uint64_t h, const EZ_BLOB_PTR *blob_ptr, _Out_ void *out_buf, uint32_t out_buf_size)'),
 
-    // Group D: 索引維護
+    // Group D: Index Maintenance
     dbcreateIndex: lib.func('int ez_db_create_index(uint64_t h, const char *tag_name, const char *fields_str, bool is_unique)'),
     dbMountIndex: lib.func('int ez_db_mount_index(uint64_t h, const char *edx_path, uint32_t slot_id)'),
     dbPurgeDuplicates: lib.func('int ez_db_purge_duplicates(uint64_t h, uint32_t tag_id, uint64_t keep_row_id)'),
     dbExtractDuplicates: lib.func('int ez_db_extract_duplicates(uint64_t h, uint32_t tag_id)'),
 
-    // Group E: 反射與偵錯工具
+    // Group E: Reflection & Diagnostics
     dbGetFieldNames: lib.func('int ez_db_get_field_names(uint64_t h, _Out_ char *out_buf, uint32_t buf_size, const char *delim)'),
     dbGetFdt: lib.func('EZ_FIELD_NODE *ez_db_get_fdt(uint64_t h)'),
     dbGetTags: lib.func('EZ_TAG_INFO *ez_db_get_tags(uint64_t h)'),
@@ -168,11 +168,11 @@ const native = {
     dbDumpRecord: lib.func('void ez_db_dump_record(uint64_t h, const void *record_payload)'),
     dbDumpWorkarea: lib.func('void ez_db_dump_workarea(uint64_t h)'),
 
-    // 錯誤診斷子系統導出 (ez_engine.h)
+    // Error Diagnostics Subsystem (ez_engine.h)
     errstr: lib.func('const char * ez_errstr(int status)'),
     lastError: lib.func('const char * ez_last_error(void)'),
 
-    // 關聯檢視子系統 (ez_relation_mgr.h)
+    // Relation View Subsystem (ez_relation_mgr.h)
     rlMgrInit: lib.func('int ez_rl_mgr_init(void)'),
     rlMgrCleanup: lib.func('int ez_rl_mgr_cleanup(void)'),
     rlBuildView: lib.func('uint64_t ez_rl_build_view(const EZ_RL_VIEW_DESC *desc)'),
@@ -182,13 +182,13 @@ const native = {
     rlSaveViewFile: lib.func('int ez_rl_save_view_file(const EZ_RL_VIEW_DESC *desc, const char *erl_path)'),
     rlLoadViewFile: lib.func('uint64_t ez_rl_load_view_file(const char *erl_path, const uint64_t *h_ebf_array, uint16_t ebf_count)'),
 
-    // 量化子系統 (ez_quant.h)
+    // Quantization Subsystem (ez_quant.h)
     quantCompressF32: lib.func('int ez_quant_compress_f32_4bit(const float *in_vec, uint32_t dim, _Out_ uint8_t *out_packed, _Inout_ float *out_min, _Inout_ float *out_max)'),
     quantDecompressF32: lib.func('int ez_quant_decompress_4bit_f32(const uint8_t *in_packed, float min_val, float max_val, uint32_t dim, _Out_ float *out_vec)')
 };
 
 // =========================================================================
-// 3. 高階無狀態單例驅動 (EzDbEngine Stateless Singleton)
+// 3. High-Level Stateless Singleton Driver (EzDbEngine Stateless Singleton)
 // =========================================================================
 
 class EzDbEngine {
@@ -206,7 +206,7 @@ class EzDbEngine {
         return EzDbEngine.#instance;
     }
 
-    // --- 錯誤診斷子系統 ---
+    // --- Error Diagnostics Subsystem ---
     errStr(status) {
         const ptr = native.errstr(status);
         return ptr || 'Unknown engine error';
@@ -226,7 +226,7 @@ class EzDbEngine {
         return `[${desc}] (Code: ${status})`;
     }
 
-    // --- Group A: 生命週期與結構維護 ---
+    // --- Group A: Lifecycle & Schema Maintenance ---
     createDatabase(filePath, schema) {
         let currentOffset = 0;
         const rawFields = [];
@@ -234,10 +234,10 @@ class EzDbEngine {
         for (const f of schema) {
             const raw = f._toRawStruct(currentOffset);
             rawFields.push(raw);
-            currentOffset += f.length; // 累加每個欄位的位移量
+            currentOffset += f.length; // Accumulate field offsets
         }
 
-        // 結尾標記 Node (type = 0)
+        // Sentinel Terminator Node (type = 0)
         rawFields.push({
             name: Array(52).fill(0),
             type: 0,
@@ -286,7 +286,7 @@ class EzDbEngine {
         return buf.toString('utf8').replace(/\0/g, '');
     }
 
-    // --- Group B: 雙軌導航與狀態 ---
+    // --- Group B: Dual-Track Navigation & Status ---
     goTop(handle, tagId = 0, tagName = null) {
         return native.dbgotop(handle, tagId, tagName);
     }
@@ -331,7 +331,7 @@ class EzDbEngine {
         return Number(native.dbRecordCount(handle));
     }
 
-    // --- Group C: 資料存取與原子更新 ---
+    // --- Group C: Data Access & Atomic Mutations ---
     getRecord(handle, includeDeleted = false, tagId = 0, tagName = null) {
         const recSize = this.getRecordSize(handle);
         if (recSize <= 0) return null;
@@ -400,7 +400,7 @@ class EzDbEngine {
         return native.dbcommit(handle);
     }
 
-    // --- Group D: 索引維護 ---
+    // --- Group D: Index Maintenance ---
     createIndex(handle, tagName, fieldsStr, isUnique = true) {
         return native.dbcreateIndex(handle, tagName, fieldsStr, isUnique);
     }
@@ -417,7 +417,7 @@ class EzDbEngine {
         return native.dbExtractDuplicates(handle, tagId);
     }
 
-    // --- Group E: 反射與偵錯工具 ---
+    // --- Group E: Reflection & Diagnostics ---
     getFieldNames(handle, delim = ',', bufSize = 1024) {
         const buf = Buffer.alloc(bufSize);
         if (native.dbGetFieldNames(handle, buf, bufSize, delim) !== 0) return '';
@@ -453,7 +453,7 @@ class EzDbEngine {
         native.dbDumpRecord(handle, recordBuffer);
     }
 
-    // --- 關聯檢視子系統 (Relation View) ---
+    // --- Relation View Subsystem ---
     relationMgrInit() {
         return native.rlMgrInit();
     }
@@ -482,7 +482,7 @@ class EzDbEngine {
         return native.rlLoadViewFile(erlPath, ebfHandles, ebfHandles.length);
     }
 
-    // --- 量化子系統 (Quantization) ---
+    // --- Quantization Subsystem ---
     quantCompressF32(inVec, dim) {
         const outPacked = Buffer.alloc(dim / 2);
         const minRef = [0];
