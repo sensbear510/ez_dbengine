@@ -58,6 +58,9 @@ dbu/gui/build
 dbu/gui/run_win/
 dbu/gui/run_linux/
 dbu/gui/run_android/
+dbu/cli/build
+dbu/cli/build_linux
+dbu/cli/build_windows
 *.apk
 kernel_blob.bin
 ffi/*/build_win/
