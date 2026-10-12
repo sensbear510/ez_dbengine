@@ -39,7 +39,7 @@ The newly introduced GUI management suite **`ezDBUtility`** integrates database 
 
 | Screen Name | Screen Preview | Feature Description |
 | :--- | :---: | :--- |
-| **Startup Splash Screen** | <img src="docs/dbu_gui_en01.png" width="220" /> | Loads the EBF 2.0 engine core and performs environment checks. |
+| **Startup Splash Screen** | <img src="docs/dbu_gui_en01.png" width="220" /> | Loads the ez_dbengine core and performs environment checks. |
 | **Schema & Tag Management** | <img src="docs/dbu_gui_en04.png" width="220" /> | Visually edit `EZ_FIELD_NODE` field types and multiple EDX index Tags. |
 | **Relation Studio (View Builder)** | <img src="docs/dbu_gui_en05.png" width="220" /> | Declarative JOIN condition builder with custom vector projections and `.ERL` export support. |
 | **Data Grid Entity Editor** | <img src="docs/dbu_gui_en03.png" width="220" /> | Supports fast location with `Ctrl+F`, row-level deletion (DEL), and highlight views. |
