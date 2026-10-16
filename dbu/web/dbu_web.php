@@ -417,7 +417,8 @@ if (isset($_GET['api'])) {
                     }
 
                     $engine->goTo($startRec, 0, $handle);
-                    $status = $engine->locate($fieldName, $key, $handle, !$exactMatch);
+                    //$status = $engine->locate($fieldName, $key, $handle, !$exactMatch);
+                    $status = $engine->locate($fieldName, $key, $handle, false);
 
                     $isFound = ($status === 0);
                     $foundRec = $isFound ? $engine->getRecno(0, $handle) : 0;
