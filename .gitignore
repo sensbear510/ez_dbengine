@@ -1,54 +1,3 @@
-<<<<<<< HEAD
-# --- [1] C 核心編譯雜物 (Windows/Linux/CMake) ---
-build_win/
-build_linux/
-build_android_arm64/
-.vscode/
-
-*.obj
-*.o
-*.lib
-*.a
-*.dll
-*.so
-*.exe
-*.pdb
-*.exp
-*.ilk
-*.suo
-*.ebf
-*.edx
-*.erl
-*.user
-.vs/
-.vscode/
-source/
-
-# --- [2] Flutter / Dart 專屬隔離 ---
-.dart_tool/
-.packages
-.pub-cache/
-.pub/
-build/
-ios/Flutter/Generated.xcconfig
-android/key.properties
-**/*.g.dart
-
-# --- [3] 專案暫存與 Log ---
-*.log
-*.tmp
-*.bak
-.DS_Store
-Thumbs.db
-/ai.md
-/clean_csv.py
-/*.lock
-/*.bat
-/*.sh
-/*.csv
-/*.yaml
-/*.txt
-=======
 # --- [1] C 核心編譯雜物 (Windows/Linux/CMake) ---
 build_win/
 build_linux/
@@ -69,11 +18,11 @@ build_android_arm64/
 *.edx
 *.erl
 *.user
-.vs/
 .vscode/
 .linux_node_modules
 .linux_node_modules/
-source/
+bin/
+
 
 # --- [2] Flutter / Dart 專屬隔離 ---
 .dart_tool/
@@ -81,6 +30,7 @@ source/
 .pub-cache/
 .pub/
 build/
+build_macos_arm64/
 ios/Flutter/Generated.xcconfig
 android/key.properties
 **/*.g.dart
@@ -91,18 +41,8 @@ android/key.properties
 *.bak
 .DS_Store
 Thumbs.db
-/ai.md
-/clean_csv.py
 /*.lock
-/*.bat
-/*.sh
-/*.csv
-/*.yaml
-/*.txt
 /.metadata
-DEVELOP_TW.md
-DEVELOP.md
-CMakeLists.txt
 local.properties
 
 # GUI / Flutter 建置發布產物
@@ -115,9 +55,6 @@ dbu/cli/build_linux
 dbu/cli/build_windows
 *.apk
 kernel_blob.bin
-<<<<<<< HEAD
->>>>>>> feat/ffi-dbu-dev
-=======
 ffi/*/build_win/
 ffi/*/build_linux/
 ffi/*/run_win/
@@ -129,8 +66,9 @@ ffi/*/bin/
 test/*.csv
 test/*.ebf
 test/*.edx
-test/debug
-test/release
+test/build/
+test/debug/
+test/release/
 test/.manifest
 test/ez_stress_master
 test/test_quant
@@ -138,4 +76,3 @@ test/test_quant
 *.edx
 *.zbf
 *.erl
->>>>>>> feat/ffi-dbu-dev
