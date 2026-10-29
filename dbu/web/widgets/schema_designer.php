@@ -17,82 +17,94 @@
 }
 </style>
 
-<div id="panelSchema" style="display: none; width: 100%; height: 100%; gap: 16px;">
-    <!-- Left 380px Instruction and Path Configuration Panel -->
-    <div style="width: 380px; background: #17181c; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 10px; font-size: 11px; border: 1px solid var(--border-color);">
-        <div style="font-weight: 700; font-size: 13px; color: #fff;" id="lblSchemaTitle">Modify Existing EBF Schema (ez_dbalter)</div>
-        
-        <label style="color:var(--text-muted); margin-top: 4px;">Database File Path / Name (.ebf)</label>
-        <div style="display: flex; gap: 6px;">
-            <input type="text" id="txtSchemaEbfPath" style="flex:1; background:#000; border:1px solid var(--border-subtle); color:#fff; padding:6px; font-size:11px; border-radius: 4px; font-family: var(--font-mono);" />
-            <button onclick="openFileExplorer('', (p) => loadSchemaFromFile(p))" style="padding:4px 10px; background:var(--card-color); border:1px solid #555; color:#fff; font-size:11px; cursor:pointer; border-radius: 4px;">📁 Load EBF</button>
+<!-- Schema Designer Panel (Aligned with schema_designer_view.dart) -->
+<div id="panelSchema" style="display:flex; width:100%; height:100%; gap:12px;">
+    <!-- Left Configuration Panel (360px) -->
+    <div style="width: 360px; background: #1c1d22; border-right: 1px solid var(--border-color); display:flex; flex-direction:column; padding:12px; gap:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span id="lblSchemaTitle" style="font-weight:700; color:#fff; font-size:12px;">EBF Schema Designer</span>
+            <span style="cursor:pointer; font-size:11px; color:#888;" onclick="closeDrawer()">✕ Close</span>
         </div>
 
-        <div style="color:var(--accent-amber); font-weight:700; margin-top:8px;">🛠️ Workbench Instructions</div>
-        <div style="color:var(--text-muted); font-size:10px; line-height:1.5;">
-            Define table columns (EZ_FIELD_NODE) and specify EDX index tags below. Click "Save EBF" to initialize the physical database via C-Core engine.
+        <!-- Target File Path and Explorer Button -->
+        <div style="display:flex; gap:6px;">
+            <input type="text" id="txtSchemaEbfPath" placeholder="Physical EBF Path (e.g. data/table.ebf)" 
+                   style="flex:1; height:28px; background:#121316; border:1px solid var(--border-subtle); color:#fff; padding:0 8px; font-size:11px; font-family:var(--font-mono); border-radius:4px;" />
+            <button onclick="openFileExplorer('', (p) => loadSchemaFromFile(p))" 
+                    style="height:28px; background:#282a30; border:1px solid var(--border-subtle); color:#aaa; font-size:11px; padding:0 10px; border-radius:4px; cursor:pointer;">
+                📁 Load EBF
+            </button>
         </div>
 
-        <div style="color:var(--accent-amber); font-weight:700; margin-top:8px;">📄 Field Type Reference</div>
-        <div style="color:var(--text-muted); font-size:10px; line-height:1.6; font-family: var(--font-mono);">
-            C : Character (Text)<br>
-            N : Numeric (Float)<br>
-            I : Integer (4-Byte)<br>
-            D : Date (YYYYMMDD)<br>
-            L : Logical (Boolean T/F)<br>
-            B : Binary / BLOB (>=24B)
+        <!-- Schema Field Reference Guide -->
+        <div style="flex:1; overflow-y:auto; font-size:11px; color:#aaa; line-height:1.5; border:1px solid rgba(255,255,255,0.05); padding:8px; border-radius:4px; background:#16171a;">
+            <div style="font-weight:700; color:var(--accent-amber); margin-bottom:4px;">Field Types Reference</div>
+            <div><b style="color:#fff;">C</b> : Character (Text String)</div>
+            <div><b style="color:#fff;">N</b> : Numeric Float (Fixed Length)</div>
+            <div><b style="color:#fff;">I</b> : 4-Byte Signed Integer</div>
+            <div><b style="color:#fff;">D</b> : Date (YYYYMMDD, 8 Bytes)</div>
+            <div><b style="color:#fff;">L</b> : Logical Boolean (T/F, 1 Byte)</div>
+            <div><b style="color:#fff;">B</b> : Binary BLOB (Length >= 24)</div>
+            <div style="margin-top:8px; border-top:1px solid #333; padding-top:6px; color:#888;">
+                <b>Index Rules:</b><br>
+                - Use <code>+</code> to concatenate composite fields (e.g., <code>CODE+DATE</code>).<br>
+                - BLOB (Type B) fields cannot be used as index keys.
+            </div>
         </div>
 
-        <div style="color:#777; font-size:10px; line-height:1.4; margin-top: 6px;">
-            Combined Key: Use plus (+) to concatenate multiple fields (e.g., date + code). All fields processed as strings.
-        </div>
-
-        <button onclick="executeSaveSchema()" style="margin-top:auto; height:40px; background:var(--accent-amber); border:none; font-weight:800; color:#17181c; cursor:pointer; border-radius:4px; font-size: 12px; display: flex; align-items: center; justify-content: center; gap: 6px;">
-            <span>💾</span> <span id="btnSaveSchemaText">Save EBF</span>
+        <!-- Save / Alter Action Button -->
+        <button id="btnSaveSchema" onclick="saveSchemaWorkflow()" 
+                style="height:36px; background:var(--accent-amber); border:none; color:#17181c; font-weight:800; font-size:12px; border-radius:4px; cursor:pointer;">
+            ⚡ Generate & Create EBF
         </button>
     </div>
 
-    <!-- Right Dual-Track Definition Workspace (Flex 3 : Flex 2) -->
-    <div style="flex: 1; display: flex; flex-direction: column; gap: 12px; overflow: hidden;">
-        <!-- 1. EZ_FIELD_NODE Columns Definition (Flex 3) -->
-        <div style="flex: 3; background: #17181c; border-radius: 6px; padding: 12px; border: 1px solid var(--border-color); display: flex; flex-direction: column; overflow: hidden;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                <span style="font-size: 12px; font-weight: 700; color: var(--accent-amber);">1. EZ_FIELD_NODE Columns Definition</span>
-                <button onclick="addSchemaFieldRow()" style="background:none; border:1px solid var(--accent-amber); color:var(--accent-amber); font-size:10px; padding:4px 10px; border-radius: 4px; cursor:pointer; font-weight: 700;">+ Add Field</button>
+    <!-- Right Fields & Tags Workbench -->
+    <div style="flex:1; display:flex; flex-direction:column; gap:12px; height:100%; overflow:hidden;">
+        <!-- 1. EZ_FIELD_NODE Section (Flex: 3) -->
+        <div style="flex:3; display:flex; flex-direction:column; background:#1c1d22; border:1px solid var(--border-color); border-radius:4px; padding:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <span style="font-size:12px; font-weight:700; color:var(--accent-amber);">1. EZ_FIELD_NODE Columns Definition</span>
+                <button onclick="addSchemaFieldRow()" style="height:24px; background:#282a30; border:1px solid var(--accent-amber); color:var(--accent-amber); font-size:11px; font-weight:700; padding:0 8px; border-radius:3px; cursor:pointer;">
+                    + Add Field
+                </button>
             </div>
-            <div style="flex: 1; overflow-y: auto;">
-                <table style="width: 100%; font-size: 11px;" id="tblSchemaFields">
+            <div style="flex:1; overflow-y:auto;">
+                <table id="tblSchemaFields" style="width:100%;">
                     <thead>
-                        <tr>
-                            <th style="width:36px;">#</th>
+                        <tr style="color:#888; font-size:11px; border-bottom:1px solid #333;">
+                            <th style="width:40px; text-align:center;">#</th>
                             <th>Field Name</th>
-                            <th style="width:140px;">Type</th>
-                            <th style="width:100px;">Length</th>
-                            <th style="width:40px; text-align: center;"></th>
+                            <th style="width:100px;">Type</th>
+                            <th style="width:80px;">Length</th>
+                            <th style="width:50px; text-align:center;">Del</th>
                         </tr>
                     </thead>
-                    <tbody></tbody>
+                    <tbody style="font-family:var(--font-mono); font-size:11px;"></tbody>
                 </table>
             </div>
         </div>
 
-        <!-- 2. EDX Index Tags Builder (Flex 2) -->
-        <div style="flex: 2; background: #17181c; border-radius: 6px; padding: 12px; border: 1px solid var(--border-color); display: flex; flex-direction: column; overflow: hidden;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                <span style="font-size: 12px; font-weight: 700; color: var(--accent-amber);">2. EDX Index Tags Builder</span>
-                <button onclick="addSchemaIndexRow()" style="background:none; border:1px solid var(--accent-amber); color:var(--accent-amber); font-size:10px; padding:4px 10px; border-radius: 4px; cursor:pointer; font-weight: 700;">+ Add Index</button>
+        <!-- 2. EDX Index Tags Section (Flex: 2) -->
+        <div style="flex:2; display:flex; flex-direction:column; background:#1c1d22; border:1px solid var(--border-color); border-radius:4px; padding:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <span style="font-size:12px; font-weight:700; color:var(--accent-amber);">2. EDX Index Tags Builder</span>
+                <button onclick="addSchemaIndexRow()" style="height:24px; background:#282a30; border:1px solid var(--accent-amber); color:var(--accent-amber); font-size:11px; font-weight:700; padding:0 8px; border-radius:3px; cursor:pointer;">
+                    + Add Index Tag
+                </button>
             </div>
-            <div style="flex: 1; overflow-y: auto;">
-                <table style="width: 100%; font-size: 11px;" id="tblSchemaIndexes">
+            <div style="flex:1; overflow-y:auto;">
+                <table id="tblSchemaIndexes" style="width:100%;">
                     <thead>
-                        <tr>
-                            <th style="width:80px;">Tag#</th>
-                            <th style="width:200px;">Tag Name</th>
+                        <tr style="color:#888; font-size:11px; border-bottom:1px solid #333;">
+                            <th style="width:60px;">Slot</th>
+                            <th style="width:160px;">Tag Name</th>
                             <th>Index Expression (Fields)</th>
-                            <th style="width:40px; text-align: center;"></th>
+                            <th style="width:70px; text-align:center;">Unique</th>
+                            <th style="width:50px; text-align:center;">Del</th>
                         </tr>
                     </thead>
-                    <tbody></tbody>
+                    <tbody style="font-family:var(--font-mono); font-size:11px;"></tbody>
                 </table>
             </div>
         </div>

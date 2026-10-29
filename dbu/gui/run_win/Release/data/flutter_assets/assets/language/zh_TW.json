@@ -117,6 +117,11 @@
     "MENU_LOAD_RELATION": "載入關聯 (.ERL)",
     "NOTIF_LOAD_ERL_TITLE": "載入關聯視圖檔",
     "NOTIF_LOAD_ERL_SUCCESS_MSG": "成功載入關聯定義檔：",
+    "NOTIF_INVALID_RELATION_TITLE": "關聯設定錯誤",
+    "NOTIF_INVALID_RELATION_MASTER": "請先選取主資料表 (Master EBF)",
+    "NOTIF_INVALID_RELATION_CHILD": "請先選取明細資料表 (Child EBF)",
+    "NOTIF_INVALID_RELATION_CHILD_KEY": "請指定子資料表的 EDX 索引鍵 (Child EDX Key)",
+    "NOTIF_SAME_KEY_SELF_RELATION_FORBIDDEN": "自我關聯無效：同表關聯時，Master 與 Child 不能指定相同的 EDX 索引鍵",
 
     "NOTIF_SEARCH_NOT_FOUND_TITLE": "未找到符合資料",
     "NOTIF_SEARCH_NOT_FOUND_MSG": "找不到搜尋關鍵字：",
@@ -215,6 +220,26 @@
     "SCHEMA_TITLE_SAVE_CONFLICT": "儲存失敗 (檔案已被開啟)",
     "SCHEMA_MSG_SAVE_CONFLICT": "目標檔案 [{filename}] 目前正在主工作區頁籤中開啟中！請先關閉該頁籤或更換儲存檔名。",
 
-    "GUIDE_COMBINED_KEY": "複合鍵說明：建立複合索引時，請使用加號 (+)串接多個欄位名稱（例如 date + code）。本系統所有欄位皆以字串型式處理，可直接進行串接。"
+    "GUIDE_COMBINED_KEY": "複合鍵說明：建立複合索引時，請使用加號 (+)串接多個欄位名稱（例如 date + code）。本系統所有欄位皆以字串型式處理，可直接進行串接。",
+
+    "NOTIF_SAVE_FAIL_TITLE": "存檔失敗",
+    "NOTIF_SAVE_FAIL_MSG": "寫回資料庫檔案時發生錯誤 (狀態碼: {code})",
+    "NOTIF_COPY_FAIL_TITLE": "複製失敗",
+    "NOTIF_COPY_FAIL_MSG": "無法讀取第 {recno} 筆資料內容",
+    "NOTIF_DELETE_FAIL_TITLE": "標記刪除失敗",
+    "NOTIF_DELETE_FAIL_MSG": "更新資料列刪除標記失敗 (狀態碼: {code})",
+    "NOTIF_ROW_COMMIT_FAIL_TITLE": "更新資料列失敗",
+    "NOTIF_ROW_COMMIT_FAIL_MSG": "寫回資料列變更失敗 (狀態碼: {code})",
+    "NOTIF_PACK_SUCCESS_TITLE": "重構完成",
+    "NOTIF_PACK_SUCCESS_MSG": "已成功清除已標記刪除之實體紀錄",
+    "NOTIF_PACK_FAIL_TITLE": "重構失敗",
+    "NOTIF_PACK_FAIL_MSG": "資料庫重構作業失敗 (狀態碼: {code})",
+    "SCHEMA_ERR_FILE_EXISTS_TITLE": "檔案已存在",
+    "SCHEMA_ERR_FILE_EXISTS_MSG": "目標資料庫檔案已存在，為防覆蓋請更換檔名或切換至維護修改模式。",
+    "REL_NOTIF_SAVE_FAIL_TITLE": "ERL 檔儲存失敗",
+    "REL_NOTIF_SAVE_FAIL_MSG": "寫入關聯視圖設定至實體檔案時失敗 (狀態碼: {code})",
+    "SCHEMA_ALTER_FAIL_TITLE": "結構更新失敗",
+    "SCHEMA_ALTER_FAIL_MSG": "更新資料庫結構或索引時發生錯誤：",
+    "SCHEMA_ERR_CREATE_FAIL_MSG": "建立資料庫時發生錯誤："
 
 }

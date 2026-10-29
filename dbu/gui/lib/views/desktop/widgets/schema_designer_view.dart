@@ -177,20 +177,17 @@ class SchemaDesignerViewState extends State<SchemaDesignerView> {
 
       final String strTargetNormalized = File(strPath).absolute.path.toLowerCase();
 
-      // Check if DbService already holds active handle for this file
       final Iterable<EbfTabContext> activeMatches =
           widget.openedTabs.where((tab) => File(tab.strFilePath).absolute.path.toLowerCase() == strTargetNormalized);
 
       if (activeMatches.isNotEmpty && activeMatches.first.iHandle != 0) {
         hTable = activeMatches.first.iHandle;
       } else {
-        // Attempt opening temporary handle only if not active in main window
         hTable = m_dbService.use(strPath, nullptr);
         bNeedCloseTemporaryHandle = true;
       }
 
       if (hTable != 0) {
-        // Load physical FDT fields
         final List<EzField> lstFdt = m_dbService.getFdt(iHandle: hTable);
         m_listFields.clear();
         m_originalFields.clear();
@@ -206,15 +203,22 @@ class SchemaDesignerViewState extends State<SchemaDesignerView> {
           m_originalFields.add(item.clone());
         }
 
-        // Load existing EDX index tags
         final List<EzTag> lstTags = m_dbService.getTags(iHandle: hTable);
         m_listIndexes.clear();
         m_originalIndexes.clear();
 
-        for (final tag in lstTags) {
+        for (int i = 0; i < lstTags.length; i++) {
+          final tag = lstTags[i];
+          final int slotId = i + 1;
+
+          String strExpr = m_dbService.getIndexKey(tagId: slotId, tagName: tag.name, iHandle: hTable);
+          if (strExpr.isEmpty) {
+            strExpr = tag.expression.isNotEmpty ? tag.expression : tag.name;
+          }
+
           final item = TableIndexItem(
             strTagName: tag.name,
-            strExpression: tag.expression,
+            strExpression: strExpr,
             bIsUnique: tag.isUnique,
           );
           m_listIndexes.add(item);
@@ -227,10 +231,23 @@ class SchemaDesignerViewState extends State<SchemaDesignerView> {
 
         setState(() {});
       } else {
-        debugPrint('[SchemaDesignerView] Failed to acquire database handle for path: $strPath');
+        final String strFileNameOnly = strPath.split(RegExp(r'[/\\]')).last;
+        EzNotification.showTopPanel(
+          context,
+          title: m_language.getValue('ERR_OPEN_FILE_TITLE'),
+          message: m_language.getValue('NOTIF_MSG_OPEN_FAIL').replaceAll('{filename}', strFileNameOnly),
+          icon: Icons.error_outline_rounded,
+          accentColor: Colors.red,
+        );
       }
     } catch (e) {
-      debugPrint('[SchemaDesignerView] Failed to inspect existing schema/tags: $e');
+      EzNotification.showTopPanel(
+        context,
+        title: m_language.getValue('ERR_OPEN_FILE_TITLE'),
+        message: '${m_language.getValue('ERR_OPEN_FILE_MSG')} $e',
+        icon: Icons.error_outline_rounded,
+        accentColor: Colors.red,
+      );
     }
   }
 
@@ -530,16 +547,22 @@ class SchemaDesignerViewState extends State<SchemaDesignerView> {
         if (hTable > 0) {
           try {
             for (final idx in m_listIndexes) {
-              m_dbService.createIndex(
+              final int iIdxStatus = m_dbService.createIndex(
                 idx.strTagName.trim().toUpperCase(),
                 idx.strExpression.trim(),
                 bIsUnique: idx.bIsUnique,
                 iHandle: hTable,
               );
+              if (iIdxStatus != 0) {
+                throw Exception('Failed creating index [${idx.strTagName}], status: $iIdxStatus');
+              }
             }
           } finally {
             m_dbService.close(iHandle: hTable);
           }
+        } else {
+          // Guard: Raise exception if opening newly created file for index building fails
+          throw Exception('Failed to attach WorkArea handle (#0x0) for building EDX tags.');
         }
       }
 
@@ -557,7 +580,7 @@ class SchemaDesignerViewState extends State<SchemaDesignerView> {
       EzNotification.showTopPanel(
         context,
         title: m_language.getValue('SCHEMA_ERR_CREATE_FAIL_TITLE'),
-        message: 'Creation Failed: $e',
+        message: '${m_language.getValue('SCHEMA_ERR_CREATE_FAIL_MSG')} $e',
         icon: Icons.error_outline_rounded,
         accentColor: Colors.red,
       );
@@ -633,7 +656,7 @@ class SchemaDesignerViewState extends State<SchemaDesignerView> {
       EzNotification.showTopPanel(
         context,
         title: m_language.getValue('SCHEMA_ERR_CREATE_FAIL_TITLE'),
-        message: 'Alteration Failed: $e',
+        message: '${m_language.getValue('SCHEMA_ALTER_FAIL_MSG')} $e',
         icon: Icons.error_outline_rounded,
         accentColor: Colors.red,
       );

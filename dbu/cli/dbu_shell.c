@@ -125,6 +125,7 @@ int load_ez_engine_symbols(const char* lib_path) {
 
     /* Group E & F: Schema, Tags & Vectors */
     ez.ez_db_get_field_names = (pfn_ez_db_get_field_names)GET_FUNC(g_engine_lib, "ez_db_get_field_names");
+    ez.ez_db_get_index_key = (pfn_ez_db_get_index_key)GET_FUNC(g_engine_lib, "ez_db_get_index_key");
     ez.ez_db_get_fdt = (pfn_ez_db_get_fdt)GET_FUNC(g_engine_lib, "ez_db_get_fdt");
     ez.ez_db_get_tags = (pfn_ez_db_get_tags)GET_FUNC(g_engine_lib, "ez_db_get_tags");
     ez.ez_db_get_delete_count = (pfn_ez_db_get_delete_count)GET_FUNC(g_engine_lib, "ez_db_get_delete_count");
@@ -796,7 +797,7 @@ static void cmd_commit(const char* args) {
 
 static void cmd_show(const char* args) {
     if (!args || *args == '\0') {
-        printf("    -> Usage: SHOW <schema | record | db | tags>\n");
+        printf("    -> Usage: SHOW <schema | record | db | index | tags>\n");
         return;
     }
 
@@ -859,28 +860,40 @@ static void cmd_show(const char* args) {
         return;
     }
 
-    if (strcasecmp(sub, "TAGS") == 0 || strcasecmp(sub, "INDEX") == 0) {
+    if (strcasecmp(sub, "TAGS") == 0 || strcasecmp(sub, "INDEX") == 0 || strcasecmp(sub, "INDEXES") == 0) {
         const EZ_TAG_INFO* tags = ez.ez_db_get_tags(slot->handle);
-        printf("  [Index Tags] Active Tag Information for [%s]:\n", slot->filename);
-        printf("  +-----+-------------------------+----------+--------+--------+\n");
-        printf("  | Slot| Tag Name                | Nodes    | Unique | Active |\n");
-        printf("  +-----+-------------------------+----------+--------+--------+\n");
+        printf("  [Index Tags] Active Index Information for [%s]:\n", slot->filename);
+        printf("  +-----+-------------------------+-------------------------+----------+--------+--------+\n");
+        printf("  | Slot| Tag Name                | Expression (Key)        | Nodes    | Unique | Active |\n");
+        printf("  +-----+-------------------------+-------------------------+----------+--------+--------+\n");
         int tag_count = 0;
         for (int i = 0; i < 8; i++) {
             if (tags && tags[i].tag_name[0] != '\0') {
-                printf("  |  %-2d | %-23s | %-8llu | %-6s |  %-5s |\n",
-                       i + 1,
+                u32 slot_id = (u32)(i + 1);
+                char expr_buf[128] = {0};
+
+                /* Dynamically resolve real key expression via C-Core API */
+                if (ez.ez_db_get_index_key) {
+                    ez.ez_db_get_index_key(slot->handle, slot_id, tags[i].tag_name, expr_buf, sizeof(expr_buf));
+                }
+                if (expr_buf[0] == '\0') {
+                    strncpy(expr_buf, tags[i].tag_name, sizeof(expr_buf) - 1);
+                }
+
+                printf("  |  %-2u | %-23s | %-23s | %-8llu | %-6s |  %-5s |\n",
+                       slot_id,
                        tags[i].tag_name,
+                       expr_buf,
                        (unsigned long long)tags[i].node_count,
                        tags[i].is_unique ? "YES" : "NO",
-                       (slot->active_tag_id == (u32)(i + 1)) ? " * " : "");
+                       (slot->active_tag_id == slot_id) ? " * " : "");
                 tag_count++;
             }
         }
         if (tag_count == 0) {
-            printf("  |     | (No EDX index mounted)  |          |        |        |\n");
+            printf("  |     | (No EDX index mounted)  |                         |          |        |        |\n");
         }
-        printf("  +-----+-------------------------+----------+--------+--------+\n");
+        printf("  +-----+-------------------------+-------------------------+----------+--------+--------+\n");
         return;
     }
 
@@ -912,6 +925,11 @@ static void cmd_show(const char* args) {
     }
 
     printf("  [Error] Unknown show target '%s'\n", sub);
+}
+
+static void cmd_index(const char* args) {
+    (void)args;
+    cmd_show("INDEX");
 }
 
 static void cmd_create_table(const char* args) {
@@ -1347,6 +1365,76 @@ static void cmd_exit(const char* args) {
     exit(0);
 }
 
+static void cmd_getindexkey(const char* args) {
+    if (g_current_slot == -1) {
+        printf("  [Error] No active database selected. Use 'USE' or 'SELECT' first.\n");
+        return;
+    }
+    if (!ez.ez_db_get_index_key) {
+        printf("  [Error] Engine API 'ez_db_get_index_key' not loaded.\n");
+        return;
+    }
+
+    ShellWorkArea* slot = &g_work_areas[g_current_slot];
+    u32 tag_id = 0;
+    char tag_name[64] = {0};
+
+    if (args && *args != '\0') {
+        char p1[64] = {0}, p2[64] = {0};
+        int parsed = sscanf(args, "%63s %63s", p1, p2);
+
+        if (parsed == 2) {
+            /* Format: GETINDEXKEY <slot_id> <tag_name> */
+            if (isdigit((unsigned char)p1[0])) {
+                tag_id = (u32)atoi(p1);
+                strncpy(tag_name, p2, sizeof(tag_name) - 1);
+            } else if (isdigit((unsigned char)p2[0])) {
+                tag_id = (u32)atoi(p2);
+                strncpy(tag_name, p1, sizeof(tag_name) - 1);
+            } else {
+                printf("  [Error] Invalid arguments. Usage: GETINDEXKEY [slot_id] [tag_name]\n");
+                return;
+            }
+        } else if (parsed == 1) {
+            /* Format: GETINDEXKEY <slot_id> OR GETINDEXKEY <tag_name> */
+            if (isdigit((unsigned char)p1[0])) {
+                tag_id = (u32)atoi(p1);
+            } else {
+                strncpy(tag_name, p1, sizeof(tag_name) - 1);
+            }
+        }
+    } else {
+        /* Default: Resolve currently active order tag if set */
+        tag_id = slot->active_tag_id;
+        if (slot->active_tag_name[0] != '\0') {
+            strncpy(tag_name, slot->active_tag_name, sizeof(tag_name) - 1);
+        }
+        if (tag_id == 0 && tag_name[0] == '\0') {
+            printf("  [Notice] No active tag order. Usage: GETINDEXKEY <slot_id | tag_name>\n");
+            return;
+        }
+    }
+
+    char out_buf[128] = {0};
+    int st = ez.ez_db_get_index_key(slot->handle, tag_id, tag_name[0] ? tag_name : NULL, out_buf, sizeof(out_buf));
+
+    if (st == 0) {
+        printf("  [Success] Index Key Expression Resolved:\n");
+        printf("  +---------------------------------------------------+\n");
+        printf("  | Database   : [%d] %-31s |\n", slot->index, slot->filename);
+        if (tag_id > 0) {
+            printf("  | Tag Slot   : %-36u |\n", tag_id);
+        }
+        if (tag_name[0] != '\0') {
+            printf("  | Tag Name   : %-36s |\n", tag_name);
+        }
+        printf("  | Expression : %-36s |\n", out_buf);
+        printf("  +---------------------------------------------------+\n");
+    } else {
+        printf("  [Error] Failed to resolve index key (Status: %d). Invalid slot, tag name, or mismatch.\n", st);
+    }
+}
+
 /* ===================================================================== */
 /* Command Dispatch Table                                                */
 /* ===================================================================== */
@@ -1362,7 +1450,8 @@ static CommandEntry g_cmd_table[] = {
     {"OPEN",         cmd_use,              "Open and select an EBF database (USE test.ebf)"},
     {"SELECT",       cmd_select,           "Switch active database by slot Id or Filename"},
     {"CLOSE",        cmd_close,            "Close database by slot Id or Filename (or current)"},
-    {"ORDER",        cmd_order,            "Set or display active index order (ORDER 1 / ORDER 0)"},
+    {"ORDER",        cmd_order,            "Set or display active index order (ORDER 1 / ORDER 0)"},    
+    {"GETINDEXKEY",  cmd_getindexkey,      "Get key expression of a tag (GETINDEXKEY [slot] [tag])"},    
     {"RELATION",     cmd_set_relation,     "Set table relation (SET RELATION TO .. INTO .. TAG ..)"},
     {"LISTREL",      cmd_list_relation,    "List stitched records from active relation view"},
     {"TOP",          cmd_top,              "Move database pointer to the first record"},
@@ -1385,7 +1474,9 @@ static CommandEntry g_cmd_table[] = {
     {"PACK",         cmd_pack,             "Physically remove deleted records"},
     {"ZAP",          cmd_zap,              "Wipe out all records from the table"},
     {"COMMIT",       cmd_commit,           "Flush memory updates to disk"},
-    {"SHOW",         cmd_show,             "Display schema, record, tags, or active DBs (SHOW DB)"},
+    {"INDEX",        cmd_index,            "List mounted indexes with key expressions (INDEX)"},
+    {"INDEXES",      cmd_index,            "List mounted indexes with key expressions (INDEXES)"},
+    {"SHOW",         cmd_show,             "Display schema, record, tags/index, or active DBs (SHOW DB)"},
     {"LIST",         cmd_list,             "List local engine files (LIST EBF/EDX/ERL)"},
     {"CD",           cmd_cd,               "Change current working directory"},
     {"PWD",          cmd_pwd,              "Show current working directory"},

@@ -267,7 +267,10 @@ class _PadMainPageState extends State<PadMainPage> {
       }
 
       final List<EzTag> lstTags = m_dbService.getTags(iHandle: iHandle);
-      final List<String> lstEdxKeys = lstTags.map((EzTag t) => '${t.name} (${t.expression})').toList();
+      final List<String> lstEdxKeys = lstTags.map((EzTag t) {
+        final String expr = t.expression.isNotEmpty ? t.expression : m_dbService.getIndexKey(tagName: t.name, iHandle: iHandle);
+        return '${t.name} ($expr)';
+      }).toList();
 
       setState(() {
         m_strActiveEbfPath = strNormalizedPath;
@@ -892,14 +895,21 @@ class _PadMainPageState extends State<PadMainPage> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Text('Slot ${idx + 1}',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 11.0,
-                                        color: isSelected ? Colors.amber.shade900 : null)),
+                                Text(
+                                  'Slot ${idx + 1}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 11.0,
+                                    color: isSelected ? Colors.amber.shade900 : null,
+                                  ),
+                                ),
                                 const SizedBox(height: 2.0),
-                                Text(lstEdxKeys[idx],
-                                    maxLines: 1, overflow: TextOverflow.ellipsis, style: context.monoCaptionStyle),
+                                Text(
+                                  lstEdxKeys[idx],
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.monoCaptionStyle,
+                                ),
                               ],
                             ),
                           ),

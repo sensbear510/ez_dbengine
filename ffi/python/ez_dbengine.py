@@ -286,6 +286,10 @@ _lib.ez_db_extract_duplicates.restype = ctypes.c_int32
 _lib.ez_db_get_field_names.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p]
 _lib.ez_db_get_field_names.restype = ctypes.c_int32
 
+# Dynamically resolve index key expression
+_lib.ez_db_get_index_key.argtypes = [ctypes.c_uint64, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
+_lib.ez_db_get_index_key.restype = ctypes.c_int32
+
 _lib.ez_db_get_fdt.argtypes = [ctypes.c_uint64]
 _lib.ez_db_get_fdt.restype = ctypes.POINTER(EZ_FIELD_NODE)
 
@@ -540,6 +544,55 @@ class EzDBEngine:
         if _lib.ez_db_get_field_names(handle, buf, buf_size, delimiter.encode("utf-8")) != 0:
             return ""
         return buf.value.decode("utf-8", errors="ignore")
+    
+    def get_index_key(self, handle: int, tag_id: int = 0, tag_name: Optional[str] = None, buf_size: int = 128) -> str:
+        """
+        Dynamically resolves the active index expression (e.g., "code" or "date+code") for the specified tag.
+        Supports resolution via tag_id (1~8) and/or tag_name.
+        """
+        if not handle or buf_size <= 0:
+            return ""
+
+        buf = ctypes.create_string_buffer(buf_size)
+        tn = tag_name.encode("utf-8") if (tag_name and len(tag_name) > 0) else None
+
+        status = _lib.ez_db_get_index_key(handle, tag_id, tn, buf, buf_size)
+        if status == 0:  # EZ_SUCCESS
+            return buf.value.decode("utf-8", errors="ignore").strip()
+        return ""
+    
+    def get_tags(self, handle: int) -> List[Dict[str, Any]]:
+        """
+        Retrieves all mounted index tags, delegating expression resolution directly to C-Core.
+        """
+        pTags = _lib.ez_db_get_tags(handle)
+        if not pTags:
+            return []
+
+        tags = []
+        for i in range(8):
+            tag_node = pTags[i]
+            if not tag_node.tag_name or tag_node.tag_name[0] == b'\x00':
+                break
+
+            str_tag_name = tag_node.tag_name.decode("utf-8", errors="ignore").split('\x00', 1)[0].strip()
+            if not str_tag_name:
+                continue
+
+            slot_num = i + 1
+            # Delegate directly to C-Core ez_db_get_index_key for dynamic resolution
+            resolved_expr = self.get_index_key(handle, slot_num, str_tag_name)
+            if not resolved_expr:
+                resolved_expr = str_tag_name
+
+            tags.append({
+                "slot": slot_num,
+                "name": str_tag_name,
+                "expression": resolved_expr,
+                "is_unique": bool(tag_node.is_unique == 1),
+                "node_count": int(tag_node.node_count)
+            })
+        return tags
 
     def get_fdt(self, handle: int) -> List[Dict[str, Any]]:
         pFdt = _lib.ez_db_get_fdt(handle)

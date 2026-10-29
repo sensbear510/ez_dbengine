@@ -269,10 +269,12 @@ int main(void) {
     run_test_step("6-5. 檢查 PACK 後的總筆數 (TOTAL)", "TOTAL");
 
     /* ================================================================= */
-    /* PHASE 7: 建立索引與多軌道 ORDER (ID / Name / Natural) 測試        */
+    /* PHASE 7: 建立索引與多軌道 ORDER (ID / Name / Natural) 測試          */
     /* ================================================================= */
     run_test_step("7-1. 建立 name 欄位升冪索引", "CREATE INDEX idx_name ON staff (name)");
     run_test_step("7-2. 檢視資料表所有 EDX 索引 (SHOW TAGS)", "SHOW TAGS");
+    run_test_step("7-2a. 檢視資料表索引與 Expression (SHOW INDEX)", "SHOW INDEX");
+    run_test_step("7-2b. 測試獨立捷徑指令 (INDEX)", "INDEX");
     run_test_step("7-3. 查詢目前 ORDER 狀態", "ORDER");
     run_test_step("7-4. 透過 Slot ID 切換至索引 1 (ORDER 1)", "ORDER 1");
     run_test_step("7-5. 索引順序移至首筆 (TOP)", "TOP");
@@ -282,6 +284,13 @@ int main(void) {
     run_test_step("7-9. 顯示實體順序下的首筆記錄", "SHOW RECORD");
     run_test_step("7-10. 透過 Tag Name 切換索引 (ORDER idx_name)", "ORDER idx_name");
     run_test_step("7-11. 驗證 Tag Name 切換後的狀態", "ORDER");
+    /* --- 新增：GETINDEXKEY 驗證測試 --- */
+    run_test_step("7-12. 測試 GETINDEXKEY（解析目前 Active Tag: idx_name）", "GETINDEXKEY");
+    run_test_step("7-13. 測試 GETINDEXKEY 透過 Slot ID 查詢 (GETINDEXKEY 1)", "GETINDEXKEY 1");
+    run_test_step("7-14. 測試 GETINDEXKEY 透過 Tag Name 查詢 (GETINDEXKEY idx_name)", "GETINDEXKEY idx_name");
+    run_test_step("7-15. 測試 GETINDEXKEY 雙參數校驗通過 (GETINDEXKEY 1 idx_name)", "GETINDEXKEY 1 idx_name");
+    run_test_step("7-16. 測試 GETINDEXKEY 雙參數矛盾防呆 (GETINDEXKEY 2 idx_name)", "GETINDEXKEY 2 idx_name");
+    run_test_step("7-17. 測試 GETINDEXKEY 不存在的 Slot (GETINDEXKEY 5)", "GETINDEXKEY 5");
 
     /* ================================================================= */
     /* PHASE 8: 查詢定位測試 (LOCATE 與 SEEK)                            */

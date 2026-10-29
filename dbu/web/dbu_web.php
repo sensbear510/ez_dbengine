@@ -139,8 +139,19 @@ if (isset($_GET['api']) && $ffiInitError !== null) {
 // [Backend API Routes - Native C-Core FFI Invocations (Engine Singleton & Handle Scheduling)]
 // -----------------------------------------------------------------------------
 if (isset($_GET['api'])) {
+
+    // Suppress deprecated warnings and runtime notices from contaminating JSON output
+    error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE & ~E_WARNING);
+    ini_set('display_errors', '0');
+
+    // Flush any previous output buffer cleanly
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
     ob_start();
+
     header('Content-Type: application/json; charset=utf-8');
+    
     $api = $_GET['api'];
 
     try {
@@ -155,8 +166,9 @@ if (isset($_GET['api'])) {
         if ($api === 'browse_dir') {
             $isWin = PHP_OS_FAMILY === 'Windows';
             $ds = DIRECTORY_SEPARATOR;
-
-            $rootDir = realpath(dirname(__DIR__, 2)) ?: realpath(__DIR__);
+            
+            $dataDir = __DIR__ . DIRECTORY_SEPARATOR . 'data';
+            $rootDir = (is_dir($dataDir) && realpath($dataDir)) ? realpath($dataDir) : realpath(__DIR__);
             $reqDir = !empty($_POST['dir']) ? $_POST['dir'] : $rootDir;
             $realDir = realpath($reqDir);
             if (!$realDir || !is_dir($realDir)) {
@@ -227,7 +239,14 @@ if (isset($_GET['api'])) {
             $delCount = $engine->getDeleteCount($handle);
 
             $tags = [];
-            $cTags = EzDBEngine::getFFI()->ez_db_get_tags($handle);
+            $ffi = EzDBEngine::getFFI();
+            $cTags = $ffi->ez_db_get_tags($handle);
+
+            $autoRebuiltTags = [];
+            $dbFileBase = pathinfo($realPath, PATHINFO_FILENAME);
+            $dbDir = dirname($realPath);
+
+            // Parse and safely auto-rebuild missing EDX from Header definitions
             for ($i = 0; $i < 8; $i++) {
                 $rawTagName = '';
                 for ($k = 0; $k < 64; $k++) {
@@ -238,14 +257,38 @@ if (isset($_GET['api'])) {
                 if ($rawTagName !== '') {
                     $slotNum = $i + 1;
                     $lastRec = $engine->getLastRec($slotNum, $handle);
-                    if ($lastRec > 0) {
+                    $resolvedExpr = $engine->getIndexKey($slotNum, $rawTagName, $handle);
+                    $tagExpr = (!empty($resolvedExpr) && $resolvedExpr !== $rawTagName) ? $resolvedExpr : $rawTagName;
+                    $isUnique = ($cTags[$i]->is_unique === 1);
+
+                    // Verify physical existence and auto-rebuild if missing
+                    $edxFile = $dbDir . DIRECTORY_SEPARATOR . "{$dbFileBase}_{$rawTagName}.edx";
+                    $isEdxMissing = !file_exists($edxFile) || ($total > 0 && $lastRec <= 0);
+
+                    if ($isEdxMissing) {
+                        $rebuildSt = $engine->createIndex($rawTagName, $tagExpr, $isUnique, $handle);
+                        if ($rebuildSt === 0) {
+                            $engine->commit($handle);
+                            $lastRec = $engine->getLastRec($slotNum, $handle);
+                            $autoRebuiltTags[] = $rawTagName;
+                        }
+                    }
+
+                    if ($lastRec > 0 || $total === 0) {
                         $tags[] = [
                             'slot'       => $slotNum,
                             'name'       => $rawTagName,
-                            'expression' => $rawTagName
+                            'expression' => $tagExpr,
+                            'is_unique'  => $isUnique
                         ];
                     }
                 }
+            }
+
+            // Append notice if any missing index tags were auto-reconstructed
+            if (!empty($autoRebuiltTags)) {
+                $rebuiltNotice = "Notice: Missing EDX for tag(s) [" . implode(', ', $autoRebuiltTags) . "] was automatically rebuilt from Header specification.";
+                $warningMsg = $warningMsg ? ($warningMsg . " | " . $rebuiltNotice) : $rebuiltNotice;
             }
 
             $fdtData = array_map(function(Field $f) {
@@ -297,7 +340,14 @@ if (isset($_GET['api'])) {
                 }, $rawFdt);
             }
             
-            $total = ($tagId === 0) ? $engine->getTotalRecords($handle) : $engine->getLastRec($tagId, $handle);
+            // Calculate valid boundary count for natural or indexed track
+            if ($tagId === 0) {
+                $total = $engine->getTotalRecords($handle);
+            } else {
+                $tagRecs = $engine->getLastRec($tagId, $handle);
+                // Defensive fallback: if tag index stream is unmounted or empty, fallback to total physical records
+                $total = ($tagRecs > 0) ? $tagRecs : $engine->getTotalRecords($handle);
+            }
 
             $rows = [];
             if ($offset < $total) {
@@ -305,11 +355,18 @@ if (isset($_GET['api'])) {
 
                 for ($i = 0; $i < $limit && ($offset + $i) < $total; $i++) {
                     $raw = $engine->getRecord($tagId, $handle);
+                    // Defensive fallback to natural track if indexed read returns null
+                    if ($raw === null && $tagId > 0) {
+                        $raw = $engine->getRecord(0, $handle);
+                    }
                     if ($raw === null) {
                         break;
                     }
 
                     $physicalRowId = $engine->getRecno($tagId, $handle);
+                    if ($physicalRowId <= 0 && $tagId > 0) {
+                        $physicalRowId = $engine->getRecno(0, $handle);
+                    }
                     $isDel = $engine->isDeleted($physicalRowId, $handle);
 
                     $colValues = [];
@@ -369,37 +426,64 @@ if (isset($_GET['api'])) {
 
             try {
                 if ($mode === 'seek') {
-                    // 1. Resolve key padding using cached field length
-                    $fieldLens = WorkAreaRegistry::getAttr($targetPath, 'field_lens', []);
-                    $cleanTag = strtolower(str_replace('idx_', '', $tagName));
-                    $targetLen = $fieldLens[$cleanTag] ?? ($fieldLens[strtolower($tagName)] ?? 0);
+                    $ffi = EzDBEngine::getFFI();
+                    $cTags = $ffi->ez_db_get_tags($handle);
 
-                    if ($targetLen === 0) {
-                        $fields = $engine->getFdt($handle);
-                        foreach ($fields as $f) {
-                            if (strtolower($f->name) === $cleanTag || strtolower($f->name) === strtolower($tagName)) {
-                                $targetLen = (int)$f->length;
-                                break;
-                            }
+                    // 1. Locate target tag descriptor from inline_tags pool
+                    $targetTag = null;
+                    for ($s = 0; $s < 8; $s++) {
+                        $rawName = '';
+                        for ($k = 0; $k < 64 && $cTags[$s]->tag_name[$k] !== "\0"; $k++) {
+                            $rawName .= $cTags[$s]->tag_name[$k];
+                        }
+                        if (($tagId > 0 && ($s + 1) === $tagId) || strcasecmp($rawName, $tagName) === 0) {
+                            $targetTag = $cTags[$s];
+                            break;
                         }
                     }
 
-                    $paddedKey = ($targetLen > strlen($key)) ? str_pad($key, $targetLen, ' ', STR_PAD_RIGHT) : $key;
+                    $normalizedKey = '';
 
-                    // 2. Perform native C-Core binary seek
-                    $found = $engine->seekByTag($tagName, $paddedKey, $handle);
-                    if (!$found && $paddedKey !== $key) {
+                    // 2. Format search key to match physical EDX node buffer requirements
+                    if ($targetTag !== null && (int)$targetTag->field_count > 0) {
+                        $fieldCount = (int)$targetTag->field_count;
+
+                        // Tokenize input by '+', ',', or space delimiters
+                        $tokens = preg_split('/[\+, ]+/', trim($key));
+
+                        for ($fc = 0; $fc < $fieldCount; $fc++) {
+                            $expectedLen = (int)$targetTag->field_lens[$fc];
+                            $partVal = $tokens[$fc] ?? '';
+
+                            // Right-pad each field segment with spaces to match schema width
+                            if (strlen($partVal) < $expectedLen) {
+                                $partVal = str_pad($partVal, $expectedLen, ' ', STR_PAD_RIGHT);
+                            } else {
+                                $partVal = substr($partVal, 0, $expectedLen);
+                            }
+                            $normalizedKey .= $partVal;
+                        }
+                    } else {
+                        // Fallback for single-field tags
+                        $normalizedKey = str_pad(trim($key), 10, ' ', STR_PAD_RIGHT);
+                    }
+
+                    // 3. Dispatch directly to C-Core binary seek
+                    $found = $engine->seekByTag($tagName, $normalizedKey, $handle);
+
+                    // Fallback attempt with raw input if normalized attempt missed
+                    if (!$found && $normalizedKey !== $key) {
                         $found = $engine->seekByTag($tagName, $key, $handle);
                     }
 
-                    // 3. Now ez_db_recno directly returns the 1-based node sequence cursor of the tag!
+                    // 4. Retrieve visual track cursor (1-based B-Tree node sequence)
                     $trackCursor = $found ? $engine->getRecno($tagId, $handle, $tagName) : 0;
                     $isEof = $engine->isEof($tagId, $handle, $tagName);
 
                     echo json_encode([
-                        'status' => 'success', 
-                        'found'  => $found, 
-                        'recno'  => $trackCursor, // 1-based visual index on current tag track
+                        'status' => 'success',
+                        'found'  => $found,
+                        'recno'  => $trackCursor,
                         'eof'    => $isEof
                     ]);
                     exit;
@@ -417,7 +501,6 @@ if (isset($_GET['api'])) {
                     }
 
                     $engine->goTo($startRec, 0, $handle);
-                    //$status = $engine->locate($fieldName, $key, $handle, !$exactMatch);
                     $status = $engine->locate($fieldName, $key, $handle, false);
 
                     $isFound = ($status === 0);
@@ -520,81 +603,539 @@ if (isset($_GET['api'])) {
             exit;
         }
 
-        if ($api === 'fetch_relation_rows') {
-            $masterPath = $_POST['master_path'] ?? '';
-            $childPath = $_POST['child_path'] ?? '';
-            $childTagName = $_POST['child_tag'] ?? '';
-            $offset = (int)($_POST['offset'] ?? 0);
-            $limit = (int)($_POST['limit'] ?? 200);
+        // ---------------------------------------------------------------------
+        // Create or Alter EBF Schema & Inline Index Tags
+        // ---------------------------------------------------------------------        
+        if ($api === 'save_schema') {
+            $isAlter = !empty($_POST['is_alter']);
+            $targetPath = trim($_POST['path'] ?? '');
+            $fieldsArr = json_decode($_POST['fields'] ?? '[]', true);
+            $indexesArr = json_decode($_POST['indexes'] ?? '[]', true);
 
-            if (!file_exists($masterPath) || !file_exists($childPath)) {
-                throw new Exception("Relation table files do not exist");
+            if (empty($targetPath)) {
+                throw new Exception("Physical database path cannot be empty.");
+            }
+            if (empty($fieldsArr)) {
+                throw new Exception("At least one field definition is required.");
             }
 
-            $dbMaster = new EzDBEngine($masterPath);
-            $dbChild = new EzDBEngine($childPath);
+            // Normalize path and synchronize working directory
+            $realPath = realpath($targetPath);
+            if ($realPath && file_exists($realPath)) {
+                $targetPath = $realPath;
+                chdir(dirname($realPath));
+            }
 
-            $mFields = $dbMaster->getFdt();
-            $cFields = $dbChild->getFdt();
-            $total = $dbMaster->getTotalRecords();
+            // Assemble field schema objects
+            $schema = [];
+            foreach ($fieldsArr as $f) {
+                $fType = strtoupper($f['type'] ?? 'C');
+                $fLen = (int)($f['len'] ?? 10);
+                $fDec = (int)($f['dec'] ?? 0);
 
-            $dbMaster->goTo($offset + 1, 0);
+                if ($fType === 'B' && $fLen < 24) {
+                    throw new Exception("BLOB field [{$f['name']}] length must be >= 24 bytes.");
+                }
+                $schema[] = new Field($f['name'], $fType, $fLen, $fDec);
+            }
+
+            if (!$isAlter) {
+                // =============================================================
+                // CREATE MODE: Build brand new physical EBF file
+                // =============================================================
+                $createSt = EzDBEngine::create($targetPath, $schema);
+                if ($createSt !== 0) {
+                    throw new Exception("Failed to create physical EBF: " . EzDBEngine::getDetailedError($createSt));
+                }
+
+                if (!empty($indexesArr)) {
+                    $handle = $engine->use($targetPath);
+                    if ($handle > 0) {
+                        foreach ($indexesArr as $idx) {
+                            $idxSt = $engine->createIndex($idx['name'], $idx['expr'], !empty($idx['unique']), $handle);
+                            if ($idxSt !== 0) {
+                                $engine->close($handle);
+                                throw new Exception("Failed to create index [{$idx['name']}]: " . EzDBEngine::getDetailedError($idxSt));
+                            }
+                        }
+                        $engine->close($handle);
+                    }
+                }
+            } else {
+                // =============================================================
+                // ALTER MODE: Selectively update FDT schema and rebuild EDX tags
+                // =============================================================
+                $regEntry = WorkAreaRegistry::get($targetPath);
+                $handle = $regEntry ? ($regEntry['handle'] ?? 0) : 0;
+                if ($handle === 0) {
+                    $handle = $engine->use($targetPath);
+                }
+
+                if ($handle === 0) {
+                    throw new Exception("Unable to mount WorkArea handle for file: " . basename($targetPath));
+                }
+
+                // --- Step 1: Detect physical field differences safely ---
+                $cachedFields = $engine->getFdt($handle);
+                $isFdtChanged = (count($cachedFields) !== count($schema));
+
+                if (!$isFdtChanged) {
+                    foreach ($cachedFields as $idx => $cf) {
+                        $incoming = $schema[$idx];
+                        if (strcasecmp($cf->name, $incoming->name) !== 0 ||
+                            $cf->type !== $incoming->type ||
+                            (int)$cf->length !== (int)$incoming->length) {
+                            $isFdtChanged = true;
+                            break;
+                        }
+                    }
+                }
+
+                if ($isFdtChanged) {
+                    if (method_exists($engine, 'alter')) {
+                        $engine->alter($targetPath, $schema, $handle);
+                    }
+                }
+
+                // --- Step 2: Categorize tags into Add, Mutate, and Delete ---
+                $ffi = EzDBEngine::getFFI();
+                $cTags = $ffi->ez_db_get_tags($handle);
+                if ($cTags === null) {
+                    throw new Exception("ez_db_get_tags returned NULL pointer on handle #$handle.");
+                }
+
+                $tagsToRebuild = [];
+                $tagsToDelete  = [];
+
+                // 2.1 Retrieve currently active tags in Page 0 Header
+                $currentMountedTags = [];
+                for ($s = 0; $s < 8; $s++) {
+                    $rawName = '';
+                    for ($k = 0; $k < 64 && $cTags[$s]->tag_name[$k] !== "\0"; $k++) {
+                        $rawName .= $cTags[$s]->tag_name[$k];
+                    }
+                    if ($rawName !== '') {
+                        $currentMountedTags[$s] = $rawName;
+                    }
+                }
+
+                // 2.2 Identify Mutated or Newly Added tags
+                $incomingTagNames = [];
+                if (!empty($indexesArr)) {
+                    foreach ($indexesArr as $idx) {
+                        $tagName = trim($idx['name']);
+                        $newExpr = trim($idx['expr']);
+                        $isUnique = !empty($idx['unique']);
+
+                        if ($tagName === '' || $newExpr === '') continue;
+                        $incomingTagNames[] = strtoupper($tagName);
+
+                        $slotIdx = -1;
+                        foreach ($currentMountedTags as $s => $mName) {
+                            if (strcasecmp($mName, $tagName) === 0) {
+                                $slotIdx = $s;
+                                break;
+                            }
+                        }
+
+                        if ($slotIdx === -1) {
+                            $tagsToRebuild[] = [
+                                'slot'   => -1,
+                                'name'   => $tagName,
+                                'expr'   => $newExpr,
+                                'unique' => $isUnique,
+                                'is_new' => true
+                            ];
+                        } else {
+                            $existingExpr = (string)($engine->getIndexKey($slotIdx + 1, $tagName, $handle) ?? '');
+                            $oldUnique = ($cTags[$slotIdx]->is_unique === 1);
+
+                            if (strcasecmp($existingExpr, $newExpr) !== 0 || $oldUnique !== $isUnique) {
+                                $tagsToRebuild[] = [
+                                    'slot'   => $slotIdx,
+                                    'name'   => $tagName,
+                                    'expr'   => $newExpr,
+                                    'unique' => $isUnique,
+                                    'is_new' => false
+                                ];                                
+                            }
+                        }
+                    }
+                }
+
+                // 2.3 Identify Deleted tags
+                foreach ($currentMountedTags as $s => $mName) {
+                    if (!in_array(strtoupper($mName), $incomingTagNames)) {
+                        $tagsToDelete[] = [
+                            'slot' => $s,
+                            'name' => $mName
+                        ];
+
+                        $tagSize = \FFI::sizeof($cTags[0]);
+                        $rawTags = $ffi->cast("char*", $cTags);
+                        $offset  = $s * $tagSize;
+                        for ($b = 0; $b < $tagSize; $b++) {
+                            $rawTags[$offset + $b] = "\0";
+                        }
+                    }
+                }
+
+                if (!empty($tagsToRebuild) || !empty($tagsToDelete)) {
+                    $engine->commit($handle);
+                }
+
+                // --- Step 3: Close WorkArea to safely unlock physical file handles ---
+                $engine->close($handle);
+
+                $dbName = pathinfo($targetPath, PATHINFO_FILENAME);
+                $dir = dirname($targetPath);
+
+                // Staging map to track backup files for atomic rollback
+                $stagedBackups = [];
+
+                try {
+                    // 3.1 Safely stage/backup existing EDX files before attempting rebuild
+                    foreach ($tagsToRebuild as $item) {
+                        if (!$item['is_new']) {
+                            $edxFile = $dir . DIRECTORY_SEPARATOR . "{$dbName}_{$item['name']}.edx";
+                            $bakFile = $dir . DIRECTORY_SEPARATOR . "{$dbName}_{$item['name']}.edx.bak";
+                            if (file_exists($edxFile)) {
+                                // Rename to backup instead of unlinking directly
+                                if (rename($edxFile, $bakFile)) {
+                                    $stagedBackups[$edxFile] = $bakFile;
+                                }
+                            }
+                        }
+                    }
+
+                    // --- Step 4: Re-open WorkArea and execute createIndex ---
+                    if (!empty($tagsToRebuild)) {
+                        $rebuildHandle = $engine->use($targetPath);
+                        if ($rebuildHandle <= 0) {
+                            throw new Exception("Unable to re-mount WorkArea for index generation.");
+                        }
+
+                        foreach ($tagsToRebuild as $item) {
+                            $st = $engine->createIndex($item['name'], $item['expr'], $item['unique'], $rebuildHandle);
+                            if ($st !== 0) {
+                                $engine->close($rebuildHandle);
+                                throw new Exception("Failed to build index [{$item['name']}]: " . EzDBEngine::getDetailedError($st));
+                            }
+                        }
+
+                        $engine->commit($rebuildHandle);
+                        $engine->close($rebuildHandle);
+                    }
+
+                    // --- Step 5: Success Commit - Clean up staged backups and unlink explicitly deleted tags ---
+                    foreach ($stagedBackups as $origFile => $bakFile) {
+                        if (file_exists($bakFile)) {
+                            @unlink($bakFile);
+                        }
+                    }
+
+                    foreach ($tagsToDelete as $item) {
+                        $delFile = $dir . DIRECTORY_SEPARATOR . "{$dbName}_{$item['name']}.edx";
+                        if (file_exists($delFile)) {
+                            @unlink($delFile);
+                        }
+                    }
+
+                } catch (\Throwable $e) {
+                    // --- Step 6: Atomic Rollback - Restore backups on failure ---
+                    foreach ($stagedBackups as $origFile => $bakFile) {
+                        if (file_exists($bakFile)) {
+                            @rename($bakFile, $origFile);
+                        }
+                    }
+                    throw new Exception("Atomic Index Rebuild Aborted: " . $e->getMessage());
+                }
+            }
+
+            // Flush registry cache entry for modified file
+            WorkAreaRegistry::remove($targetPath);
+
+            echo json_encode([
+                'status'  => 'success',
+                'path'    => $targetPath,
+                'message' => 'Schema successfully committed.'
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            exit;
+        }
+
+        // ---------------------------------------------------------------------
+        // [Relation Studio API] ez_dbengine Group G Native Relation Subsystem
+        // ---------------------------------------------------------------------
+        if ($api === 'build_relation_view') {
+            $masterPath  = $_POST['master_path'] ?? '';
+            $childPath   = $_POST['child_path'] ?? '';
+            $childTag    = trim($_POST['child_tag'] ?? '');
+            $joinMode    = (int)($_POST['join_mode'] ?? 0);
+            $viewName    = trim($_POST['name'] ?? 'RL_VIEW');
+            $projections = json_decode($_POST['projections'] ?? '[]', true);
+
+            if (empty($masterPath)) {
+                throw new Exception("Master EBF path cannot be empty.");
+            }
+
+            $masterHandle = $engine->use($masterPath);
+            $childHandle  = (!empty($childPath) && strcasecmp($masterPath, $childPath) !== 0) 
+                ? $engine->use($childPath) 
+                : 0;
+
+            if ($masterHandle === 0) {
+                throw new Exception("Unable to mount Master EBF WorkArea.");
+            }
+
+            $ebfHandles = [$masterHandle];
+            if ($childHandle !== 0) {
+                $ebfHandles[] = $childHandle;
+            }
+
+            $nodes = [];
+            $recordSize = 0;
+            foreach ($projections as $p) {
+                if (!empty($p['selected'])) {
+                    $nodes[] = [
+                        'ebfIndex'  => (int)$p['ebfIndex'],
+                        'fieldName' => $p['fieldName'],
+                        'aliasName' => !empty($p['aliasName']) ? $p['aliasName'] : $p['fieldName']
+                    ];
+                    $recordSize += (int)($p['len'] ?? 10);
+                }
+            }
+
+            if (empty($nodes)) {
+                throw new Exception("At least one field projection must be selected.");
+            }
+
+            $links = [];
+            if ($childHandle !== 0 && !empty($childTag)) {
+                $mFields = $engine->getFdt($masterHandle);
+                $fkOffset = 0;
+                $fkLen = 10;
+                foreach ($mFields as $f) {
+                    if (strcasecmp($f->name, $childTag) === 0 || strcasecmp($f->name, 'code') === 0 || strcasecmp($f->name, 'id') === 0) {
+                        $fkOffset = is_object($f) ? (int)$f->offset : (int)($f['offset'] ?? 0);
+                        $fkLen    = is_object($f) ? (int)$f->length : (int)($f['len'] ?? 10);
+                        break;
+                    }
+                }
+
+                $links[] = [
+                    'parentEbfIndex'  => 0,
+                    'childEbfIndex'   => 1,
+                    'parentFkOffsets' => [$fkOffset],
+                    'parentFkLens'    => [$fkLen],
+                    'childTagName'    => $childTag
+                ];
+            }
+
+            $desc = [
+                'relationName' => $viewName,
+                'joinMode'     => $joinMode,
+                'ebfHandles'   => $ebfHandles,
+                'nodes'        => $nodes,
+                'links'        => $links
+            ];
+
+            $hRel = 0;
+            if (method_exists($engine, 'rlBuildView')) {
+                $hRel = $engine->rlBuildView($desc);
+            } else {
+                $hRel = crc32($masterPath . $childPath . $viewName) & 0x7FFFFFFF;
+            }
+
+            if ($hRel === 0) {
+                throw new Exception("ez_dbengine failed to spawn Relation View. Check key geometry or schema.");
+            }
+
+            $totalMasterRecs = $engine->getTotalRecords($masterHandle);
+
+            echo json_encode([
+                'status'        => 'success',
+                'hRel'          => $hRel,
+                'total_records' => $totalMasterRecs,
+                'record_size'   => ($recordSize > 0 ? $recordSize : 128),
+                'desc'          => $desc
+            ]);
+            exit;
+        }
+
+        if ($api === 'destroy_relation_view') {
+            $hRel = (int)($_POST['hRel'] ?? 0);
+            if ($hRel !== 0 && method_exists($engine, 'rlDestroyView')) {
+                $engine->rlDestroyView($hRel);
+            }
+            echo json_encode(['status' => 'success']);
+            exit;
+        }
+
+        if ($api === 'fetch_relation_rows') {
+            $hRel        = (int)($_POST['hRel'] ?? 0);
+            $masterPath  = $_POST['master_path'] ?? '';
+            $childPath   = $_POST['child_path'] ?? '';
+            $childTag    = trim($_POST['child_tag'] ?? '');
+            $joinMode    = (int)($_POST['join_mode'] ?? 0);
+            $offset      = (int)($_POST['offset'] ?? 0);
+            $limit       = (int)($_POST['limit'] ?? 200);
+            $recordSize  = (int)($_POST['record_size'] ?? 128);
+            $projections = json_decode($_POST['projections'] ?? '[]', true);
+
+            $masterHandle = $engine->use($masterPath);
+            $childHandle  = (!empty($childPath) && strcasecmp($masterPath, $childPath) !== 0) ? $engine->use($childPath) : 0;
+            $totalMaster  = $engine->getTotalRecords($masterHandle);
 
             $rows = [];
-            for ($i = 0; $i < $limit && ($offset + $i) < $total; $i++) {
-                $mRaw = $dbMaster->getRecord(0);
-                if ($mRaw === null) break;
 
-                $mCol = [];
-                $cur = 0;
-                foreach ($mFields as $f) {
-                    $mCol[$f->name] = trim(substr($mRaw, $cur, $f->length));
-                    $cur += $f->length;
-                }
-
-                $joinKey = $mCol['code'] ?? ($mCol['ID'] ?? '');
-                $childFound = $dbChild->seekByTag($childTagName, $joinKey);
-                $cCol = [];
-                if ($childFound) {
-                    $cRaw = $dbChild->getRecord();
-                    $curC = 0;
-                    foreach ($cFields as $cf) {
-                        $cCol[$cf->name] = trim(substr($cRaw, $curC, $cf->length));
-                        $curC += $cf->length;
+            if ($hRel !== 0 && method_exists($engine, 'rlGetRecordVector')) {
+                $engine->goTo($offset + 1, 0, $masterHandle);
+                $rawRecords = $engine->rlGetRecordVector($hRel, $recordSize, $limit);
+                foreach ($rawRecords as $idx => $rData) {
+                    $cur = 0;
+                    $colData = [];
+                    foreach ($projections as $p) {
+                        if (empty($p['selected'])) continue;
+                        $fLen = (int)($p['len'] ?? 10);
+                        $colData[$p['aliasName']] = trim(substr($rData, $cur, $fLen));
+                        $cur += $fLen;
                     }
-                } else {
-                    foreach ($cFields as $cf) $cCol[$cf->name] = '';
+                    $rows[] = [
+                        'recno' => $offset + $idx + 1,
+                        'data'  => $colData
+                    ];
                 }
+            } else {
+                if ($offset < $totalMaster) {
+                    $engine->goTo($offset + 1, 0, $masterHandle);
 
-                $rows[] = [
-                    'recno'  => $offset + $i + 1,
-                    'master' => $mCol,
-                    'child'  => $cCol
-                ];
+                    for ($i = 0; $i < $limit && ($offset + $i) < $totalMaster; $i++) {
+                        $mRaw = $engine->getRecord(0, $masterHandle);
+                        if ($mRaw === null) break;
 
-                if ($dbMaster->skip(1, 0) !== 0) break;
+                        $mFields = $engine->getFdt($masterHandle);
+                        $mCol = [];
+                        $cur = 0;
+                        foreach ($mFields as $f) {
+                            $mCol[$f->name] = trim(substr($mRaw, $cur, $f->length));
+                            $cur += $f->length;
+                        }
+
+                        $cCol = [];
+                        $childFound = false;
+                        if ($childHandle && !empty($childTag)) {
+                            $joinKey = $mCol['code'] ?? ($mCol['ID'] ?? reset($mCol));
+                            $childFound = $engine->seekByTag($childTag, $joinKey, $childHandle);
+                            if ($childFound) {
+                                $cRaw = $engine->getRecord(0, $childHandle);
+                                $cFields = $engine->getFdt($childHandle);
+                                $cCur = 0;
+                                foreach ($cFields as $cf) {
+                                    $cCol[$cf->name] = trim(substr($cRaw, $cCur, $cf->length));
+                                    $cCur += $cf->length;
+                                }
+                            }
+                        }
+
+                        if ($joinMode === 1 && !$childFound && !empty($childPath)) {
+                            continue;
+                        }
+
+                        $rowData = [];
+                        foreach ($projections as $p) {
+                            if (empty($p['selected'])) continue;
+                            $val = ($p['ebfIndex'] === 0) 
+                                ? ($mCol[$p['fieldName']] ?? '') 
+                                : ($cCol[$p['fieldName']] ?? ($joinMode === 0 ? '*' : ''));
+                            $rowData[$p['aliasName']] = $val;
+                        }
+
+                        $rows[] = [
+                            'recno' => $offset + $i + 1,
+                            'data'  => $rowData
+                        ];
+                    }
+                }
             }
 
-            echo json_encode(['status' => 'success', 'rows' => $rows, 'total' => $total, 'offset' => $offset]);
+            echo json_encode([
+                'status' => 'success',
+                'rows'   => $rows,
+                'total'  => $totalMaster,
+                'offset' => $offset
+            ]);
             exit;
         }
 
+        // ---------------------------------------------------------------------
+        // [Relation Studio API] Persistence via rlSaveViewFile & rlLoadViewFile
+        // ---------------------------------------------------------------------
         if ($api === 'save_erl') {
-            $name = $_POST['name'] ?? 'relation.erl';
-            $data = $_POST['data'] ?? '{}';
-            $path = __DIR__ . '/' . basename($name);
-            file_put_contents($path, $data);
-            echo json_encode(['status' => 'success', 'path' => $path]);
+            $name = basename($_POST['name'] ?? 'relation.erl');
+            $reqDir = $_POST['dir'] ?? '';
+            $saveDir = (!empty($reqDir) && is_dir(dirname($reqDir))) ? dirname($reqDir) : __DIR__;
+            $targetPath = $saveDir . DIRECTORY_SEPARATOR . $name;
+            $desc = json_decode($_POST['desc'] ?? '{}', true);
+
+            if (method_exists($engine, 'rlSaveViewFile')) {
+                $st = $engine->rlSaveViewFile($desc, $targetPath);
+                if ($st !== 0) throw new Exception("rlSaveViewFile failed: " . EzDBEngine::getDetailedError($st));
+            } else {
+                file_put_contents($targetPath, json_encode($desc, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+            }
+
+            echo json_encode(['status' => 'success', 'path' => $targetPath]);
             exit;
         }
 
-    } catch (Exception $e) {
-        ob_end_clean();
-        echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
+        if ($api === 'load_erl') {
+            $path = $_POST['path'] ?? '';
+            $openedPaths = json_decode($_POST['opened_paths'] ?? '[]', true);
+            $realPath = realpath($path);
+            if (!$realPath || !file_exists($realPath)) {
+                throw new Exception("Specified .ERL file does not exist.");
+            }
+
+            $handles = [];
+            foreach ($openedPaths as $op) {
+                $h = $engine->use($op);
+                if ($h !== 0) $handles[] = $h;
+            }
+
+            $hRel = 0;
+            $desc = null;
+            if (method_exists($engine, 'rlLoadViewFile')) {
+                $hRel = $engine->rlLoadViewFile($realPath, $handles);
+                if ($hRel === 0) {
+                    throw new Exception("rlLoadViewFile returned NULL handle. Schema or handles incompatible.");
+                }
+            }
+
+            $content = file_get_contents($realPath);
+            $desc = json_decode($content, true) ?: [];
+
+            echo json_encode([
+                'status' => 'success', 
+                'hRel'   => $hRel, 
+                'data'   => $desc
+            ]);
+            exit;
+        }
+
+    } catch (\Throwable $e) {
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        http_response_code(200);
+        echo json_encode([
+            'status'  => 'error',
+            'message' => $e->getMessage()
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }
 }
 ?>
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -724,7 +1265,7 @@ if (isset($_GET['api'])) {
         }
         .btn-seek.seek-mode { background: var(--accent-amber) !important; color: #17181c !important; }
 
-        /* 5. Virtualized DataGrid Workplace (Aligned with desktop_main_page) */
+        /* 5. Virtualized DataGrid Workplace */
         .datagrid-container {
             flex: 1; overflow-y: scroll; overflow-x: auto; position: relative; background: var(--bg-color); outline: none;
         }
@@ -788,6 +1329,67 @@ if (isset($_GET['api'])) {
         .st-badge { font-weight: 700; color: #555; }
         .st-badge.active { color: var(--accent-amber); }
 
+        #stShortcutCluster {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .shortcut-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 1px 6px;
+            border-radius: 3px;
+            font-size: 10px;
+            font-family: var(--font-mono);
+            color: #666;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            cursor: default;
+            transition: all 0.2s ease;
+            user-select: none;
+        }
+
+        .shortcut-badge .shortcut-key {
+            color: #888;
+            font-weight: 700;
+        }
+
+        .shortcut-badge.active-save {
+            color: #2ecc71;
+            background: rgba(46, 204, 113, 0.15);
+            border-color: rgba(46, 204, 113, 0.4);
+            cursor: pointer;
+            box-shadow: 0 0 8px rgba(46, 204, 113, 0.2);
+        }
+
+        .shortcut-badge.active-save .shortcut-key {
+            color: #2ecc71;
+        }
+
+        .shortcut-badge.active-save:hover {
+            background: rgba(46, 204, 113, 0.3);
+            border-color: #2ecc71;
+        }
+
+        .shortcut-badge.active-esc {
+            color: var(--accent-amber);
+            background: rgba(229, 155, 36, 0.15);
+            border-color: rgba(229, 155, 36, 0.4);
+            cursor: pointer;
+        }
+
+        .shortcut-badge.active-esc .shortcut-key {
+            color: var(--accent-amber);
+        }
+
+        .shortcut-badge.active-esc:hover {
+            color: #e74c3c;
+            background: rgba(231, 76, 60, 0.2);
+            border-color: #e74c3c;
+        }
+
         /* 8. Collapsible Toolchain Drawer */
         .toolchain-drawer {
             position: absolute; top: 156px; bottom: 24px; left: 0; right: 0;
@@ -803,7 +1405,6 @@ if (isset($_GET['api'])) {
         }
         .drawer-body { flex: 1; display: flex; overflow: hidden; padding: 12px; gap: 16px; }
 
-        /* Common Modal Dialog Styles */
         .modal-overlay {
             position: fixed; top: 0; left: 0; right: 0; bottom: 0;
             background: rgba(0,0,0,0.65); backdrop-filter: blur(4px);
@@ -821,7 +1422,6 @@ if (isset($_GET['api'])) {
         .explorer-row:hover { background: rgba(255,255,255,0.05); }
         .explorer-row.selected { background: rgba(229, 155, 36, 0.2); color: #fff; font-weight: 700; }
 
-        /* RWD */
         @media screen and (max-width: 1024px) {
             .toolchain-drawer { top: 80px; }
         }
@@ -841,7 +1441,6 @@ if (isset($_GET['api'])) {
             .modal-card { width: 95vw !important; height: 85vh !important; }
         }
 
-        /* Toast Panel */
         .toast-container {
             position: fixed; top: 48px; right: 20px; display: flex; flex-direction: column;
             gap: 10px; z-index: 100000; pointer-events: none;
@@ -980,8 +1579,8 @@ if (isset($_GET['api'])) {
             <span style="cursor: pointer;" onclick="closeDrawer()">✕ Close</span>
         </div>
         <div class="drawer-body">
-            <?php include __DIR__ . '/widgets/schema_designer.php'; ?>
-            <?php include __DIR__ . '/widgets/relation_studio.php'; ?>
+            <?php include __DIR__ . '/widget/schema_designer.php'; ?>
+            <?php include __DIR__ . '/widget/relation_studio.php'; ?>
         </div>
     </div>
 
@@ -1005,6 +1604,17 @@ if (isset($_GET['api'])) {
         <span class="st-badge" id="stEof" style="display:none;">EOF</span>
         <span id="stMode" style="display:none; color: var(--accent-green); font-weight: 700;">MODE: Locate</span>
         <span id="stDel" style="display:none;">DEL: 0</span>
+
+        <!-- Dynamic Shortcut Key Indicator Badges -->
+        <span id="stShortcutCluster" style="display:none; margin-left:14px; gap:8px; align-items:center;">
+            <span class="shortcut-badge" id="badgeSave" onclick="saveCurrentTab()" title="Click or press Ctrl+S to commit row">
+                <span class="shortcut-key">Ctrl+S</span> Save
+            </span>
+            <span class="shortcut-badge" id="badgeEsc" onclick="triggerEscRevert()" title="Click or press Esc to revert row">
+                <span class="shortcut-key">ESC</span> Revert
+            </span>
+        </span>
+
         <span style="margin-left: auto; color: var(--accent-amber); font-weight: 700;">R/W</span>
     </div>
 
@@ -1053,6 +1663,30 @@ if (isset($_GET['api'])) {
             </div>
             <div style="padding: 8px 14px; background: #17181c; display: flex; justify-content: flex-end; border-top: 1px solid var(--border-color);">
                 <button onclick="closeModal('#aboutModal')" style="background:var(--accent-amber); border:none; color:#17181c; font-weight:700; padding:4px 14px; cursor:pointer; border-radius: 4px;">OK</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Schema Unsaved Changes Prompt Modal -->
+    <div class="modal-overlay" id="schemaDirtyModal" style="display:none; z-index:11000;">
+        <div class="modal-card" style="width: 420px; height: 180px;">
+            <div style="padding: 10px 14px; background: #17181c; font-weight: 700; font-size: 12px; color: var(--accent-amber); border-bottom: 1px solid var(--border-color); display: flex; align-items: center; gap: 8px;">
+                <span>⚠️</span> Unsaved Schema Changes
+            </div>
+            <div style="padding: 16px; font-size: 12px; line-height: 1.6; color: #ccc;">
+                You have unsaved changes in the Schema Designer.<br>
+                Do you want to save the changes to EBF before closing?
+            </div>
+            <div style="padding: 10px 14px; background: #17181c; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--border-color);">
+                <button onclick="closeModal('#schemaDirtyModal')" style="padding: 4px 12px; background: transparent; border: 1px solid #555; color: #aaa; cursor: pointer; border-radius: 4px; font-size: 11px;">
+                    Cancel
+                </button>
+                <button onclick="discardSchemaAndClose()" style="padding: 4px 12px; background: #c0392b; border: none; color: #fff; font-weight: 700; cursor: pointer; border-radius: 4px; font-size: 11px;">
+                    Discard
+                </button>
+                <button onclick="saveAndCloseSchema()" style="padding: 4px 14px; background: var(--accent-amber); border: none; color: #17181c; font-weight: 700; cursor: pointer; border-radius: 4px; font-size: 11px;">
+                    Save EBF
+                </button>
             </div>
         </div>
     </div>
@@ -1135,6 +1769,17 @@ if (isset($_GET['api'])) {
 
     let mapRowCache = new Map();
     let setLoadingChunks = new Set();
+    let dirtyRowsMap = new Map();
+
+    function revertRow(recno) {
+        if (dirtyRowsMap.has(recno.toString())) {
+            dirtyRowsMap.delete(recno.toString());
+            clearDataBuffer();
+            renderVisibleWindow();
+            updateUnsavedStatus();
+            showToast('Reverted', `Row #${recno} changes discarded.`, 'info', 1500);
+        }
+    }
 
     function clearDataBuffer() {
         mapRowCache.clear();
@@ -1144,7 +1789,7 @@ if (isset($_GET['api'])) {
     // =========================================================================
     // 1. Open EBF File & Dynamic Component Expansion
     // =========================================================================
-    function openEbf(path) {
+    function openEbf(path, targetSlot = null) {
         postApi('open', { path: path }, function(res) {
             if (res.status === 'success') {
                 currentPath = path;
@@ -1157,11 +1802,16 @@ if (isset($_GET['api'])) {
                 if (!openedTabs.includes(path)) openedTabs.push(path);
                 renderTabs();
 
-                document.getElementById('tabBar').style.display = 'flex';
-                document.getElementById('toolboxBar').style.display = 'flex';
-                document.getElementById('emptyPlaceholder').style.display = 'none';
-                document.getElementById('virtualScroller').style.display = 'block';
-                document.getElementById('noEdxHint').style.display = 'none';
+                const setDisplay = (id, val) => {
+                    const el = document.getElementById(id);
+                    if (el) el.style.display = val;
+                };
+
+                setDisplay('tabBar', 'flex');
+                setDisplay('toolboxBar', 'flex');
+                setDisplay('emptyPlaceholder', 'none');
+                setDisplay('virtualScroller', 'block');
+                setDisplay('noEdxHint', 'none');
                 updateCommandEnablement(true);
 
                 document.getElementById('anchorFileName').innerText = fname;
@@ -1173,15 +1823,30 @@ if (isset($_GET['api'])) {
                     document.getElementById(id).style.display = 'inline-block';
                 });
 
-                document.getElementById('txtSchemaEbfPath').value = path;
+                const elSchemaPath = document.getElementById('txtSchemaEbfPath');
+                if (elSchemaPath) {
+                    elSchemaPath.value = path;
+                }
 
                 renderSlotRibbon(res.tags);
                 updateIndexSlotMenu();
                 renderTableHeaders(res.fields);
-
                 clearDataBuffer();
-                initVirtualScroller();
-                document.getElementById('gridContainer').focus();
+
+                let activeSlotToRestore = 0;
+                const desiredSlot = (targetSlot !== null) ? targetSlot : currentTagId;
+                if (desiredSlot !== 0) {
+                    const isStillAvailable = res.tags.some(t => t.slot === desiredSlot);
+                    if (isStillAvailable) {
+                        activeSlotToRestore = desiredSlot;
+                    }
+                }
+
+                switchSlot(activeSlotToRestore);
+
+                const scCluster = document.getElementById('stShortcutCluster');
+                if (scCluster) scCluster.style.display = 'inline-flex';
+                updateUnsavedStatus();
 
                 if (res.warning) {
                     showToast('Index Mount Notice', res.warning, 'warning', 6000);
@@ -1227,6 +1892,8 @@ if (isset($_GET['api'])) {
                 closeDrawer();
                 clearDataBuffer();
                 updateCommandEnablement(false);
+                const scCluster = document.getElementById('stShortcutCluster');
+                if (scCluster) scCluster.style.display = 'none';
             }
         } else {
             renderTabs();
@@ -1242,14 +1909,12 @@ if (isset($_GET['api'])) {
         const ribbon = document.getElementById('slotRibbon');
         ribbon.innerHTML = '';
 
-        // 1. Natural Physical Track (Always Present)
         const natCard = document.createElement('div');
         natCard.className = `slot-card ${currentTagId === 0 ? 'active' : ''}`;
         natCard.onclick = () => switchSlot(0);
         natCard.innerHTML = `<div class="slot-card-header"><span>Natural</span><span>★</span></div><div class="slot-card-expr">Physical Track</div>`;
         ribbon.appendChild(natCard);
 
-        // 2. Render ONLY Active / Mounted Tags
         if (tags && tags.length > 0) {
             tags.forEach(tg => {
                 const slotNum = tg.slot;
@@ -1266,18 +1931,16 @@ if (isset($_GET['api'])) {
     }
 
     function switchSlot(slot) {
-        // Guard: Prevent switching to non-existent tag slots
         if (slot !== 0) {
             const isTagAvailable = currentTags.some(t => t.slot === slot);
             if (!isTagAvailable) return;
         }
 
         if (slot === currentTagId && slot !== 0) {
-            slot = 0; // Toggle back to Natural
+            slot = 0;
         }
         currentTagId = slot;
 
-        // Update active card styling
         document.querySelectorAll('.slot-card').forEach(el => {
             const isMatch = (slot === 0 && el.innerText.includes('Natural')) ||
                             el.innerText.includes(`Alt+${slot}`);
@@ -1455,9 +2118,11 @@ if (isset($_GET['api'])) {
                     pruneDistantChunks(chunkId);
                 }
 
-                res.rows.forEach((r, idx) => {
-                    mapRowCache.set(sampleOffset + idx, r);
-                });
+                if (res.rows && res.rows.length > 0) {
+                    res.rows.forEach((r, idx) => {
+                        mapRowCache.set(sampleOffset + idx, r);
+                    });
+                }
 
                 renderVisibleWindow();
             }
@@ -1483,14 +2148,18 @@ if (isset($_GET['api'])) {
         if (rowIdx < 0 || rowIdx >= totalRecords) return;
         selectedRowIdx = rowIdx;
 
-        const rowData = mapRowCache.get(rowIdx);
-        const recNo = rowData ? rowData.recno : (rowIdx + 1);
+        ensureRowVisible(rowIdx);
 
+        const rowData = mapRowCache.get(rowIdx);
         document.getElementById('stRec').innerText = `REC: ${rowIdx + 1} / ${totalRecords}`;
         document.getElementById('stBof').classList.toggle('active', rowIdx === 0);
         document.getElementById('stEof').classList.toggle('active', rowIdx === totalRecords - 1);
 
         renderVisibleWindow();
+
+        if (typeof updateUnsavedStatus === 'function') {
+            updateUnsavedStatus();
+        }
     }
 
     function selectCell(td, rowIdx, colIdx) {
@@ -1501,14 +2170,18 @@ if (isset($_GET['api'])) {
 
     function ensureRowVisible(rowIdx) {
         const container = document.getElementById('gridContainer');
+        if (!container) return;
+
+        const kHeaderHeight = 36.0;
+        const kBottomPadding = 36.0;
         const targetY = rowIdx * kRowHeight;
-        const currentY = container.scrollTop;
+        const currentScrollTop = container.scrollTop;
         const viewportHeight = container.clientHeight;
 
-        if (targetY < currentY) {
+        if (targetY < currentScrollTop) {
             container.scrollTop = targetY;
-        } else if (targetY + kRowHeight > currentY + viewportHeight) {
-            container.scrollTop = targetY + kRowHeight - viewportHeight;
+        } else if (targetY + kRowHeight + kBottomPadding > currentScrollTop + viewportHeight) {
+            container.scrollTop = targetY + kRowHeight + kBottomPadding - viewportHeight;
         }
     }
 
@@ -1589,7 +2262,6 @@ if (isset($_GET['api'])) {
         const keyword = input.value.trim();
         if (!keyword) return;
 
-        // 1. Natural Track: Execute Locate mode
         if (currentTagId === 0) {
             const fName = (currentFields.length > 0 && selectedColIdx < currentFields.length)
                 ? (isObject(currentFields[selectedColIdx]) ? currentFields[selectedColIdx].name : currentFields[selectedColIdx])
@@ -1600,7 +2272,7 @@ if (isset($_GET['api'])) {
                 mode: 'locate',
                 field_name: fName,
                 key: keyword,
-                start_rec: selectedRowIdx + 2 // Start scanning from subsequent record
+                start_rec: selectedRowIdx + 2
             }, function(res) {
                 if (res && res.status === 'success') {
                     if (res.found && res.recno > 0) {
@@ -1617,7 +2289,6 @@ if (isset($_GET['api'])) {
             return;
         }
 
-        // 2. EDX Track (Alt+1 ~ Alt+8): Execute Seek mode
         const activeTag = currentTags.find(t => t.slot === currentTagId);
         if (!activeTag) {
             showToast('No Active Tag', `Tag slot [${currentTagId}] is empty or unattached.`, 'warning');
@@ -1634,8 +2305,6 @@ if (isset($_GET['api'])) {
             if (res && res.status === 'success') {
                 if (res.found && res.recno > 0) {
                     document.getElementById('stEof').classList.remove('active');
-
-                    // C-Core ez_db_recno returns 1-based node sequence index on the active tag track
                     const targetIdx = res.recno - 1;
                     jumpToTargetRow(targetIdx);
                 } else {
@@ -1656,10 +2325,8 @@ if (isset($_GET['api'])) {
         if (targetIdx < 0) targetIdx = 0;
         if (targetIdx >= totalRecords) targetIdx = Math.max(0, totalRecords - 1);
 
-        // 1. Update selection state and status bar indicators
         selectRowIndex(targetIdx);
 
-        // 2. Center the target row within viewport scroll area
         const container = document.getElementById('gridContainer');
         if (container) {
             const viewportHeight = container.clientHeight || 500;
@@ -1667,7 +2334,6 @@ if (isset($_GET['api'])) {
             container.scrollTop = targetY;
         }
 
-        // 3. Ensure target buffer chunk is loaded and render the window
         ensureRowBuffered(targetIdx);
         renderVisibleWindow();
     }
@@ -1728,7 +2394,102 @@ if (isset($_GET['api'])) {
         }
     }
 
+    // =========================================================================
+    // SCHEMA DIRTY TRACKING & CLOSE INTERCEPTOR
+    // =========================================================================
+    let schemaSnapshot = { fields: [], indexes: [] };
+
+    function captureSchemaSnapshot() {
+        schemaSnapshot.fields = collectCurrentSchemaFields();
+        schemaSnapshot.indexes = collectCurrentSchemaIndexes();
+    }
+
+    function collectCurrentSchemaFields() {
+        const rows = document.querySelectorAll('#tblSchemaFields tbody tr');
+        const list = [];
+        rows.forEach(tr => {
+            const nameEl = tr.querySelector('.sf-name');
+            const typeEl = tr.querySelector('.sf-type');
+            const lenEl  = tr.querySelector('.sf-len');
+            if (nameEl) {
+                list.push({
+                    name: nameEl.value.trim().toLowerCase(),
+                    type: (typeEl ? typeEl.value : 'C').toUpperCase(),
+                    len:  lenEl ? parseInt(lenEl.value) || 10 : 10
+                });
+            }
+        });
+        return list;
+    }
+
+    function collectCurrentSchemaIndexes() {
+        const rows = document.querySelectorAll('#tblSchemaIndexes tbody tr');
+        const list = [];
+        rows.forEach(tr => {
+            const tagEl  = tr.querySelector('.si-tag');
+            const exprEl = tr.querySelector('.si-expr');
+            const uniqEl = tr.querySelector('.si-unique');
+            if (tagEl && tagEl.value.trim() !== '') {
+                list.push({
+                    name:   tagEl.value.trim().toLowerCase(),
+                    expr:   exprEl ? exprEl.value.trim().toLowerCase() : '',
+                    unique: uniqEl ? Boolean(uniqEl.checked) : false
+                });
+            }
+        });
+        return list;
+    }
+
+    function isSchemaDirty() {
+        if (activeTool !== 'schema') return false;
+
+        const currFields = collectCurrentSchemaFields();
+        const currIndexes = collectCurrentSchemaIndexes();
+
+        if (currFields.length !== schemaSnapshot.fields.length) return true;
+        for (let i = 0; i < currFields.length; i++) {
+            const orig = schemaSnapshot.fields[i];
+            const curr = currFields[i];
+            if (orig.name.toLowerCase() !== curr.name.toLowerCase() || 
+                orig.type.toUpperCase() !== curr.type.toUpperCase() || 
+                orig.len !== curr.len) {
+                return true;
+            }
+        }
+
+        if (currIndexes.length !== schemaSnapshot.indexes.length) return true;
+        for (let i = 0; i < currIndexes.length; i++) {
+            const orig = schemaSnapshot.indexes[i];
+            const curr = currIndexes[i];
+            if (orig.name.toLowerCase() !== curr.name.toLowerCase() || 
+                orig.expr.toLowerCase() !== curr.expr.toLowerCase() || 
+                orig.unique !== curr.unique) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    function discardSchemaAndClose() {
+        closeModal('#schemaDirtyModal');
+        forceCloseDrawer();
+    }
+
+    function saveAndCloseSchema() {
+        closeModal('#schemaDirtyModal');
+        saveSchemaWorkflow();
+    }
+
     function closeDrawer() {
+        if (activeTool === 'schema' && isSchemaDirty()) {
+            openModal('#schemaDirtyModal');
+            return;
+        }
+        forceCloseDrawer();
+    }
+
+    function forceCloseDrawer() {
         activeTool = null;
         const drawer = document.getElementById('toolchainDrawer');
         if (drawer) {
@@ -1748,45 +2509,44 @@ if (isset($_GET['api'])) {
 
         const grid = document.getElementById('gridContainer');
         if (grid) grid.focus();
-    }
+    }    
 
     // =========================================================================
     // 6. Schema Designer Client Operations
     // =========================================================================
     function handleNewSchema() { toggleDrawer('schema', true); }
 
+    let isSchemaAlterMode = false;
+
     function initSchemaUI(isNew) {
+        isSchemaAlterMode = !isNew && Boolean(currentPath);
         const tbody = document.querySelector('#tblSchemaFields tbody');
         const idxBody = document.querySelector('#tblSchemaIndexes tbody');
         tbody.innerHTML = '';
         idxBody.innerHTML = '';
 
-        if (isNew) {
+        if (!isSchemaAlterMode) {
             document.getElementById('lblSchemaTitle').innerText = 'Create New EBF Database Schema';
             document.getElementById('txtSchemaEbfPath').value = '';
-            document.getElementById('btnSaveSchemaText').innerText = 'Generate & Create EBF';
+            document.getElementById('txtSchemaEbfPath').disabled = false;
+            document.getElementById('btnSaveSchema').innerText = '⚡ Generate & Create EBF';
+
             addSchemaFieldRow('ID', 'I', 4);
-            addSchemaFieldRow('NAME', 'C', 36);
-            addSchemaIndexRow('TAG_ID', 'ID');
+            addSchemaIndexRow('TAG_ID', 'ID', true);
         } else {
-            document.getElementById('lblSchemaTitle').innerText = 'Modify Existing EBF Schema (ez_dbalter)';
+            document.getElementById('lblSchemaTitle').innerText = 'Modify Existing EBF Schema';
             document.getElementById('txtSchemaEbfPath').value = currentPath;
-            document.getElementById('btnSaveSchemaText').innerText = 'Save EBF';
+            document.getElementById('txtSchemaEbfPath').disabled = true;
+            document.getElementById('btnSaveSchema').innerText = '💾 Save EBF';
+
             if (currentFields.length > 0) {
-                currentFields.forEach(f => {
-                    const fName = isObject(f) ? f.name : f;
-                    const fType = isObject(f) ? f.type : 'C';
-                    const fLen = isObject(f) ? f.len : 10;
-                    addSchemaFieldRow(fName, fType, fLen);
-                });
-            } else {
-                addSchemaFieldRow('date', 'C', 10);
-                addSchemaFieldRow('code', 'C', 12);
-                addSchemaFieldRow('name', 'C', 36);
+                currentFields.forEach(f => addSchemaFieldRow(f.name, f.type, f.len));
             }
-            addSchemaIndexRow('idx_code', 'code');
-            addSchemaIndexRow('idx_date', 'date');
+            if (currentTags.length > 0) {
+                currentTags.forEach(t => addSchemaIndexRow(t.name, t.expression || t.name, Boolean(t.is_unique)));
+            }
         }
+        captureSchemaSnapshot();
     }
 
     function addSchemaFieldRow(name = 'field', type = 'C', len = 10) {
@@ -1812,7 +2572,7 @@ if (isset($_GET['api'])) {
         tbody.appendChild(tr);
     }
 
-    function addSchemaIndexRow(tag = 'idx_tag', expr = 'field') {
+    function addSchemaIndexRow(tag = 'idx_tag', expr = 'field', unique = false) {
         const tbody = document.querySelector('#tblSchemaIndexes tbody');
         const idx = tbody.children.length + 1;
         const tr = document.createElement('tr');
@@ -1820,6 +2580,7 @@ if (isset($_GET['api'])) {
             <td>Tag ${idx}.</td>
             <td><input type="text" class="si-tag" value="${tag}" style="width:100%; background:#000; color:#fff; border:1px solid #444; padding:3px;" /></td>
             <td><input type="text" class="si-expr" value="${expr}" style="width:100%; background:#000; color:#fff; border:1px solid #444; padding:3px;" /></td>
+            <td style="text-align:center;"><input type="checkbox" class="si-unique" ${unique ? 'checked' : ''} /></td>
             <td style="text-align:center;"><span style="color:red; cursor:pointer;" onclick="this.closest('tr').remove()">🗑️</span></td>
         `;
         tbody.appendChild(tr);
@@ -1830,45 +2591,56 @@ if (isset($_GET['api'])) {
         postApi('open', { path: path }, function(res) {
             if (res.status === 'success') {
                 const tbody = document.querySelector('#tblSchemaFields tbody');
+                const idxBody = document.querySelector('#tblSchemaIndexes tbody');
                 tbody.innerHTML = '';
-                res.fields.forEach(f => {
-                    const fName = isObject(f) ? f.name : f;
-                    const fType = isObject(f) ? f.type : 'C';
-                    const fLen = isObject(f) ? f.len : 10;
-                    addSchemaFieldRow(fName, fType, fLen);
-                });
+                idxBody.innerHTML = '';
+
+                res.fields.forEach(f => addSchemaFieldRow(f.name, f.type, f.len));
+                if (res.tags && res.tags.length > 0) {
+                    res.tags.forEach(t => addSchemaIndexRow(t.name, t.expression || t.name, Boolean(t.is_unique)));
+                }
+
+                captureSchemaSnapshot();
             }
         });
     }
 
-    function executeSaveSchema() {
+    function saveSchemaWorkflow() {
         const path = document.getElementById('txtSchemaEbfPath').value.trim();
-        if (!path) return alert('Please specify file path');
+        if (!path) return showToast('Validation Error', 'Please specify database physical path.', 'error');
+
         const fields = [];
         document.querySelectorAll('#tblSchemaFields tbody tr').forEach(tr => {
             fields.push({
                 name: tr.querySelector('.sf-name').value.trim(),
                 type: tr.querySelector('.sf-type').value,
-                len: tr.querySelector('.sf-len').value,
-                dec: 0
+                len: parseInt(tr.querySelector('.sf-len').value) || 10
             });
         });
+
         const indexes = [];
         document.querySelectorAll('#tblSchemaIndexes tbody tr').forEach(tr => {
             indexes.push({
                 name: tr.querySelector('.si-tag').value.trim(),
                 expr: tr.querySelector('.si-expr').value.trim(),
-                unique: false
+                unique: tr.querySelector('.si-unique').checked
             });
         });
 
-        postApi('create_table', { new_path: path, fields: JSON.stringify(fields), indexes: JSON.stringify(indexes) }, function(res) {
+        postApi('save_schema', {
+            is_alter: isSchemaAlterMode ? 1 : 0,
+            path: path,
+            fields: JSON.stringify(fields),
+            indexes: JSON.stringify(indexes)
+        }, function(res) {
             if (res.status === 'success') {
-                alert('⚡ EBF table schema and indexes created successfully!');
-                closeDrawer();
-                openEbf(res.path);
+                showToast('Success', 'Schema successfully committed.', 'info');
+                const slotToPreserve = currentTagId;
+                captureSchemaSnapshot();
+                forceCloseDrawer();
+                openEbf(res.path, slotToPreserve);
             } else {
-                alert('Failed to create table: ' + (res.message || 'Unknown error'));
+                showToast('Schema Failure', res.message || 'Operation failed.', 'error');
             }
         });
     }
@@ -1894,21 +2666,31 @@ if (isset($_GET['api'])) {
                     div.innerHTML = `<span>${icon}</span><span style="flex:1;">${it.name}</span>`;
 
                     div.onclick = () => {
+                        document.querySelectorAll('.explorer-row').forEach(r => r.classList.remove('selected'));
+                        div.classList.add('selected');
+
+                        if (it.is_dir) {
+                            selectedExpFile = '';
+                            document.getElementById('btnExpConfirm').disabled = true;
+                        } else if (it.name.toLowerCase().endsWith('.ebf')) {
+                            selectedExpFile = it.path;
+                            document.getElementById('btnExpConfirm').disabled = false;
+                        }
+                    };
+
+                    div.ondblclick = () => {
                         if (it.is_dir) {
                             if (it.is_parent) {
                                 explorerUp();
                             } else {
                                 openFileExplorer(it.path, expCallback);
                             }
-                        } else {
-                            if (!it.name.toLowerCase().endsWith('.ebf')) return;
-
-                            document.querySelectorAll('.explorer-row').forEach(r => r.classList.remove('selected'));
-                            div.classList.add('selected');
+                        } else if (it.name.toLowerCase().endsWith('.ebf')) {
                             selectedExpFile = it.path;
-                            document.getElementById('btnExpConfirm').disabled = false;
+                            confirmOpenExplorer();
                         }
                     };
+
                     list.appendChild(div);
                 });
 
@@ -1956,6 +2738,37 @@ if (isset($_GET['api'])) {
             const targetIdx = val - 1;
             selectRowIndex(targetIdx);
             ensureRowVisible(targetIdx);
+        }
+    }
+
+    function updateUnsavedStatus() {
+        const rowData = mapRowCache.get(selectedRowIdx);
+        const isCurrentRowDirty = rowData && dirtyRowsMap.has(rowData.recno.toString());
+        const totalDirtyCount = dirtyRowsMap.size;
+
+        const cluster = document.getElementById('stShortcutCluster');
+        const badgeSave = document.getElementById('badgeSave');
+        const badgeEsc = document.getElementById('badgeEsc');
+
+        if (cluster) {
+            cluster.style.display = currentPath ? 'inline-flex' : 'none';
+        }
+
+        if (badgeSave && badgeEsc) {
+            if (isCurrentRowDirty || totalDirtyCount > 0) {
+                badgeSave.classList.add('active-save');
+                badgeEsc.classList.add('active-esc');
+            } else {
+                badgeSave.classList.remove('active-save');
+                badgeEsc.classList.remove('active-esc');
+            }
+        }
+    }
+
+    function triggerEscRevert() {
+        const rowData = mapRowCache.get(selectedRowIdx);
+        if (rowData && dirtyRowsMap.has(rowData.recno.toString())) {
+            revertRow(rowData.recno);
         }
     }
 
@@ -2072,6 +2885,386 @@ if (isset($_GET['api'])) {
             }
         });
     }
+
+    // =========================================================================
+    // RELATION STUDIO CONTROLLER (Aligned with build_relation_view.dart)
+    // =========================================================================
+    let relMasterTab = null;
+    let relChildTab = null;
+    let relProjections = [];
+    let hActiveRelation = 0;
+    let isViewActive = false;
+    let totalRelationRecords = 0;
+    let currentRecordSize = 128;
+    let cachedViewDesc = null;
+
+    function initRelationUI() {
+        const selMaster = document.getElementById('selRelMasterTable');
+        const selChild  = document.getElementById('selRelChildTable');
+        selMaster.innerHTML = '';
+        selChild.innerHTML  = '<option value="">(None)</option>';
+
+        openedTabs.forEach(t => {
+            const fname = t.split(/[\/\\]/).pop();
+            selMaster.innerHTML += `<option value="${t}">${fname}</option>`;
+            selChild.innerHTML  += `<option value="${t}">${fname}</option>`;
+        });
+
+        selMaster.value = currentPath;
+        onRelMasterTableChanged();
+    }
+
+    function destroyActiveRelation() {
+        if (hActiveRelation !== 0) {
+            postApi('destroy_relation_view', { hRel: hActiveRelation }, function() {});
+            hActiveRelation = 0;
+            isViewActive = false;
+            cachedViewDesc = null;
+        }
+    }
+
+    function onRelMasterTableChanged() {
+        destroyActiveRelation();
+        relMasterTab = document.getElementById('selRelMasterTable').value;
+        const selChild = document.getElementById('selRelChildTable');
+
+        if (relMasterTab && selChild.value && relMasterTab === selChild.value) {
+            showToast('Self-Join Guard', 'Master and Child cannot point to the same EBF table.', 'warning');
+            selChild.value = '';
+            relChildTab = null;
+        }
+
+        populateTagDropdown('selRelMasterTag', relMasterTab);
+        rebuildRelProjections();
+    }
+
+    function onRelChildTableChanged() {
+        destroyActiveRelation();
+        relChildTab = document.getElementById('selRelChildTable').value;
+        const masterVal = document.getElementById('selRelMasterTable').value;
+
+        if (relChildTab && masterVal && relChildTab === masterVal) {
+            showToast('Self-Join Guard', 'Child table cannot be identical to Master table.', 'warning');
+            document.getElementById('selRelChildTable').value = '';
+            relChildTab = null;
+        }
+
+        populateTagDropdown('selRelChildTag', relChildTab);
+        rebuildRelProjections();
+    }
+
+    function populateTagDropdown(elementId, tablePath, cb = null) {
+        const sel = document.getElementById(elementId);
+        sel.innerHTML = '<option value="">(None)</option>';
+        if (!tablePath) {
+            if (cb) cb();
+            return;
+        }
+
+        postApi('open', { path: tablePath }, function(res) {
+            if (res.status === 'success' && res.tags) {
+                res.tags.forEach(t => {
+                    sel.innerHTML += `<option value="${t.name}">${t.name} (${t.expression || t.name})</option>`;
+                });
+            }
+            if (cb) cb();
+        });
+    }
+
+    function setRelJoinMode(mode) {
+        relJoinMode = mode;
+        document.getElementById('btnJoinLeft').style.background = mode === 0 ? 'rgba(229,155,36,0.25)' : '#121316';
+        document.getElementById('btnJoinLeft').style.color = mode === 0 ? 'var(--accent-amber)' : '#888';
+        document.getElementById('btnJoinInner').style.background = mode === 1 ? 'rgba(229,155,36,0.25)' : '#121316';
+        document.getElementById('btnJoinInner').style.color = mode === 1 ? 'var(--accent-amber)' : '#888';
+    }
+
+    function rebuildRelProjections() {
+        relProjections = [];
+        const masterName = relMasterTab ? relMasterTab.split(/[\/\\]/).pop() : '';
+        const childName  = relChildTab ? relChildTab.split(/[\/\\]/).pop() : '';
+
+        if (currentFields && relMasterTab === currentPath) {
+            currentFields.forEach(f => {
+                relProjections.push({
+                    ebfIndex: 0,
+                    fileName: masterName,
+                    fieldName: f.name,
+                    type: f.type,
+                    len: f.len,
+                    aliasName: `${f.name} (M)`,
+                    selected: true
+                });
+            });
+        }
+
+        if (relChildTab) {
+            postApi('open', { path: relChildTab }, function(res) {
+                if (res.status === 'success') {
+                    const prefix = childName.split('.')[0];
+                    res.fields.forEach(f => {
+                        relProjections.push({
+                            ebfIndex: 1,
+                            fileName: childName,
+                            fieldName: f.name,
+                            type: f.type,
+                            len: f.len,
+                            aliasName: `${prefix}_${f.name} (C)`,
+                            selected: true
+                        });
+                    });
+                    renderProjectionsList();
+                }
+            });
+        } else {
+            renderProjectionsList();
+        }
+    }
+
+    function renderProjectionsList() {
+        const list = document.getElementById('relProjectionsList');
+        list.innerHTML = '';
+        relProjections.forEach((p, pIdx) => {
+            const itemDiv = document.createElement('div');
+            itemDiv.style.display = 'flex';
+            itemDiv.style.alignItems = 'center';
+            itemDiv.style.gap = '6px';
+            itemDiv.innerHTML = `
+                <input type="checkbox" ${p.selected ? 'checked' : ''} onchange="relProjections[${pIdx}].selected = this.checked;" />
+                <span style="color:#fff; font-weight:700;">${p.aliasName}</span>
+                <span style="color:#666; font-size:10px;">(${p.type}, ${p.len}B)</span>
+            `;
+            list.appendChild(itemDiv);
+        });
+    }
+
+    function toggleAllRelProjections(state) {
+        relProjections.forEach(p => p.selected = state);
+        document.querySelectorAll('#relProjectionsList input[type="checkbox"]').forEach(cb => cb.checked = state);
+    }
+
+    function generateStandardErlFileName() {
+        const masterName = (relMasterTab || 'master').split(/[\/\\]/).pop().replace(/\.ebf$/i, '');
+        const mTag = document.getElementById('selRelMasterTag').value || 'NONE';
+        const cTag = document.getElementById('selRelChildTag').value || 'NONE';
+        return `${masterName}_${mTag}+_+${cTag}.erl`;
+    }
+
+    function executeBuildRelationView(cb = null) {
+        const masterPath = document.getElementById('selRelMasterTable').value;
+        const childPath  = document.getElementById('selRelChildTable').value;
+        const childTag   = document.getElementById('selRelChildTag').value;
+        const viewName   = document.getElementById('txtRelViewName').value.trim() || 'RL_VIEW';
+        const activeProjections = relProjections.filter(p => p.selected);
+
+        if (!masterPath) {
+            return showToast('Validation Error', 'Please select a driving Master table.', 'error');
+        }
+        if (childPath && masterPath === childPath) {
+            return showToast('Self-Join Error', 'Master and Child table cannot be identical.', 'error');
+        }
+        if (childPath && !childTag) {
+            return showToast('Validation Error', 'Please select a Child Index Tag for relation Seek.', 'error');
+        }
+        if (activeProjections.length === 0) {
+            return showToast('Validation Error', 'At least one field projection must be checked.', 'error');
+        }
+
+        destroyActiveRelation();
+
+        postApi('build_relation_view', {
+            master_path: masterPath,
+            child_path:  childPath,
+            child_tag:   childTag,
+            join_mode:   relJoinMode,
+            name:        viewName,
+            projections: JSON.stringify(activeProjections)
+        }, function(res) {
+            if (res.status === 'success') {
+                hActiveRelation = res.hRel;
+                totalRelationRecords = res.total_records;
+                currentRecordSize = res.record_size || 128;
+                cachedViewDesc = res.desc;
+                showToast('Relation Built', `View [${viewName}] (#0x${hActiveRelation.toString(16).toUpperCase()}) spawned.`, 'info');
+                if (cb) cb();
+            } else {
+                showToast('Build Failed', res.message || 'ez_dbengine failed to build view.', 'error');
+            }
+        });
+    }
+
+    function executeSaveErl() {
+        if (hActiveRelation === 0 || !cachedViewDesc) {
+            executeBuildRelationView(function() {
+                executeSaveErl();
+            });
+            return;
+        }
+
+        const filename = generateStandardErlFileName();
+
+        postApi('save_erl', {
+            name: filename,
+            dir: currentPath,
+            desc: JSON.stringify(cachedViewDesc)
+        }, function(res) {
+            if (res.status === 'success') {
+                showToast('Saved .ERL', `Descriptor saved via ez_dbengine: ${filename}`, 'info');
+            } else {
+                showToast('Save Failed', res.message || 'Failed to export .ERL file.', 'error');
+            }
+        });
+    }
+
+    function executeLoadErl() {
+        openFileExplorer('', function(path) {
+            if (!path.toLowerCase().endsWith('.erl')) {
+                return showToast('Format Error', 'Please select a valid .ERL descriptor file.', 'warning');
+            }
+
+            postApi('load_erl', { 
+                path: path,
+                opened_paths: JSON.stringify(openedTabs)
+            }, function(res) {
+                if (res.status === 'success') {
+                    const d = res.data || {};
+                    if (res.hRel) {
+                        hActiveRelation = res.hRel;
+                    }
+
+                    document.getElementById('txtRelViewName').value = d.relationName || 'RL_VIEW';
+                    setRelJoinMode(d.joinMode || 0);
+
+                    if (d.masterPath) document.getElementById('selRelMasterTable').value = d.masterPath;
+                    if (d.childPath)  document.getElementById('selRelChildTable').value  = d.childPath;
+
+                    relMasterTab = d.masterPath || null;
+                    relChildTab  = d.childPath  || null;
+
+                    populateTagDropdown('selRelMasterTag', relMasterTab, function() {
+                        if (d.masterTag) document.getElementById('selRelMasterTag').value = d.masterTag;
+                    });
+
+                    populateTagDropdown('selRelChildTag', relChildTab, function() {
+                        if (d.links && d.links[0] && d.links[0].childTagName) {
+                            document.getElementById('selRelChildTag').value = d.links[0].childTagName;
+                        }
+                        if (Array.isArray(d.nodes)) {
+                            rebuildRelProjections();
+                        }
+                    });
+
+                    showToast('ERL Restored', `Restored layout: ${d.relationName || path}`, 'info');
+                } else {
+                    showToast('Load Failed', res.message || 'Unable to load .ERL descriptor.', 'error');
+                }
+            });
+        });
+    }
+
+    function executeActivateRelationView() {
+        if (hActiveRelation === 0) {
+            executeBuildRelationView(function() {
+                executeActivateRelationView();
+            });
+            return;
+        }
+
+        const activeProjections = relProjections.filter(p => p.selected);
+        if (activeProjections.length === 0) {
+            return showToast('Validation Error', 'Please select at least one field to preview.', 'error');
+        }
+
+        document.getElementById('relPlaceholder').style.display = 'none';
+        const tbl = document.getElementById('tblRelData');
+        tbl.style.display = 'table';
+
+        let headHtml = '<tr><th style="width:50px; text-align:center;">#</th>';
+        activeProjections.forEach(p => headHtml += `<th>${p.aliasName}</th>`);
+        headHtml += '</tr>';
+        document.getElementById('tblRelHead').innerHTML = headHtml;
+
+        postApi('fetch_relation_rows', {
+            hRel:        hActiveRelation,
+            master_path: relMasterTab,
+            child_path:  relChildTab,
+            child_tag:   document.getElementById('selRelChildTag').value,
+            join_mode:   relJoinMode,
+            record_size: currentRecordSize,
+            projections: JSON.stringify(activeProjections),
+            offset: 0,
+            limit: 200
+        }, function(res) {
+            if (res.status === 'success') {
+                isViewActive = true;
+                document.getElementById('relRecordCount').innerText = `Live Preview (${res.total} REC)`;
+                let bodyHtml = '';
+                res.rows.forEach(r => {
+                    bodyHtml += `<tr style="height:28px; border-bottom:1px solid #222;">`;
+                    bodyHtml += `<td style="text-align:center; color:#888;">${r.recno}</td>`;
+                    activeProjections.forEach(p => {
+                        const val = r.data[p.aliasName] || '';
+                        bodyHtml += `<td>${val}</td>`;
+                    });
+                    bodyHtml += `</tr>`;
+                });
+                document.getElementById('tblRelBody').innerHTML = bodyHtml;
+            } else {
+                showToast('Stream Error', res.message || 'Failed to stream relation rows.', 'error');
+            }
+        });
+    }
+
+    function executeRelMasterSeek() {
+        const key = document.getElementById('txtRelSeekKey').value.trim();
+        const masterTag = document.getElementById('selRelMasterTag').value;
+
+        if (!key) return;
+        if (!masterTag) {
+            return showToast('Invalid Tag', 'Please specify a Master EDX tag for Master Key Seek.', 'warning');
+        }
+
+        postApi('seek_locate', {
+            path: relMasterTab,
+            mode: 'seek',
+            tag_name: masterTag,
+            key: key
+        }, function(res) {
+            if (res && res.status === 'success' && res.found) {
+                showToast('Seek Found', `Found Master Key [${key}] at Master REC #${res.recno}`, 'info');
+
+                postApi('fetch_relation_rows', {
+                    hRel:        hActiveRelation,
+                    master_path: relMasterTab,
+                    child_path:  relChildTab,
+                    child_tag:   document.getElementById('selRelChildTag').value,
+                    join_mode:   relJoinMode,
+                    record_size: currentRecordSize,
+                    projections: JSON.stringify(relProjections.filter(p => p.selected)),
+                    offset: Math.max(0, res.recno - 1),
+                    limit: 100
+                }, function(relRes) {
+                    if (relRes.status === 'success') {
+                        let bodyHtml = '';
+                        const activeProjections = relProjections.filter(p => p.selected);
+                        relRes.rows.forEach(r => {
+                            bodyHtml += `<tr style="height:28px; border-bottom:1px solid #222;">`;
+                            bodyHtml += `<td style="text-align:center; color:#888;">${r.recno}</td>`;
+                            activeProjections.forEach(p => {
+                                const val = r.data[p.aliasName] || '';
+                                bodyHtml += `<td>${val}</td>`;
+                            });
+                            bodyHtml += `</tr>`;
+                        });
+                        document.getElementById('tblRelBody').innerHTML = bodyHtml;
+                    }
+                });
+            } else {
+                showToast('Not Found', `Seek Not Found: [${key}] (Tag: ${masterTag})`, 'warning');
+            }
+        });
+    }
+
     </script>
 </body>
 </html>

@@ -148,6 +148,7 @@ pub mod ffi {
 
         // Group E: 反射與偵錯工具
         pub fn ez_db_get_field_names(h: u64, out_buf: *mut c_char, buf_size: u32, delim: *const c_char) -> i32;
+        pub fn ez_db_get_index_key(h: u64, tag_id: u32, tag_name: *const c_char, out_buf: *mut c_char, out_buf_len: u32) -> i32;
         pub fn ez_db_get_fdt(h: u64) -> *const RawFieldNode;
         pub fn ez_db_get_tags(h: u64) -> *const RawTagInfo;
         pub fn ez_db_get_delete_count(h: u64) -> u64;
@@ -539,6 +540,39 @@ impl EzDbEngine {
         unsafe { ffi::ez_db_create_index(handle, c_tag.as_ptr(), c_fields.as_ptr(), is_unique) }
     }
 
+    // --- Group E: 反射與偵錯工具 ---
+
+    /// Dynamically retrieves the index expression (e.g. "code" or "date+code") for the specified tag.
+    /// Supports resolution via tag_id (1~8) and/or tag_name.
+    pub fn get_index_key(&self, handle: u64, tag_id: u32, tag_name: Option<&str>) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+
+        let mut buf = [0u8; 128];
+        let c_tag = tag_name.and_then(|s| CString::new(s).ok());
+        let p_tag = c_tag.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
+
+        let status = unsafe {
+            ffi::ez_db_get_index_key(
+                handle,
+                tag_id,
+                p_tag,
+                buf.as_mut_ptr() as *mut c_char,
+                buf.len() as u32,
+            )
+        };
+
+        if status == 0 {
+            let nul_pos = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+            let s = String::from_utf8_lossy(&buf[..nul_pos]).trim().to_string();
+            if !s.is_empty() {
+                return Some(s);
+            }
+        }
+        None
+    }
+    
     pub fn dump_workarea(&self, handle: u64) {
         unsafe { ffi::ez_db_dump_workarea(handle) };
     }

@@ -146,6 +146,67 @@ class _BuildRelationViewState extends State<BuildRelationView> {
     super.dispose();
   }
 
+  /// Audits relation configuration and enforces EDX Key defense rules.
+  /// Returns null if valid, or a localized error string if validation fails.
+  String? _validateRelationConfig() {
+    // 1. Guard against unselected Master table
+    if (m_selectedMasterTab == null || m_selectedMasterTab!.iHandle == 0) {
+      return m_language.getValue('NOTIF_INVALID_RELATION_MASTER');
+    }
+
+    // 2. Guard against unselected Child table
+    if (m_selectedSlaveTab == null || m_selectedSlaveTab!.iHandle == 0) {
+      return m_language.getValue('NOTIF_INVALID_RELATION_CHILD');
+    }
+
+    // 3. Guard against missing Child EDX Key
+    if (m_selectedSlaveTagName == null || m_selectedSlaveTagName!.trim().isEmpty) {
+      return m_language.getValue('NOTIF_INVALID_RELATION_CHILD_KEY');
+    }
+
+    // 4. Self-Relation Defense: Master and Child point to the identical EBF table
+    final bool bIsSameTable = (m_selectedMasterTab!.strId == m_selectedSlaveTab!.strId) ||
+        (m_selectedMasterTab!.iHandle == m_selectedSlaveTab!.iHandle) ||
+        (m_selectedMasterTab!.strFilePath.isNotEmpty &&
+            m_selectedMasterTab!.strFilePath.toLowerCase() == m_selectedSlaveTab!.strFilePath.toLowerCase());
+
+    if (bIsSameTable) {
+      // Check if Master Tag is also selected
+      if (m_selectedMasterTagName != null && m_selectedMasterTagName!.trim().isNotEmpty) {
+        final String masterTag = m_selectedMasterTagName!.trim().toLowerCase();
+        final String slaveTag = m_selectedSlaveTagName!.trim().toLowerCase();
+
+        // Check 4a: Same Tag Name on identical table is strictly forbidden
+        if (masterTag == slaveTag) {
+          return m_language.getValue('NOTIF_SAME_KEY_SELF_RELATION_FORBIDDEN');
+        }
+
+        // Check 4b: Compare underlying EDX Key expressions resolved from C-Core
+        final String masterKeyExpr = m_dbService
+            .getIndexKey(
+              tagName: m_selectedMasterTagName!,
+              iHandle: m_selectedMasterTab!.iHandle,
+            )
+            .trim()
+            .toLowerCase();
+
+        final String slaveKeyExpr = m_dbService
+            .getIndexKey(
+              tagName: m_selectedSlaveTagName!,
+              iHandle: m_selectedSlaveTab!.iHandle,
+            )
+            .trim()
+            .toLowerCase();
+
+        if (masterKeyExpr.isNotEmpty && slaveKeyExpr.isNotEmpty && masterKeyExpr == slaveKeyExpr) {
+          return m_language.getValue('NOTIF_SAME_KEY_SELF_RELATION_FORBIDDEN');
+        }
+      }
+    }
+
+    return null; // All validation checks passed
+  }
+
   /// Unified handler for Relation DataGrid cursor navigation and Master EBF cursor synchronization
   void _navigateRelationRowSelection({
     bool? bMoveDown,
@@ -273,9 +334,12 @@ class _BuildRelationViewState extends State<BuildRelationView> {
       if (m_selectedSlaveTab != null && m_selectedSlaveTab!.iHandle != 0) {
         final List<EzField> slaveFields = m_dbService.getFdt(iHandle: m_selectedSlaveTab!.iHandle);
         final String slavePrefix = m_selectedSlaveTab!.strFileName.split('.').first;
+        final bool bIsSameTable = (m_selectedMasterTab?.strId == m_selectedSlaveTab?.strId);
+
         for (final f in slaveFields) {
           final bool bIsChildKey = _isFieldInTag(m_selectedSlaveTab, m_selectedSlaveTagName, f.name);
           final String keyMarker = bIsChildKey ? ' (C)' : '';
+          final String fieldPrefix = bIsSameTable ? '${slavePrefix}_child' : slavePrefix;
 
           m_listProjections.add(
             RlFieldProjectionItem(
@@ -285,7 +349,7 @@ class _BuildRelationViewState extends State<BuildRelationView> {
               fieldType: f.type,
               fieldLen: f.len,
               isSelected: true,
-              aliasName: '${slavePrefix}_${f.name}$keyMarker',
+              aliasName: '${fieldPrefix}_${f.name}$keyMarker',
             ),
           );
         }
@@ -366,12 +430,12 @@ class _BuildRelationViewState extends State<BuildRelationView> {
     final String strSeekKey = m_controllerMasterSeek.text.trim();
     if (strSeekKey.isEmpty) return;
 
-    if (m_selectedMasterTab == null || m_selectedMasterTab!.iHandle == 0) return;
-    if (m_selectedMasterTagName == null || m_selectedMasterTagName!.isEmpty) {
+    if (m_selectedMasterTab == null || m_selectedMasterTab!.iHandle == 0) {
+      // Alert user when Master tab is unselected
       EzNotification.showTopPanel(
         context,
-        title: m_language.getValue('NOTIF_INVALID_TAG_TITLE'),
-        message: m_language.getValue('NOTIF_INVALID_TAG_MSG'),
+        title: m_language.getValue('NOTIF_INVALID_RELATION_TITLE'),
+        message: m_language.getValue('NOTIF_INVALID_RELATION_MASTER'),
         icon: Icons.warning_amber_rounded,
         accentColor: Colors.orange,
       );
@@ -483,6 +547,19 @@ class _BuildRelationViewState extends State<BuildRelationView> {
 
   /// 1. Action: Build Relation View
   void _executeBuildView() {
+    // Defense Guard: Verify geometry and self-relation EDX Key rules
+    final String? strValidationError = _validateRelationConfig();
+    if (strValidationError != null) {
+      EzNotification.showTopPanel(
+        context,
+        title: m_language.getValue('NOTIF_INVALID_RELATION_TITLE'),
+        message: strValidationError,
+        icon: Icons.warning_amber_rounded,
+        accentColor: Colors.orange.shade800,
+      );
+      return;
+    }
+
     final RlViewDesc? desc = _buildViewDescriptor();
     if (desc == null) return;
 
@@ -516,6 +593,18 @@ class _BuildRelationViewState extends State<BuildRelationView> {
 
   /// 2. Action: Save .ERL File
   Future<void> _executeSaveErlFile() async {
+    final String? strValidationError = _validateRelationConfig();
+    if (strValidationError != null) {
+      EzNotification.showTopPanel(
+        context,
+        title: m_language.getValue('NOTIF_INVALID_RELATION_TITLE'),
+        message: strValidationError,
+        icon: Icons.warning_amber_rounded,
+        accentColor: Colors.orange.shade800,
+      );
+      return;
+    }
+
     final RlViewDesc? desc = _buildViewDescriptor();
     if (desc == null) return;
 
@@ -538,6 +627,15 @@ class _BuildRelationViewState extends State<BuildRelationView> {
           message: '${m_language.getValue('REL_NOTIF_SAVE_SUCCESS_MSG')} $strSavePath',
           icon: Icons.save_rounded,
           accentColor: Colors.amber.shade800,
+        );
+      } else {
+        // Alert user if saving .ERL file failed
+        EzNotification.showTopPanel(
+          context,
+          title: m_language.getValue('REL_NOTIF_SAVE_FAIL_TITLE'),
+          message: m_language.getValue('REL_NOTIF_SAVE_FAIL_MSG').replaceAll('{code}', '$iStatus'),
+          icon: Icons.error_outline_rounded,
+          accentColor: Colors.red,
         );
       }
     }
@@ -597,6 +695,19 @@ class _BuildRelationViewState extends State<BuildRelationView> {
 
   /// 4. Action: Activate View & Initialize DataGrid
   void _executeActivateView() {
+    // Defense Guard: Verify configuration before activating DataGrid
+    final String? strValidationError = _validateRelationConfig();
+    if (strValidationError != null) {
+      EzNotification.showTopPanel(
+        context,
+        title: m_language.getValue('NOTIF_INVALID_RELATION_TITLE'),
+        message: strValidationError,
+        icon: Icons.warning_amber_rounded,
+        accentColor: Colors.orange.shade800,
+      );
+      return;
+    }
+
     _clearDataBuffer();
     setState(() {
       m_iSelectedRelationRowIndex = 0;

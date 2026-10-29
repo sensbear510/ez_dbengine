@@ -106,8 +106,21 @@ class _PhoneSchemaWizardState extends State<PhoneSchemaWizard> with SingleTicker
 
       final List<EzTag> tags = m_dbService.getTags(iHandle: hTable);
       m_listIndexes.clear();
-      for (final t in tags) {
-        m_listIndexes.add(TableIndexItem(strTagName: t.name, strExpression: t.expression, bIsUnique: t.isUnique));
+      for (int i = 0; i < tags.length; i++) {
+        final t = tags[i];
+        final int slotId = i + 1;
+
+        // Dynamically resolve real key expression via C-Core getIndexKey API
+        String strExpr = m_dbService.getIndexKey(tagId: slotId, tagName: t.name, iHandle: hTable);
+        if (strExpr.isEmpty) {
+          strExpr = t.expression.isNotEmpty ? t.expression : t.name;
+        }
+
+        m_listIndexes.add(TableIndexItem(
+          strTagName: t.name,
+          strExpression: strExpr,
+          bIsUnique: t.isUnique,
+        ));
       }
 
       if (bNeedClose && hTable != m_dbService.m_iHandle) {

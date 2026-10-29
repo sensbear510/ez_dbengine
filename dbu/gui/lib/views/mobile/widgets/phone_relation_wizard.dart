@@ -107,14 +107,69 @@ class _PhoneRelationWizardState extends State<PhoneRelationWizard> {
     }
   }
 
+  /// Audits mobile relation wizard configuration before transition or execution.
+  /// Returns a localized error string if validation fails, or null if valid.
+  String? _validatePhoneRelationConfig() {
+    // 1. Guard against unselected Child table
+    if (m_selectedSlaveTab == null || m_selectedSlaveTab!.iHandle == 0) {
+      return m_language.getValue('NOTIF_INVALID_RELATION_CHILD');
+    }
+
+    // 2. Guard against unselected Child EDX Key
+    if (m_selectedSlaveTagName == null || m_selectedSlaveTagName!.trim().isEmpty) {
+      return m_language.getValue('NOTIF_INVALID_RELATION_CHILD_KEY');
+    }
+
+    // 3. Self-Relation Defense: Master and Child point to the identical EBF table
+    final bool bIsSameTable = (m_selectedMasterTab.strId == m_selectedSlaveTab!.strId) ||
+        (m_selectedMasterTab.iHandle == m_selectedSlaveTab!.iHandle) ||
+        (m_selectedMasterTab.strFilePath.isNotEmpty &&
+            m_selectedMasterTab.strFilePath.toLowerCase() == m_selectedSlaveTab!.strFilePath.toLowerCase());
+
+    if (bIsSameTable && m_selectedMasterTagName != null) {
+      final String masterTag = m_selectedMasterTagName!.trim().toLowerCase();
+      final String slaveTag = m_selectedSlaveTagName!.trim().toLowerCase();
+
+      // Check 3a: Same EDX Tag name on identical table is strictly forbidden
+      if (masterTag == slaveTag) {
+        return m_language.getValue('NOTIF_SAME_KEY_SELF_RELATION_FORBIDDEN');
+      }
+
+      // Check 3b: Compare dynamically resolved EDX Key expressions
+      final String masterKeyExpr = m_dbService
+          .getIndexKey(
+            tagName: m_selectedMasterTagName!,
+            iHandle: m_selectedMasterTab.iHandle,
+          )
+          .trim()
+          .toLowerCase();
+
+      final String slaveKeyExpr = m_dbService
+          .getIndexKey(
+            tagName: m_selectedSlaveTagName!,
+            iHandle: m_selectedSlaveTab!.iHandle,
+          )
+          .trim()
+          .toLowerCase();
+
+      if (masterKeyExpr.isNotEmpty && slaveKeyExpr.isNotEmpty && masterKeyExpr == slaveKeyExpr) {
+        return m_language.getValue('NOTIF_SAME_KEY_SELF_RELATION_FORBIDDEN');
+      }
+    }
+
+    return null; // All validation checks passed
+  }
+
   void _executeBuildAndActivate() {
-    if (m_selectedSlaveTab == null) {
+    // Defense Guard: Validate full configuration before spawning relation view
+    final String? strErr = _validatePhoneRelationConfig();
+    if (strErr != null) {
       EzNotification.showTopPanel(
         context,
-        title: m_language.getValue('REL_NOTIF_BUILD_FAIL_TITLE'),
-        message: m_language.getValue('REL_CHILD_EBF_LABEL'),
+        title: m_language.getValue('NOTIF_INVALID_RELATION_TITLE'),
+        message: strErr,
         icon: Icons.warning_amber_rounded,
-        accentColor: Colors.orange,
+        accentColor: Colors.orange.shade800,
       );
       return;
     }
@@ -160,7 +215,7 @@ class _PhoneRelationWizardState extends State<PhoneRelationWizard> {
         m_hActiveRelation = hRel;
         m_iTotalRelationRecords = m_dbService.getRecordCount(iHandle: m_selectedMasterTab.iHandle);
         m_mapRowCache.clear();
-        m_iCurrentStep = 2; // 跳至預覽步驟
+        m_iCurrentStep = 2; // Jump to live preview step
       });
     }
   }
@@ -302,10 +357,8 @@ class _PhoneRelationWizardState extends State<PhoneRelationWizard> {
             labelText: m_language.getValue('REL_CHILD_EBF_LABEL'),
             border: const OutlineInputBorder(),
           ),
-          items: widget.openedTabs
-              .where((t) => t.strId != m_selectedMasterTab.strId)
-              .map((t) => DropdownMenuItem(value: t, child: Text(t.strFileName, style: context.uiStyle)))
-              .toList(),
+          items:
+              widget.openedTabs.map((t) => DropdownMenuItem(value: t, child: Text(t.strFileName, style: context.uiStyle))).toList(),
           onChanged: (v) {
             setState(() {
               m_selectedSlaveTab = v;
@@ -335,7 +388,21 @@ class _PhoneRelationWizardState extends State<PhoneRelationWizard> {
               backgroundColor: craftsman.m_colorWarmAmber ?? theme.primaryColor,
               foregroundColor: Colors.white,
             ),
-            onPressed: () => setState(() => m_iCurrentStep = 1),
+            onPressed: () {
+              // Defense Guard: Verify Step 1 configuration before advancing
+              final String? strErr = _validatePhoneRelationConfig();
+              if (strErr != null) {
+                EzNotification.showTopPanel(
+                  context,
+                  title: m_language.getValue('NOTIF_INVALID_RELATION_TITLE'),
+                  message: strErr,
+                  icon: Icons.warning_amber_rounded,
+                  accentColor: Colors.orange.shade800,
+                );
+                return;
+              }
+              setState(() => m_iCurrentStep = 1);
+            },
             child: Text(m_language.getValue('BTN_NEXT'), style: context.uiBoldStyle.copyWith(color: Colors.white)),
           ),
         ),

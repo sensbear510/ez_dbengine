@@ -140,9 +140,6 @@ class ezRest {
                 $purge_input[$tmp] = $this->purgeInputs($value);
             }
         } else {
-            if (get_magic_quotes_gpc()) {
-                $data = trim(stripslashes($data));
-            }
             $data = strip_tags($data);
             $purge_input = trim($data);
         }

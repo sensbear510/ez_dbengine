@@ -92,6 +92,7 @@ typedef int (*pfn_ez_db_get_blob_data)(const u64 h, const EZ_BLOB_PTR* blob_ptr,
 
 /* Group E & F: Utility, Indexing & Vector */
 typedef int (*pfn_ez_db_get_field_names)(const u64 h, ez_pchar out_buf, u32 buf_size, ez_pcstr delim);
+typedef int (*pfn_ez_db_get_index_key)(unsigned long long h, unsigned int tag_id, const char* tag_name, char* out_buf, unsigned int out_buf_len);
 typedef const EZ_FIELD_NODE* (*pfn_ez_db_get_fdt)(const u64 h);
 typedef const EZ_TAG_INFO* (*pfn_ez_db_get_tags)(const u64 h);
 typedef u64 (*pfn_ez_db_get_delete_count)(const u64 h);
@@ -166,6 +167,7 @@ typedef struct {
     pfn_ez_db_get_blob_data       ez_db_get_blob_data;
 
     pfn_ez_db_get_field_names     ez_db_get_field_names;
+    pfn_ez_db_get_index_key       ez_db_get_index_key;
     pfn_ez_db_get_fdt             ez_db_get_fdt;
     pfn_ez_db_get_tags            ez_db_get_tags;
     pfn_ez_db_get_delete_count    ez_db_get_delete_count;

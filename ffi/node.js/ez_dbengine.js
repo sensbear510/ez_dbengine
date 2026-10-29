@@ -162,6 +162,7 @@ const native = {
 
     // Group E: Reflection & Diagnostics
     dbGetFieldNames: lib.func('int ez_db_get_field_names(uint64_t h, _Out_ char *out_buf, uint32_t buf_size, const char *delim)'),
+    dbGetIndexKey: lib.func('int ez_db_get_index_key(uint64_t h, uint32_t tag_id, const char *tag_name, _Out_ char *out_buf, uint32_t out_buf_len)'),
     dbGetFdt: lib.func('EZ_FIELD_NODE *ez_db_get_fdt(uint64_t h)'),
     dbGetTags: lib.func('EZ_TAG_INFO *ez_db_get_tags(uint64_t h)'),
     dbGetDeleteCount: lib.func('uint64_t ez_db_get_delete_count(uint64_t h)'),
@@ -424,6 +425,60 @@ class EzDbEngine {
         return buf.toString('utf8').replace(/\0/g, '');
     }
 
+    /**
+     * Resolves the active index key/expression (e.g. "code" or "date+code") for a specified tag.
+     * Supports resolution via tagId (1~8) and/or tagName.
+     *
+     * @param {bigint|number} handle WorkArea fingerprint handle
+     * @param {number} tagId Tag slot ID (1~8); 0 indicates omitted
+     * @param {string|null} tagName Tag name string; null or empty indicates omitted
+     * @param {number} bufSize Buffer capacity for key string (default 128 bytes)
+     * @returns {string} Resolved expression string, or empty string on failure
+     */
+    getIndexKey(handle, tagId = 0, tagName = null, bufSize = 128) {
+        if (!handle || bufSize <= 0) return '';
+
+        const buf = Buffer.alloc(bufSize);
+        const normalizedTagName = (tagName && tagName.length > 0) ? tagName : null;
+
+        const status = native.dbGetIndexKey(handle, tagId, normalizedTagName, buf, bufSize);
+        if (status === 0) { // EZ_SUCCESS
+            return buf.toString('utf8').replace(/\0.*$/g, '').trim();
+        }
+        return '';
+    }
+
+    getTags(handle) {
+        const pTags = native.dbGetTags(handle);
+        if (!pTags) return [];
+
+        const tags = [];
+        for (let i = 0; i < 8; i++) {
+            const tag = koffi.decode(pTags, EZ_TAG_INFO, i);
+            if (!tag.tag_name || tag.tag_name[0] === 0) break;
+
+            const nameBuf = Buffer.from(tag.tag_name);
+            const strTagName = nameBuf.toString('utf8').replace(/\0.*$/g, '').trim();
+            if (strTagName.length === 0) continue;
+
+            const slotNum = i + 1;
+            // Delegate directly to C-Core ez_db_get_index_key for dynamic resolution
+            let resolvedExpr = this.getIndexKey(handle, slotNum, strTagName);
+            if (!resolvedExpr || resolvedExpr.length === 0) {
+                resolvedExpr = strTagName;
+            }
+
+            tags.push({
+                slot: slotNum,
+                name: strTagName,
+                expression: resolvedExpr,
+                isUnique: tag.is_unique === 1,
+                nodeCount: Number(tag.node_count)
+            });
+        }
+        return tags;
+    }
+    
     getFdt(handle) {
         const pFdt = native.dbGetFdt(handle);
         if (!pFdt) return [];

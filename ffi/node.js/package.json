@@ -6,10 +6,14 @@
   "scripts": {
     "test": "node ez_stress_master.js"
   },
-  "keywords": ["database", "ffi", "koffi"],
+  "keywords": [
+    "database",
+    "ffi",
+    "koffi"
+  ],
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "koffi": "3.1.4"
+    "koffi": "^3.1.4"
   }
 }

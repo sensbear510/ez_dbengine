@@ -406,14 +406,21 @@ class _PhoneMainPageState extends State<PhoneMainPage> {
   }
 
   Widget _buildIndexSlotView(ThemeData theme) {
-    final keys = m_activeTab?.listEdxKeys ?? [];
-    if (keys.isEmpty) return const Center(child: Text('無 EDX 索引'));
+    if (m_activeTab == null || m_activeTab!.iHandle == 0) {
+      return const Center(child: Text('無作用中資料庫'));
+    }
+
+    // Retrieve active EDX tags with dynamically resolved expressions from C-Core
+    final List<EzTag> tags = m_dbService.getTags(iHandle: m_activeTab!.iHandle);
+    if (tags.isEmpty) return const Center(child: Text('無 EDX 索引'));
 
     return ListView.builder(
       padding: const EdgeInsets.all(12),
-      itemCount: keys.length,
+      itemCount: tags.length,
       itemBuilder: (_, i) {
+        final tag = tags[i]; // Bind tag instance correctly
         final bool isCurrent = (m_iActiveSlotIndex == i);
+
         return Card(
           elevation: 0,
           color: isCurrent ? theme.primaryColor.withValues(alpha: 0.12) : theme.cardColor,
@@ -430,13 +437,13 @@ class _PhoneMainPageState extends State<PhoneMainPage> {
               color: isCurrent ? theme.primaryColor : Colors.grey,
             ),
             title: Text(
-              'Slot ${i + 1}${isCurrent ? ' (作用中)' : ''}',
+              'Slot ${i + 1}: ${tag.name}${isCurrent ? ' (作用中)' : ''}',
               style: TextStyle(
                 fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
                 color: isCurrent ? theme.primaryColor : null,
               ),
             ),
-            subtitle: Text(keys[i]),
+            subtitle: Text('Key: ${tag.expression}'),
             trailing: isCurrent ? const Icon(Icons.check_circle_rounded, color: Colors.green) : null,
             onTap: () => _switchEdxSlot(i),
           ),

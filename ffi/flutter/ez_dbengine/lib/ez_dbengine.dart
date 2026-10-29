@@ -374,6 +374,23 @@ typedef NativeEzQuantDecompress = Int32 Function(
     Pointer<Uint8> inPacked, Float minVal, Float maxVal, Uint32 dim, Pointer<Float> outVec);
 typedef EzQuantDecompress = int Function(Pointer<Uint8> inPacked, double minVal, double maxVal, int dim, Pointer<Float> outVec);
 
+// Native FFI Signatures for ez_db_get_index_key
+typedef NativeEzDbGetIndexKey = Int32 Function(
+  Uint64 h,
+  Uint32 tagId,
+  Pointer<Utf8> tagName,
+  Pointer<Uint8> outBuf,
+  Uint32 outBufLen,
+);
+
+typedef EzDbGetIndexKey = int Function(
+  int h,
+  int tagId,
+  Pointer<Utf8> tagName,
+  Pointer<Uint8> outBuf,
+  int outBufLen,
+);
+
 // =====================================================================
 // 🚀 [3. High-Level Pure Dart Record Reader (Zero C / FFI Exposure)]
 // =====================================================================
@@ -497,6 +514,7 @@ class EzDB {
 
   // --- Group E: Reflection & Utilities ---
   late int Function(int, Pointer<Utf8>, int, Pointer<Utf8>) _ezDbGetFieldNames;
+  late EzDbGetIndexKey _ezDbGetIndexKey;
   late EzDbGetFdt _ezDbGetFdt;
   late EzDbGetTags _ezDbGetTags;
   late int Function(int) _ezDbGetDeleteCount;
@@ -620,6 +638,7 @@ class EzDB {
     // Group E: Reflection & Utilities
     _ezDbGetFieldNames = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Uint32, Pointer<Utf8>),
         int Function(int, Pointer<Utf8>, int, Pointer<Utf8>)>('ez_db_get_field_names');
+    _ezDbGetIndexKey = _lib.lookupFunction<NativeEzDbGetIndexKey, EzDbGetIndexKey>('ez_db_get_index_key');
     _ezDbGetFdt = _lib.lookupFunction<NativeEzDbGetFdt, EzDbGetFdt>('ez_db_get_fdt');
     _ezDbGetTags = _lib.lookupFunction<NativeEzDbGetTags, EzDbGetTags>('ez_db_get_tags');
     _ezDbGetDeleteCount = _lib.lookupFunction<Uint64 Function(Uint64), int Function(int)>('ez_db_get_delete_count');
@@ -854,7 +873,6 @@ class EzDB {
     });
   }
 
-  // 💡 正確對稱的雙軌 Seek APIs：
   // 1. Tag Name 系列 (ez_db_seek_by_tag / ez_db_seek_by_tag_array)
   int seekByTagName(int handle, String tagName, String key) {
     return using((arena) {
@@ -1003,6 +1021,26 @@ class EzDB {
         return rawNames.split(delimiter);
       }
       return <String>[];
+    });
+  }
+
+  /// Dynamically retrieves the index expression (e.g., "code" or "date+code") for the specified tag.
+  /// Supports resolution via tagId (1~8) and/or tagName.
+  String getIndexKey(int handle, {int tagId = 0, String tagName = '', int bufSize = 128}) {
+    if (handle == 0 || bufSize <= 0) return '';
+
+    return using((arena) {
+      final outBuf = arena<Uint8>(bufSize);
+      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
+
+      final status = _ezDbGetIndexKey(handle, tagId, tagPtr, outBuf, bufSize);
+      if (status == 0) {
+        final bytes = outBuf.asTypedList(bufSize);
+        int len = bytes.indexOf(0);
+        if (len < 0) len = bufSize;
+        return utf8.decode(bytes.sublist(0, len), allowMalformed: true).trim();
+      }
+      return '';
     });
   }
 

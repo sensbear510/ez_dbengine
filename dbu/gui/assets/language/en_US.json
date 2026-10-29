@@ -117,6 +117,11 @@
     "MENU_LOAD_RELATION": "Load Relation (.ERL)",
     "NOTIF_LOAD_ERL_TITLE": "Load Relation View Layout",
     "NOTIF_LOAD_ERL_SUCCESS_MSG": "Successfully imported relation layout file: ",
+    "NOTIF_INVALID_RELATION_TITLE": "Invalid Relation Configuration",
+    "NOTIF_INVALID_RELATION_MASTER": "Please select a Master EBF table first.",
+    "NOTIF_INVALID_RELATION_CHILD": "Please select a Child EBF table first.",
+    "NOTIF_INVALID_RELATION_CHILD_KEY": "Please specify a Child EDX Key.",
+    "NOTIF_SAME_KEY_SELF_RELATION_FORBIDDEN": "Invalid Self-Relation: Master and Child cannot use the identical EDX Key on the same EBF table.",
 
     "NOTIF_SEARCH_NOT_FOUND_TITLE": "Record Not Found",
     "NOTIF_SEARCH_NOT_FOUND_MSG": "Search key not found:",
@@ -215,6 +220,26 @@
     "SCHEMA_TITLE_SAVE_CONFLICT": "Save Failed (File Already Open)",
     "SCHEMA_MSG_SAVE_CONFLICT": "Target file [{filename}] is currently open in the workspace! Please close the tab or change the filename.",
 
-    "GUIDE_COMBINED_KEY": "Combined Key: Use plus (+) to concatenate multiple fields (e.g., date + code). All fields are processed as strings."
+    "GUIDE_COMBINED_KEY": "Combined Key: Use plus (+) to concatenate multiple fields (e.g., date + code). All fields are processed as strings.",
+
+    "NOTIF_SAVE_FAIL_TITLE": "Save Failed",
+    "NOTIF_SAVE_FAIL_MSG": "Error committing database changes to disk (Code: {code})",
+    "NOTIF_COPY_FAIL_TITLE": "Copy Failed",
+    "NOTIF_COPY_FAIL_MSG": "Unable to read contents of record #{recno}",
+    "NOTIF_DELETE_FAIL_TITLE": "Delete Operation Failed",
+    "NOTIF_DELETE_FAIL_MSG": "Failed to update record deletion flag (Code: {code})",
+    "NOTIF_ROW_COMMIT_FAIL_TITLE": "Row Update Failed",
+    "NOTIF_ROW_COMMIT_FAIL_MSG": "Failed to write row changes (Code: {code})",
+    "NOTIF_PACK_SUCCESS_TITLE": "Pack Completed",
+    "NOTIF_PACK_SUCCESS_MSG": "Successfully purged soft-deleted physical records",
+    "NOTIF_PACK_FAIL_TITLE": "Pack Failed",
+    "NOTIF_PACK_FAIL_MSG": "Database pack operation failed (Code: {code})",
+    "SCHEMA_ERR_FILE_EXISTS_TITLE": "File Already Exists",
+    "SCHEMA_ERR_FILE_EXISTS_MSG": "Target database file already exists. To avoid overwriting, please change filename or switch to alter mode.",
+    "REL_NOTIF_SAVE_FAIL_TITLE": "Failed to Save ERL",
+    "REL_NOTIF_SAVE_FAIL_MSG": "Error occurred while saving relation layout file (Code: {code})",
+    "SCHEMA_ALTER_FAIL_TITLE": "Schema Update Failed",
+    "SCHEMA_ALTER_FAIL_MSG": "Failed to alter database schema or indexes: ",
+    "SCHEMA_ERR_CREATE_FAIL_MSG": "Error occurred while creating database: "
 
 }

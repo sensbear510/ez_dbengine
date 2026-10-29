@@ -108,6 +108,17 @@ public:
     std::string get_field_names(u64 handle, const std::string& delim = ",", uint32_t buf_size = 1024);
     std::vector<EZ_FIELD_NODE> get_fdt(u64 handle) const;
     std::vector<EZ_TAG_INFO> get_tags(u64 handle) const;
+    /**
+     * Resolves the active index key/expression (e.g. "code" or "date+code") for a specified tag.
+     * Supports resolution via tag_id (1~8) and/or tag_name.
+     *
+     * @param handle   WorkArea fingerprint handle
+     * @param tag_id   Tag slot ID (1~8); 0 indicates omitted
+     * @param tag_name Tag name string; empty indicates omitted
+     * @param buf_size Buffer capacity for key string (default 128 bytes)
+     * @return Resolved expression string, or empty string on failure
+     */
+    std::string get_index_key(u64 handle, uint32_t tag_id = 0, const std::string& tag_name = "", uint32_t buf_size = 128);
     uint64_t get_delete_count(u64 handle) const;
     void dump_record(u64 handle, const void* record_payload);
     void dump_workarea(u64 handle);

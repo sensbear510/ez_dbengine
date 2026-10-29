@@ -18,90 +18,96 @@
 }
 </style>
 
-<div id="panelRelation" style="display: none; width: 100%; height: 100%; gap: 16px;">
-    <!-- Left 440px Relation Wizard Panel (4-Stage Wizard) -->
-    <div style="width: 440px; background: #17181c; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 8px; font-size: 11px; border: 1px solid var(--border-color); overflow-y: auto;">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span style="font-weight: 700; font-size: 13px; color: #fff;">Relation View Properties (View Builder)</span>
-            <span style="cursor: pointer; color: var(--text-muted); font-size: 16px;" onclick="closeDrawer()">⌃</span>
+<!-- Relation Studio Panel (Aligned with build_relation_view.dart) -->
+<div id="panelRelation" style="display:flex; width:100%; height:100%; gap:12px;">
+    <!-- Left Configuration Wizard (380px) -->
+    <div style="width: 380px; background: #1c1d22; border-right: 1px solid var(--border-color); display:flex; flex-direction:column; padding:12px; gap:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span style="font-weight:700; color:#fff; font-size:12px;">Relation View Properties (View Builder)</span>
+            <span style="cursor:pointer; font-size:11px; color:#888;" onclick="closeDrawer()">✕ Close</span>
+        </div>
+
+        <!-- View Name Input -->
+        <input type="text" id="txtRelViewName" value="RL_VIEW_01" 
+               style="height:28px; background:#121316; border:1px solid var(--border-subtle); color:#fff; padding:0 8px; font-size:11px; font-family:var(--font-mono); border-radius:4px;" />
+
+        <!-- Stage 1: Tables and Join Mode Selection -->
+        <div style="font-size:11px; font-weight:700; color:var(--accent-amber); margin-top:2px;">1. Select Tables & JOIN Mode</div>
+        <div style="display:flex; gap:6px;">
+            <select id="selRelMasterTable" onchange="onRelMasterTableChanged()" style="flex:1; height:26px; background:#121316; border:1px solid var(--border-subtle); color:#fff; font-size:10px; border-radius:4px;"></select>
+            <select id="selRelChildTable" onchange="onRelChildTableChanged()" style="flex:1; height:26px; background:#121316; border:1px solid var(--border-subtle); color:#fff; font-size:10px; border-radius:4px;"></select>
         </div>
         
-        <label style="color:var(--text-muted); margin-top: 4px;">View Name</label>
-        <input type="text" id="txtRelName" value="RL_VIEW_01" style="background:#000; border:1px solid var(--border-subtle); color:#fff; padding:6px; font-family: var(--font-mono); border-radius: 4px;" />
-
-        <!-- Stage 1: Tables & Join Mode -->
-        <div style="color:var(--accent-amber); font-weight:700; margin-top:6px;">1. Select Tables & JOIN Mode</div>
-        <div style="display: flex; gap: 8px;">
-            <div style="flex: 1;">
-                <div style="color:#777; font-size: 10px; margin-bottom: 2px;">Master EBF Table</div>
-                <select id="selRelMaster" style="width: 100%; background:#000; color:#fff; border:1px solid #444; font-size:11px; padding:5px; border-radius: 4px;" onchange="onRelMasterChanged()"></select>
-            </div>
-            <div style="flex: 1;">
-                <div style="color:#777; font-size: 10px; margin-bottom: 2px;">Child EBF Table</div>
-                <select id="selRelChild" style="width: 100%; background:#000; color:#fff; border:1px solid #444; font-size:11px; padding:5px; border-radius: 4px;" onchange="onRelChildChanged()"></select>
-            </div>
-        </div>
-        <div style="display:flex; border:1px solid var(--accent-amber); border-radius:4px; overflow:hidden; margin-top: 4px;" id="segJoinMode">
-            <button class="active" style="flex:1; background:rgba(229,155,36,0.2); border:none; color:var(--accent-amber); padding:6px; font-weight:700; font-size: 11px; cursor: pointer;" onclick="setRelJoinMode(0)">✔ LEFT JOIN</button>
-            <button style="flex:1; background:transparent; border:none; color:#888; padding:6px; font-size: 11px; cursor: pointer;" onclick="setRelJoinMode(1)">INNER JOIN</button>
+        <!-- Join Mode Selector -->
+        <div style="display:flex; gap:6px;">
+            <button id="btnJoinLeft" onclick="setRelJoinMode(0)" style="flex:1; height:24px; background:rgba(229,155,36,0.25); border:1px solid var(--accent-amber); color:var(--accent-amber); font-weight:800; font-size:10px; border-radius:3px; cursor:pointer;">
+                ✓ LEFT JOIN
+            </button>
+            <button id="btnJoinInner" onclick="setRelJoinMode(1)" style="flex:1; height:24px; background:#121316; border:1px solid var(--border-subtle); color:#888; font-weight:800; font-size:10px; border-radius:3px; cursor:pointer;">
+                INNER JOIN
+            </button>
         </div>
 
-        <!-- Stage 2: EDX Key Pairing -->
-        <div style="color:var(--accent-amber); font-weight:700; margin-top:6px;">2. Align Master & Child EDX Keys</div>
-        <div style="display: flex; gap: 8px;">
-            <div style="flex: 1;">
-                <div style="color:#777; font-size: 10px; margin-bottom: 2px;">Master EDX Key</div>
-                <select id="selRelMTag" style="width: 100%; background:#000; color:#fff; border:1px solid #444; font-size:11px; padding:5px; border-radius: 4px;" onchange="rebuildRelProjections()"></select>
-            </div>
-            <div style="flex: 1;">
-                <div style="color:#777; font-size: 10px; margin-bottom: 2px;">Child EDX Key</div>
-                <select id="selRelCTag" style="width: 100%; background:#000; color:#fff; border:1px solid #444; font-size:11px; padding:5px; border-radius: 4px;" onchange="rebuildRelProjections()"></select>
-            </div>
+        <!-- Stage 2: Align Master & Child EDX Keys -->
+        <div style="font-size:11px; font-weight:700; color:var(--accent-amber); margin-top:4px;">2. Align Master & Child EDX Keys</div>
+        <div style="display:flex; gap:6px;">
+            <select id="selRelMasterTag" onchange="rebuildRelProjections()" style="flex:1; height:26px; background:#121316; border:1px solid var(--border-subtle); color:#fff; font-size:10px; border-radius:4px;"></select>
+            <select id="selRelChildTag" onchange="rebuildRelProjections()" style="flex:1; height:26px; background:#121316; border:1px solid var(--border-subtle); color:#fff; font-size:10px; border-radius:4px;"></select>
         </div>
 
         <!-- Stage 3: Field Projections Checklist -->
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-top:6px;">
-            <span style="color:var(--accent-amber); font-weight:700;">3. Field Projections & Filter Expressions</span>
-            <div>
-                <span style="color:var(--accent-amber); cursor:pointer; font-size:10px;" onclick="checkAllProjections(true)">Select All</span> |
-                <span style="color:#888; cursor:pointer; font-size:10px;" onclick="checkAllProjections(false)">Deselect All</span>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;">
+            <span style="font-size:11px; font-weight:700; color:var(--accent-amber);">3. Field Projections & Filter Expressions</span>
+            <div style="font-size:10px;">
+                <span onclick="toggleAllRelProjections(true)" style="color:var(--accent-amber); cursor:pointer; margin-right:6px;">Select All</span>
+                <span onclick="toggleAllRelProjections(false)" style="color:#777; cursor:pointer;">Deselect All</span>
             </div>
         </div>
-        <div style="flex:1; min-height:110px; max-height: 150px; overflow-y:auto; background:#121316; border:1px solid #333; padding:6px; border-radius: 4px;" id="relProjList"></div>
 
-        <!-- Stage 4: Execution & Persistence Actions -->
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px; margin-top:auto;">
-            <button onclick="executeBuildRelation()" style="background:#282a30; border:1px solid var(--accent-amber); color:var(--accent-amber); padding:7px; font-weight:700; cursor:pointer; border-radius: 4px; font-size: 11px;">⚙ 1. Build</button>
-            <button onclick="executeSaveErl()" style="background:#282a30; border:1px solid var(--accent-amber); color:var(--accent-amber); padding:7px; font-weight:700; cursor:pointer; border-radius: 4px; font-size: 11px;">💾 2. Save (.ERL)</button>
-            <button onclick="executeLoadErl()" style="background:#282a30; border:1px solid var(--accent-amber); color:var(--accent-amber); padding:7px; font-weight:700; cursor:pointer; border-radius: 4px; font-size: 11px;">📁 3. Load (.ERL)</button>
-            <button onclick="executeActivateRelation()" style="background:var(--accent-amber); border:none; color:#17181c; padding:7px; font-weight:800; cursor:pointer; border-radius: 4px; font-size: 11px;">▶ 4. Activate</button>
+        <div id="relProjectionsList" style="flex:1; overflow-y:auto; background:#121316; border:1px solid var(--border-subtle); border-radius:4px; padding:6px; display:flex; flex-direction:column; gap:4px; font-family:var(--font-mono); font-size:11px;"></div>
+
+        <!-- Stage 4: Execution & Persistence Action Toolbar -->
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px; margin-top:6px;">
+            <button onclick="executeBuildRelationView()" style="height:28px; background:#282a30; border:1px solid var(--accent-amber); color:var(--accent-amber); font-size:11px; font-weight:700; border-radius:4px; cursor:pointer;">
+                ⚙️ 1. Build
+            </button>
+            <button onclick="executeSaveErl()" style="height:28px; background:#282a30; border:1px solid var(--accent-amber); color:var(--accent-amber); font-size:11px; font-weight:700; border-radius:4px; cursor:pointer;">
+                💾 2. Save (.ERL)
+            </button>
+            <button onclick="executeLoadErl()" style="height:28px; background:#282a30; border:1px solid var(--accent-amber); color:var(--accent-amber); font-size:11px; font-weight:700; border-radius:4px; cursor:pointer;">
+                📂 3. Load (.ERL)
+            </button>
+            <button onclick="executeActivateRelationView()" style="height:28px; background:var(--accent-amber); border:none; color:#17181c; font-size:11px; font-weight:800; border-radius:4px; cursor:pointer;">
+                ▶ 4. Activate
+            </button>
         </div>
     </div>
 
-    <!-- Right Live Relation Vector Preview Section (Strictly Read-Only Independent DataGrid Engine) -->
-    <div style="flex: 1; background: #17181c; border-radius: 6px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border-color);">
-        <!-- Top Master Key Seek Toolbar -->
-        <div style="height: 42px; background: #1f2025; display: flex; align-items: center; padding: 0 14px; gap: 10px; border-bottom: 1px solid var(--border-color);">
-            <span style="font-size: 11px; font-weight: 700; color: var(--accent-amber);" id="lblRelLiveHeader">Live Relation Vector Preview (0 REC)</span>
-            <div style="margin-left: auto; display: flex; align-items: center; gap: 8px;">
-                <span style="font-size: 11px; font-weight: 700; color: var(--accent-amber);">🔑 Master Key Seek:</span>
-                <input type="text" id="txtRelSeekInput" placeholder="Enter Master Key..." style="background:#000; border:1px solid #444; color:#fff; padding:4px 8px; font-size:11px; width:220px; border-radius: 4px; font-family: var(--font-mono);" onkeydown="if(event.key==='Enter') executeRelSeek()" />
-                <button onclick="executeRelSeek()" style="background:var(--accent-amber); border:none; color:#17181c; font-weight:800; font-size:11px; padding:5px 14px; cursor:pointer; border-radius: 4px;">Seek</button>
+    <!-- Right Stitched DataGrid Preview Panel -->
+    <div style="flex:1; display:flex; flex-direction:column; background:#17181c; border-radius:4px; overflow:hidden;">
+        <!-- Top Master Seek Toolbar -->
+        <div style="height:38px; background:#1c1d22; border-bottom:1px solid var(--border-color); display:flex; align-items:center; padding:0 12px; gap:8px;">
+            <span id="relRecordCount" style="font-size:11px; font-family:var(--font-mono); color:var(--accent-amber); font-weight:700;">Live Relation Vector Preview (0 REC)</span>
+            <div style="margin-left:auto; display:flex; align-items:center; gap:6px;">
+                <span style="font-size:11px; color:#aaa;">🔑 Master Key Seek:</span>
+                <input type="text" id="txtRelSeekKey" placeholder="Enter Master Key..." 
+                       style="height:24px; width:150px; background:#121316; border:1px solid var(--border-subtle); color:#fff; font-size:11px; padding:0 6px; font-family:var(--font-mono); border-radius:3px;" />
+                <button onclick="executeRelMasterSeek()" style="height:24px; background:var(--accent-amber); border:none; color:#17181c; font-size:10px; font-weight:800; padding:0 10px; border-radius:3px; cursor:pointer;">
+                    Seek
+                </button>
             </div>
         </div>
 
-        <!-- Virtualized Live Relation DataGrid Table Container -->
-        <div style="flex: 1; overflow-y: scroll; overflow-x: auto; background: var(--bg-color); position: relative; outline: none;" id="relLiveGridContainer" tabindex="0" onscroll="onRelGridScroll()">
-            <div id="relEmptyHint" style="height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #555;">
-                <span style="font-size: 36px; opacity: 0.3;">🔗</span>
-                <span style="font-size: 12px;">Click "Activate" to initialize stitched relation vector stream.</span>
+        <!-- Stitched Table Workplace -->
+        <div id="relGridContainer" style="flex:1; overflow:auto; position:relative;">
+            <div id="relPlaceholder" style="height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#555; gap:10px;">
+                <div style="font-size:36px;">🔗</div>
+                <div style="font-size:12px;">Click "Activate" to initialize stitched relation vector stream.</div>
             </div>
-            <div id="relVirtualScroller" style="position: relative; width: 100%; display: none;">
-                <table style="width: 100%; border-collapse: collapse;" id="tblRelLive">
-                    <thead id="tblRelLiveHeader"></thead>
-                    <tbody id="tblRelLiveBody"></tbody>
-                </table>
-            </div>
+            <table id="tblRelData" style="display:none; width:100%; border-collapse:collapse; font-size:11px; font-family:var(--font-mono);">
+                <thead id="tblRelHead" style="position:sticky; top:0; background:#1f2025; color:var(--accent-amber); z-index:5;"></thead>
+                <tbody id="tblRelBody"></tbody>
+            </table>
         </div>
     </div>
 </div>
@@ -554,4 +560,5 @@ document.getElementById('relLiveGridContainer').addEventListener('keydown', (e) 
         ensureRelRowVisible(relTotalRecords - 1);
     }
 });
+
 </script>

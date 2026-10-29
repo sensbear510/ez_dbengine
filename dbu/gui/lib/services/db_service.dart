@@ -612,6 +612,13 @@ class DbService {
   // 🚀 GROUP F: Indexing and Vectorized Access
   // =========================================================================
 
+  /// Dynamically retrieves the index expression (e.g. "code" or "date+code") for the specified tag
+  String getIndexKey({int tagId = 0, String tagName = '', int? iHandle}) {
+    final int h = _resolveHandle(iHandle, 'getIndexKey');
+    if (h == 0) return '';
+    return m_ezDb.getIndexKey(h, tagId: tagId, tagName: tagName);
+  }
+
   /// Vectorized record fetching wrapping C ez_db_get_record_vector
   int getRecordVector(
     Pointer<Void> ptrOutStructArray,
@@ -677,6 +684,52 @@ class DbService {
 
   /// One-Shot Declarative Builder: Audits geometry & spawns Relation View Handle
   int rlBuildView(RlViewDesc desc) {
+    // 🛡️ Defense Guard: Audit links and reject illegal self-relations sharing identical EDX Keys
+    for (final RlLink link in desc.links) {
+      if (link.parentEbfIndex >= desc.ebfHandles.length || link.childEbfIndex >= desc.ebfHandles.length) {
+        ezOutput(
+            '[ERROR db_service] Link points to out-of-bounds table index: parent=${link.parentEbfIndex}, child=${link.childEbfIndex}');
+        return 0;
+      }
+
+      final int hParent = desc.ebfHandles[link.parentEbfIndex];
+      final int hChild = desc.ebfHandles[link.childEbfIndex];
+
+      // Self-Relation Inspection: Master and Detail share the identical WorkArea handle
+      if (hParent == hChild) {
+        final List<EzTag> lstChildTags = getTags(iHandle: hChild);
+        final EzTag? childTag = lstChildTags.cast<EzTag?>().firstWhere(
+              (t) => t?.name.toLowerCase() == link.childTagName.toLowerCase(),
+              orElse: () => null,
+            );
+
+        if (childTag != null) {
+          final String childExpr = childTag.expression.trim().toLowerCase();
+
+          // Resolve parent FK field offsets
+          final List<EzField> parentFields = getFdt(iHandle: hParent);
+          final List<String> parentFkNames = <String>[];
+          for (final int offset in link.parentFkOffsets) {
+            final EzField? f = parentFields.cast<EzField?>().firstWhere(
+                  (f) => f?.offset == offset,
+                  orElse: () => null,
+                );
+            if (f != null) {
+              parentFkNames.add(f.name.toLowerCase());
+            }
+          }
+
+          final String parentFkExpr = parentFkNames.join('+');
+          // Defense Guard: Reject if Parent FK matches the Child EDX Key expression
+          if (parentFkExpr.isNotEmpty && (parentFkExpr == childExpr || parentFkExpr == childTag.name.toLowerCase())) {
+            ezOutput(
+                '[ERROR db_service] Self-relation rejected: Parent FK ($parentFkExpr) cannot bind to identical Child EDX Key ($childExpr).');
+            return 0;
+          }
+        }
+      }
+    }
+
     ezOutput('[INFO] Building Relation View [${desc.relationName}] with ${desc.ebfHandles.length} tables...');
     int hRel = m_ezDb.rlBuildView(desc);
     if (hRel != 0) {

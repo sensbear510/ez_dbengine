@@ -324,6 +324,9 @@ namespace EzDbEngine
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr ez_db_get_fdt(ulong h);
 
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        public static extern int ez_db_get_index_key(ulong h, uint tag_id, string? tag_name, [Out] byte[] out_buf, uint out_buf_len);
+        
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr ez_db_get_tags(ulong h);
 
@@ -537,6 +540,28 @@ namespace EzDbEngine
             int idx = Array.IndexOf(buf, (byte)0);
             int len = idx >= 0 ? idx : buf.Length;
             return Encoding.UTF8.GetString(buf, 0, len);
+        }
+
+        /// <summary>
+        /// Dynamically retrieves the index expression (e.g. "code" or "date+code") for the specified tag.
+        /// Supports resolution via tag_id (1~8) and/or tag_name.
+        /// </summary>
+        public string GetIndexKey(ulong handle, uint tagId = 0, string? tagName = null, uint bufSize = 128)
+        {
+            if (handle == 0 || bufSize == 0) return string.Empty;
+
+            byte[] buf = new byte[bufSize];
+            string? normalizedTagName = string.IsNullOrEmpty(tagName) ? null : tagName;
+
+            int status = NativeEngine.ez_db_get_index_key(handle, tagId, normalizedTagName, buf, bufSize);
+            if (status == 0) // EZ_SUCCESS
+            {
+                int idx = Array.IndexOf(buf, (byte)0);
+                int len = idx >= 0 ? idx : buf.Length;
+                return Encoding.UTF8.GetString(buf, 0, len);
+            }
+
+            return string.Empty;
         }
 
         public List<EZ_FIELD_NODE> GetFdt(ulong handle)

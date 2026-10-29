@@ -287,6 +287,22 @@ std::vector<EZ_TAG_INFO> EzDBEngine::get_tags(u64 handle) const {
     return tags;
 }
 
+// --- Group E: Reflection and Diagnostics ---
+
+std::string EzDBEngine::get_index_key(u64 handle, uint32_t tag_id, const std::string& tag_name, uint32_t buf_size) {
+    if (handle == 0 || buf_size == 0) return "";
+
+    std::vector<char> buf(buf_size, '\0');
+    ez_pcstr p_tag_name = tag_name.empty() ? nullptr : tag_name.c_str();
+
+    EZ_STATUS status = ez_db_get_index_key(handle, tag_id, p_tag_name, buf.data(), buf_size);
+    if (status == EZ_SUCCESS) {
+        return std::string(buf.data());
+    }
+    return "";
+}
+
+
 uint64_t EzDBEngine::get_delete_count(u64 handle) const {
     return handle != 0 ? ez_db_get_delete_count(handle) : 0;
 }

@@ -337,6 +337,7 @@ class EzDBEngine
             EZ_STATUS ez_db_commit(const u64 h);
 
             EZ_STATUS            ez_db_get_field_names(const u64 h, ez_pchar out_buf, u32 buf_size, ez_pcstr delim);
+            EZ_STATUS            ez_db_get_index_key(const u64 h, u32 tag_id, ez_pcstr tag_name, ez_pchar out_buf, u32 out_buf_len);
             const EZ_FIELD_NODE* ez_db_get_fdt(const u64 h);
             const EZ_TAG_INFO*   ez_db_get_tags(const u64 h);
             u64                  ez_db_get_delete_count(const u64 h);
@@ -796,6 +797,39 @@ class EzDBEngine
         return $fields;
     }
 
+    /**
+     * Resolves the active index key/expression (e.g. "code" or "date+code") for a specified tag.
+     * Supports resolution via tagId (1~8) and/or tagName.
+     *
+     * @param int $tagId Slot ID (1~8); 0 indicates omitted
+     * @param string|null $tagName Tag name string; null or empty indicates omitted
+     * @param int $handle WorkArea fingerprint handle (0 uses default handle)
+     * @param int $bufSize Buffer capacity for key string (default 128 bytes)
+     * @return string|null Resolved expression string, or null on error
+     */
+    public function getIndexKey(int $tagId = 0, ?string $tagName = null, int $handle = 0, int $bufSize = 128): ?string
+    {
+        $h = $this->resolveHandle($handle);
+        if ($bufSize <= 0) {
+            return null;
+        }
+
+        try {
+            $buf = self::getFFI()->new("char[{$bufSize}]");
+            $normalizedTagName = ($tagName !== null && trim($tagName) !== '') ? trim($tagName) : null;
+            $outPtr = \FFI::cast("char*", $buf);
+
+            $status = self::getFFI()->ez_db_get_index_key($h, $tagId, $normalizedTagName, $outPtr, $bufSize);
+            if ($status === 0) {
+                return trim(\FFI::string($buf));
+            }
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        return null;
+    }
+    
     public function getFieldNames(string $delim = ',', int $handle = 0): string
     {
         $h = $this->resolveHandle($handle);

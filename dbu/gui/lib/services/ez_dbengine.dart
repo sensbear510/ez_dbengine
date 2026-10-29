@@ -274,6 +274,64 @@ sealed class EzRlViewDesc extends Struct {
 // =========================================================================
 // ⚡ FFI Native Typedefs
 // =========================================================================
+// Native function signature for Win32 GetModuleFileNameW
+typedef NativeGetModuleFileNameW = Uint32 Function(
+  IntPtr hModule,
+  Pointer<Uint16> lpFilename,
+  Uint32 nSize,
+);
+
+typedef DartGetModuleFileNameW = int Function(
+  int hModule,
+  Pointer<Uint16> lpFilename,
+  int nSize,
+);
+
+extension DynamicLibraryPathHelper on DynamicLibrary {
+  /// Dumps the loaded module path resolved by the OS kernel
+  String dumpPath() {
+    if (!Platform.isWindows) {
+      return 'dumpPath() currently implemented for Windows only';
+    }
+
+    // Load kernel32 to query module filename from OS handle
+    final DynamicLibrary kernel32 = DynamicLibrary.open('kernel32.dll');
+    final DartGetModuleFileNameW getModuleFileName = kernel32.lookupFunction<NativeGetModuleFileNameW, DartGetModuleFileNameW>(
+      'GetModuleFileNameW',
+    );
+
+    // Allocate 32768 words (Uint16) for wide character path buffer
+    const int maxPathLength = 32768;
+    final Pointer<Uint16> buffer = calloc<Uint16>(maxPathLength);
+
+    try {
+      final int length = getModuleFileName(handle.address, buffer, maxPathLength);
+      if (length == 0) {
+        return 'Unknown (Failed to query GetModuleFileNameW)';
+      }
+
+      // Cast Pointer<Uint16> to Pointer<Utf16> for Dart string conversion
+      return buffer.cast<Utf16>().toDartString();
+    } finally {
+      calloc.free(buffer);
+    }
+  }
+}
+
+typedef NativeEzDbGetIndexKey = Int32 Function(
+  Uint64 h,
+  Uint32 tagId,
+  Pointer<Utf8> tagName,
+  Pointer<Uint8> outBuf,
+  Uint32 outBufLen,
+);
+typedef EzDbGetIndexKey = int Function(
+  int h,
+  int tagId,
+  Pointer<Utf8> tagName,
+  Pointer<Uint8> outBuf,
+  int outBufLen,
+);
 
 typedef NativeEzDbGetTags = Pointer<EzTagMap> Function(Uint64 h);
 typedef EzDbGetTags = Pointer<EzTagMap> Function(int h);
@@ -465,6 +523,7 @@ class EzDB {
   late double Function() _ezCoreGetProgress;
   late int Function(Pointer<Void>, int) _ezDbVerifySchema;
   late int Function(int, Pointer<Utf8>, int, Pointer<Utf8>) _ezDbGetFieldNames;
+  late EzDbGetIndexKey _ezDbGetIndexKey;
 
   // --- Group E: Event Observation and State Monitoring ---
   late void Function(Pointer<NativeFunction<EzStateObserverNative>>) _ezSetStateObserver;
@@ -496,7 +555,10 @@ class EzDB {
     _lib = Platform.isWindows
         ? DynamicLibrary.open('ez_dbengine.dll')
         : (Platform.isAndroid || Platform.isLinux ? DynamicLibrary.open('libez_dbengine.so') : DynamicLibrary.process());
-
+    // Dump the physical path resolved by Windows loader
+    ezOutput('====================================================');
+    ezOutput('[DEBUG] Resolved DLL Physical Path: ${_lib.dumpPath()}');
+    ezOutput('====================================================');
     _initFunctions();
   }
 
@@ -579,6 +641,7 @@ class EzDB {
     _ezDbRecall = _lib.lookupFunction<Int32 Function(Uint64, Uint64), int Function(int, int)>('ez_db_recall');
 
     // Group D
+    _ezDbGetIndexKey = _lib.lookupFunction<NativeEzDbGetIndexKey, EzDbGetIndexKey>('ez_db_get_index_key');
     _ezCoreGetProgress = () => 0.0;
     _ezDbVerifySchema = (wa, expected) => 0;
     _ezDbGetFieldNames = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Uint32, Pointer<Utf8>),
@@ -937,21 +1000,32 @@ class EzDB {
     return lstFields;
   }
 
+  String getIndexKey(int handle, {int tagId = 0, String tagName = '', int bufSize = 128}) {
+    if (handle == 0 || bufSize <= 0) return '';
+    return using((arena) {
+      final outBuf = arena<Uint8>(bufSize);
+      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
+      final status = _ezDbGetIndexKey(handle, tagId, tagPtr, outBuf, bufSize);
+      if (status == 0) {
+        final bytes = outBuf.asTypedList(bufSize);
+        int len = bytes.indexOf(0);
+        if (len < 0) len = bufSize;
+        return utf8.decode(bytes.sublist(0, len), allowMalformed: true).trim();
+      }
+      return '';
+    });
+  }
+
   /// Retrieves active WorkArea EDX index tags directly as List<EzTag>
   List<EzTag> getTags(int handle) {
     if (handle == 0) return <EzTag>[];
-
     final Pointer<EzTagMap> ptrTags = _ezDbGetTags(handle);
     if (ptrTags == nullptr) return <EzTag>[];
 
-    final List<EzField> lstFields = getFdt(handle);
     final List<EzTag> lstTags = <EzTag>[];
 
-    // Iterate through fixed 8 inline tag slots in Header Page 0
     for (int i = 0; i < 8; i++) {
       final EzTagMap tagNode = ptrTags[i];
-
-      // Extract tag_name string
       final List<int> nameBytes = <int>[];
       for (int j = 0; j < 64; j++) {
         if (tagNode.tagName[j] == 0) break;
@@ -959,30 +1033,22 @@ class EzDB {
       }
 
       final String strTagName = utf8.decode(nameBytes, allowMalformed: true).trim();
-      if (strTagName.isEmpty) continue; // Skip unassigned tag slots
+      if (strTagName.isEmpty) continue;
 
-      // Reconstruct composite key expression (e.g. CODE+NAME) using field_offsets[u32]
-      final List<String> exprFields = <String>[];
-      for (int f = 0; f < tagNode.fieldCount && f < 8; f++) {
-        final int u32Offset = tagNode.fieldOffsets[f];
-
-        // Match against FDT field offsets directly
-        for (final field in lstFields) {
-          if (field.offset == u32Offset) {
-            exprFields.add(field.name);
-            break;
-          }
-        }
+      final int slotId = i + 1;
+      // 🌟 direct call Core apo to get index key /Expression
+      String resolvedExpr = getIndexKey(handle, tagId: slotId, tagName: strTagName);
+      if (resolvedExpr.isEmpty) {
+        resolvedExpr = strTagName;
       }
 
       lstTags.add(EzTag(
         name: strTagName,
-        expression: exprFields.join('+'),
+        expression: resolvedExpr,
         isUnique: tagNode.isUnique == 1,
         fieldCount: tagNode.fieldCount,
       ));
     }
-
     return lstTags;
   }
 
