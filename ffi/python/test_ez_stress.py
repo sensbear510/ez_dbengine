@@ -85,13 +85,13 @@ def dump_daily_record(rec: DailyRecord):
     print(f"[DAILY_RECORD] Date: {rec.date} | Code: {rec.code} | Name: {rec.name} | Close: {rec.close}")
 
 
-def ez_append_worker(engine: EzDBEngine, handle: int, bucket: List[str], thread_id: int, metrics: list):
-    """Thread Worker: 無狀態原子 Append，共享 WorkArea Handle"""
+def ez_append_worker(engine: EzDBEngine, handle: int, bucket: List[bytes], thread_id: int, metrics: list):
+    # Thread Worker: Zero-encoding atomic append sharing WorkArea handle
     t_start = time.perf_counter()
     err_count = 0
 
-    for line in bucket:
-        st = engine.append(handle, line, delimiter=",")
+    for line_bytes in bucket:
+        st = engine.append_bytes(handle, line_bytes, 1, b",")
         if st != 0:
             err_count += 1
             print(f"[Worker {thread_id} Error] {engine.get_detailed_error(st)}", file=sys.stderr)
@@ -100,20 +100,19 @@ def ez_append_worker(engine: EzDBEngine, handle: int, bucket: List[str], thread_
     elapsed_ms = (t_end - t_start) * 1000.0
     metrics[thread_id] = (elapsed_ms, len(bucket), err_count)
 
-
 def run_4bucket_stress_test(engine: EzDBEngine, handle: int, csv_filename: str):
     if not os.path.exists(csv_filename):
         print(f"[ERROR] Cannot open CSV file: {csv_filename}")
         return
 
-    buckets: List[List[str]] = [[] for _ in range(NUM_THREADS)]
+    buckets: List[List[bytes]] = [[] for _ in range(NUM_THREADS)]
     print("=== [4-Bucket Stress] Parsing CSV and Distributing into Buckets ===")
     total_records = 0
 
-    with open(csv_filename, "r", encoding="utf-8") as f:
+    with open(csv_filename, "rb") as f:
         header = f.readline()
-        for line in f:
-            clean_line = line.strip()
+        for raw_line in f:
+            clean_line = raw_line.strip()
             if not clean_line:
                 continue
             buckets[total_records % NUM_THREADS].append(clean_line)
@@ -160,7 +159,6 @@ def run_4bucket_stress_test(engine: EzDBEngine, handle: int, csv_filename: str):
     commit_st = engine.commit(handle)
     if commit_st != 0:
         print(f"[WARN] Commit 回傳非零狀態: {engine.get_detailed_error(commit_st)}")
-
 
 def main():
     # 1. 壓測開始前徹底清除所有殘留資料庫檔案

@@ -13,6 +13,7 @@ library services;
 
 import 'dart:io';
 import 'dart:ffi';
+import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'ez_dbengine.dart';
 import '../toolbox/ez_output.dart';
@@ -776,4 +777,72 @@ class DbService {
     }
     return hRel;
   }
+
+  // =========================================================================
+  // 🚀 GROUP H: On-Demand BLOB & 4-Bit Vector Quantization
+  // =========================================================================
+
+  /// Primary on-demand BLOB reader by row_id, field name, and sidecar sequence
+  Uint8List? getBlobData({
+    required int rowId,
+    required String strFieldName,
+    int sequence = 0,
+    int maxBufSize = 4 * 1024 * 1024,
+    int? iHandle,
+  }) {
+    final int h = _resolveHandle(iHandle, 'getBlobData');
+    if (h == 0) return null;
+
+    return m_ezDb.getBlobData(
+      h,
+      rowId: rowId,
+      fieldName: strFieldName,
+      sequence: sequence,
+      maxBufSize: maxBufSize,
+    );
+  }
+
+  /// Compatibility helper for legacy callers passing EZ_BLOB_PTR descriptor values
+  Uint8List? getBlobDataByPtr({
+    required int blobOffset,
+    required int logicalLength,
+    required int physicalLength,
+    required int fileSequence,
+    int flags = 0,
+    int? iHandle,
+  }) {
+    final int h = _resolveHandle(iHandle, 'getBlobDataByPtr');
+    if (h == 0) return null;
+
+    return m_ezDb.getBlobDataByPtr(
+      h,
+      blobOffset: blobOffset,
+      logicalLength: logicalLength,
+      physicalLength: physicalLength,
+      fileSequence: fileSequence,
+      flags: flags,
+    );
+  }
+
+  /// Compresses a power-of-2 Float32List into 4-bit quantized bytes
+  ({Uint8List packed, double minVal, double maxVal})? quantCompressF32To4Bit(Float32List inVec) {
+    return m_ezDb.quantCompressF32To4Bit(inVec);
+  }
+
+  /// Decompresses 4-bit quantized bytes back into a Float32List
+  Float32List? quantDecompress4BitToF32(
+    Uint8List inPacked, {
+    required double minVal,
+    required double maxVal,
+    required int dim,
+  }) {
+    return m_ezDb.quantDecompress4BitToF32(
+      inPacked,
+      minVal: minVal,
+      maxVal: maxVal,
+      dim: dim,
+    );
+  }
+
+
 }

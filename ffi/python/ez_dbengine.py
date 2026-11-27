@@ -5,6 +5,7 @@ ez_dbengine.py - EDB 2.0 Python High-Concurrency FFI Stateless Singleton Driver
 import ctypes
 import os
 import platform
+import threading
 from typing import List, Dict, Optional, Tuple, Any
 
 # --- [1. 動態函式庫自動載入與跨平台路徑解析] ---
@@ -266,8 +267,24 @@ _lib.ez_db_zap.restype = ctypes.c_int32
 _lib.ez_db_commit.argtypes = [ctypes.c_uint64]
 _lib.ez_db_commit.restype = ctypes.c_int32
 
-_lib.ez_db_get_blob_data.argtypes = [ctypes.c_uint64, ctypes.POINTER(EZ_BLOB_PTR), ctypes.c_char_p, ctypes.c_uint32]
+_lib.ez_db_get_blob_data.argtypes = [
+    ctypes.c_uint64,
+    ctypes.c_uint64,
+    ctypes.c_char_p,
+    ctypes.c_uint32,
+    ctypes.c_void_p,
+    ctypes.c_uint32,
+    ctypes.POINTER(ctypes.c_uint32),
+]
 _lib.ez_db_get_blob_data.restype = ctypes.c_int32
+
+_lib.ez_db_get_blob_data_by_ptr.argtypes = [
+    ctypes.c_uint64,
+    ctypes.POINTER(EZ_BLOB_PTR),
+    ctypes.c_void_p,
+    ctypes.c_uint32,
+]
+_lib.ez_db_get_blob_data_by_ptr.restype = ctypes.c_int32
 
 # Group D: 索引維護
 _lib.ez_db_create_index.argtypes = [ctypes.c_uint64, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_bool]
@@ -348,12 +365,26 @@ _lib.ez_quant_decompress_4bit_f32.restype = ctypes.c_int32
 
 class EzDBEngine:
     _instance: Optional['EzDBEngine'] = None
-
+    _lock = threading.Lock()
+    _rec_size_cache: Dict[int, int] = {}
+    # =========================================================================
+    # Ultra-Fast Zero-Overhead Hot-Path Methods (EzDBEngine)
+    # =========================================================================
+    _COMMA_BYTES = b","
+    _PIPE_BYTES = b"|"
+    
+    # =========================================================================
+    # Transparent Zero-Allocation Hot-Path Methods (EzDBEngine)
+    # =========================================================================
     def __new__(cls):
         if cls._instance is None:
-            cls._instance = super(EzDBEngine, cls).__new__(cls)
+            with cls._lock:
+                if cls._instance is None:
+                    inst = super(EzDBEngine, cls).__new__(cls)
+                    inst._rec_size_cache = {}
+                    cls._instance = inst
         return cls._instance
-
+    
     @classmethod
     def get_instance(cls) -> 'EzDBEngine':
         return cls()
@@ -470,6 +501,14 @@ class EzDBEngine:
         return _lib.ez_db_record_count(handle)
 
     # --- Group C: 資料存取與原子更新 ---
+    def get_record_size(self, handle: int) -> int:
+        sz = self._rec_size_cache.get(handle)
+        if sz is None:
+            sz = _lib.ez_db_recsize(handle)
+            if sz > 0:
+                self._rec_size_cache[handle] = sz
+        return sz
+
     def get_record(self, handle: int, tag_id: int = 0, tag_name: Optional[str] = None, include_deleted: bool = False) -> Optional[bytes]:
         rec_size = self.get_record_size(handle)
         if rec_size <= 0:
@@ -493,15 +532,35 @@ class EzDBEngine:
             c_keys[i] = k.encode("utf-8")
         c_keys[len(key_values)] = None
         return _lib.ez_db_seek_by_tag_id_array(handle, tag_id, c_keys) == 0
+    
+    def append_bytes(self, handle: int, data_bytes: bytes, rec_count: int = 1, delim_bytes: bytes = b",") -> int:
+        # Zero-encoding hot path: passes pre-encoded UTF-8 bytes directly to C-Core
+        return _lib.ez_db_append(handle, data_bytes, rec_count, delim_bytes)
+    
+    def insert_bytes(self, handle: int, data_bytes: bytes, rec_count: int = 1, delim_bytes: bytes = b",") -> int:
+        # Zero-encoding hot path: passes pre-encoded UTF-8 bytes directly to C-Core
+        return _lib.ez_db_insert(handle, data_bytes, rec_count, delim_bytes)
 
     def append(self, handle: int, data: str, rec_count: int = 1, delimiter: str = ",") -> int:
-        return _lib.ez_db_append(handle, data.encode("utf-8"), rec_count, delimiter.encode("utf-8"))
-
+        # Python bytes objects are already null-terminated in CPython internals;
+        # passing bytes directly to ctypes.c_char_p extracts the raw pointer with zero copy.
+        delim_bytes = self._COMMA_BYTES if delimiter == "," else (
+            self._PIPE_BYTES if delimiter == "|" else delimiter.encode("utf-8")
+        )
+        return _lib.ez_db_append(handle, data.encode("utf-8"), rec_count, delim_bytes)
+    
+    
     def insert(self, handle: int, data: str, rec_count: int = 1, delimiter: str = ",") -> int:
-        return _lib.ez_db_insert(handle, data.encode("utf-8"), rec_count, delimiter.encode("utf-8"))
-
+        delim_bytes = self._COMMA_BYTES if delimiter == "," else (
+            self._PIPE_BYTES if delimiter == "|" else delimiter.encode("utf-8")
+        )
+        return _lib.ez_db_insert(handle, data.encode("utf-8"), rec_count, delim_bytes)
+    
     def row_replace(self, handle: int, row_id: int, data: str, delimiter: str = ",") -> int:
-        return _lib.ez_db_row_replace(handle, row_id, data.encode("utf-8"), delimiter.encode("utf-8"))
+        delim_bytes = self._COMMA_BYTES if delimiter == "," else (
+            self._PIPE_BYTES if delimiter == "|" else delimiter.encode("utf-8")
+        )
+        return _lib.ez_db_row_replace(handle, row_id, data.encode("utf-8"), delim_bytes)
 
     def replace(self, handle: int, row_id: int, field_name: str, val: bytes) -> int:
         return _lib.ez_db_replace(handle, row_id, field_name.encode("utf-8"), ctypes.cast(val, ctypes.c_void_p))
@@ -524,6 +583,49 @@ class EzDBEngine:
 
     def commit(self, handle: int) -> int:
         return _lib.ez_db_commit(handle)
+    
+    def get_blob_data(
+        self,
+        handle: int,
+        row_id: int,
+        field_name: str,
+        sequence: int = 0,
+        max_buf_size: int = 4 * 1024 * 1024,
+    ) -> Optional[bytes]:
+        if not handle or row_id <= 0 or not field_name or max_buf_size <= 0:
+            return None
+
+        out_buf = ctypes.create_string_buffer(max_buf_size)
+        out_actual_len = ctypes.c_uint32(0)
+
+        status = _lib.ez_db_get_blob_data(
+            handle,
+            row_id,
+            field_name.encode("utf-8"),
+            sequence,
+            ctypes.cast(out_buf, ctypes.c_void_p),
+            max_buf_size,
+            ctypes.byref(out_actual_len),
+        )
+
+        if status != 0:
+            return None
+
+        actual_len = out_actual_len.value
+        return out_buf.raw[:actual_len] if actual_len > 0 else b""
+
+    def get_blob_data_by_ptr(self, handle: int, blob_ptr: EZ_BLOB_PTR) -> Optional[bytes]:
+        if not handle or blob_ptr.logical_length <= 0:
+            return None
+
+        out_buf = ctypes.create_string_buffer(blob_ptr.logical_length)
+        status = _lib.ez_db_get_blob_data_by_ptr(
+            handle,
+            ctypes.byref(blob_ptr),
+            ctypes.cast(out_buf, ctypes.c_void_p),
+            blob_ptr.logical_length,
+        )
+        return out_buf.raw if status == 0 else None    
 
     # --- Group D: 索引維護 ---
     def create_index(self, handle: int, tag_name: str, fields_expr: str, is_unique: bool = True) -> int:

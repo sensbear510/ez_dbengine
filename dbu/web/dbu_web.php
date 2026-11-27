@@ -604,7 +604,7 @@ if (isset($_GET['api'])) {
         }
 
         // ---------------------------------------------------------------------
-        // Create or Alter EBF Schema & Inline Index Tags
+        // Create or Alter EBF Schema & Inline Index Tags (Atomic Transaction Guard)
         // ---------------------------------------------------------------------        
         if ($api === 'save_schema') {
             $isAlter = !empty($_POST['is_alter']);
@@ -663,7 +663,7 @@ if (isset($_GET['api'])) {
                 }
             } else {
                 // =============================================================
-                // ALTER MODE: Selectively update FDT schema and rebuild EDX tags
+                // ALTER MODE: Atomic two-phase commit schema and index alteration
                 // =============================================================
                 $regEntry = WorkAreaRegistry::get($targetPath);
                 $handle = $regEntry ? ($regEntry['handle'] ?? 0) : 0;
@@ -674,6 +674,16 @@ if (isset($_GET['api'])) {
                 if ($handle === 0) {
                     throw new Exception("Unable to mount WorkArea handle for file: " . basename($targetPath));
                 }
+
+                $dbName = pathinfo($targetPath, PATHINFO_FILENAME);
+                $dir = dirname($targetPath);
+
+                // Generate numerical timestamp token for isolated staging
+                $tsToken = date('YmdHis') . '_' . sprintf('%04d', (int)((microtime(true) - floor(microtime(true))) * 10000));
+                
+                // Track exact file staging registries for targeted cleanup or rollback
+                $stagedEbfBackup = null;
+                $stagedEdxBackups = [];
 
                 // --- Step 1: Detect physical field differences safely ---
                 $cachedFields = $engine->getFdt($handle);
@@ -691,13 +701,37 @@ if (isset($_GET['api'])) {
                     }
                 }
 
+                // --- Step 2: Atomic Alter for Physical EBF Structure ---
                 if ($isFdtChanged) {
                     if (method_exists($engine, 'alter')) {
-                        $engine->alter($targetPath, $schema, $handle);
+                        // Flush & close handle to release Windows physical file locks
+                        $engine->commit($handle);
+                        $engine->close($handle);
+
+                        $ebfStageFile = $targetPath . '.' . $tsToken . '.ebf_tmp';
+                        if (!copy($targetPath, $ebfStageFile)) {
+                            throw new Exception("Failed to create pre-alter staging backup: {$ebfStageFile}");
+                        }
+                        $stagedEbfBackup = $ebfStageFile;
+
+                        // Re-open handle and perform physical table structure alter
+                        $handle = $engine->use($targetPath);
+                        try {
+                            $st = $engine->alter($targetPath, $schema, $handle);
+                            if ($st !== 0) {
+                                throw new Exception("Physical alter operation failed: " . EzDBEngine::getDetailedError($st));
+                            }
+                        } catch (\Throwable $alterErr) {
+                            // Rollback EBF from staging backup immediately on failure
+                            $engine->close($handle);
+                            @copy($stagedEbfBackup, $targetPath);
+                            @unlink($stagedEbfBackup);
+                            throw new Exception("EBF Alter Aborted & Rolled Back: " . $alterErr->getMessage());
+                        }
                     }
                 }
 
-                // --- Step 2: Categorize tags into Add, Mutate, and Delete ---
+                // --- Step 3: Categorize tags into Add, Mutate, and Delete ---
                 $ffi = EzDBEngine::getFFI();
                 $cTags = $ffi->ez_db_get_tags($handle);
                 if ($cTags === null) {
@@ -707,7 +741,7 @@ if (isset($_GET['api'])) {
                 $tagsToRebuild = [];
                 $tagsToDelete  = [];
 
-                // 2.1 Retrieve currently active tags in Page 0 Header
+                // 3.1 Retrieve currently active tags in Page 0 Header
                 $currentMountedTags = [];
                 for ($s = 0; $s < 8; $s++) {
                     $rawName = '';
@@ -719,7 +753,7 @@ if (isset($_GET['api'])) {
                     }
                 }
 
-                // 2.2 Identify Mutated or Newly Added tags
+                // 3.2 Identify Mutated or Newly Added tags
                 $incomingTagNames = [];
                 if (!empty($indexesArr)) {
                     foreach ($indexesArr as $idx) {
@@ -763,7 +797,7 @@ if (isset($_GET['api'])) {
                     }
                 }
 
-                // 2.3 Identify Deleted tags
+                // 3.3 Identify Deleted tags and zero out Header slots in-memory
                 foreach ($currentMountedTags as $s => $mName) {
                     if (!in_array(strtoupper($mName), $incomingTagNames)) {
                         $tagsToDelete[] = [
@@ -780,79 +814,112 @@ if (isset($_GET['api'])) {
                     }
                 }
 
+                // Flush updated Page 0 Header to disk
                 if (!empty($tagsToRebuild) || !empty($tagsToDelete)) {
                     $engine->commit($handle);
                 }
 
-                // --- Step 3: Close WorkArea to safely unlock physical file handles ---
+                // Unlock handles before file system manipulation
                 $engine->close($handle);
 
-                $dbName = pathinfo($targetPath, PATHINFO_FILENAME);
-                $dir = dirname($targetPath);
-
-                // Staging map to track backup files for atomic rollback
-                $stagedBackups = [];
-
+                // --- Step 4: Stage Existing EDX Files Before Mutating ---
                 try {
-                    // 3.1 Safely stage/backup existing EDX files before attempting rebuild
                     foreach ($tagsToRebuild as $item) {
                         if (!$item['is_new']) {
                             $edxFile = $dir . DIRECTORY_SEPARATOR . "{$dbName}_{$item['name']}.edx";
-                            $bakFile = $dir . DIRECTORY_SEPARATOR . "{$dbName}_{$item['name']}.edx.bak";
+                            $edxStageFile = $dir . DIRECTORY_SEPARATOR . "{$dbName}_{$item['name']}." . $tsToken . ".edx_tmp";
                             if (file_exists($edxFile)) {
-                                // Rename to backup instead of unlinking directly
-                                if (rename($edxFile, $bakFile)) {
-                                    $stagedBackups[$edxFile] = $bakFile;
+                                if (rename($edxFile, $edxStageFile)) {
+                                    $stagedEdxBackups[$edxFile] = $edxStageFile;
                                 }
                             }
                         }
                     }
 
-                    // --- Step 4: Re-open WorkArea and execute createIndex ---
-                    if (!empty($tagsToRebuild)) {
-                        $rebuildHandle = $engine->use($targetPath);
-                        if ($rebuildHandle <= 0) {
-                            throw new Exception("Unable to re-mount WorkArea for index generation.");
-                        }
+                    // --- Step 5: Execute createIndex & Validate Header Consistency ---
+                    $rebuildHandle = $engine->use($targetPath);
+                    if ($rebuildHandle <= 0) {
+                        throw new Exception("Unable to re-mount WorkArea for index verification.");
+                    }
 
+                    if (!empty($tagsToRebuild)) {
                         foreach ($tagsToRebuild as $item) {
                             $st = $engine->createIndex($item['name'], $item['expr'], $item['unique'], $rebuildHandle);
                             if ($st !== 0) {
-                                $engine->close($rebuildHandle);
                                 throw new Exception("Failed to build index [{$item['name']}]: " . EzDBEngine::getDetailedError($st));
                             }
                         }
-
                         $engine->commit($rebuildHandle);
-                        $engine->close($rebuildHandle);
                     }
 
-                    // --- Step 5: Success Commit - Clean up staged backups and unlink explicitly deleted tags ---
-                    foreach ($stagedBackups as $origFile => $bakFile) {
-                        if (file_exists($bakFile)) {
-                            @unlink($bakFile);
+                    // --- Verification Gate: Confirm Header TAG_INFO strictly purged deleted tags ---
+                    $committedTags = $ffi->ez_db_get_tags($rebuildHandle);
+                    $activeHeaderTagNames = [];
+                    for ($s = 0; $s < 8; $s++) {
+                        $rawName = '';
+                        for ($k = 0; $k < 64 && $committedTags[$s]->tag_name[$k] !== "\0"; $k++) {
+                            $rawName .= $committedTags[$s]->tag_name[$k];
+                        }
+                        if ($rawName !== '') {
+                            $activeHeaderTagNames[] = strtoupper($rawName);
                         }
                     }
 
                     foreach ($tagsToDelete as $item) {
-                        $delFile = $dir . DIRECTORY_SEPARATOR . "{$dbName}_{$item['name']}.edx";
-                        if (file_exists($delFile)) {
-                            @unlink($delFile);
+                        if (in_array(strtoupper($item['name']), $activeHeaderTagNames)) {
+                            throw new Exception("Header TAG_INFO failed to clear tag [{$item['name']}]. Transaction aborted.");
                         }
                     }
 
-                } catch (\Throwable $e) {
-                    // --- Step 6: Atomic Rollback - Restore backups on failure ---
-                    foreach ($stagedBackups as $origFile => $bakFile) {
-                        if (file_exists($bakFile)) {
-                            @rename($bakFile, $origFile);
+                    // Release handle locks to safely unlink deleted index files
+                    $engine->close($rebuildHandle);
+                    $rebuildHandle = 0;
+
+                    // Physical deletion of unlinked EDX files
+                    foreach ($tagsToDelete as $item) {
+                        $delFile = $dir . DIRECTORY_SEPARATOR . "{$dbName}_{$item['name']}.edx";
+                        if (file_exists($delFile)) {
+                            if (!@unlink($delFile)) {
+                                throw new Exception("Failed to physically unlink deleted index file: {$delFile}");
+                            }
                         }
                     }
-                    throw new Exception("Atomic Index Rebuild Aborted: " . $e->getMessage());
+
+                    // --- Step 6: Verified Success Commit - Clean up exact staged temporary files ---
+                    if ($stagedEbfBackup && file_exists($stagedEbfBackup)) {
+                        @unlink($stagedEbfBackup);
+                    }
+
+                    foreach ($stagedEdxBackups as $origFile => $tmpFile) {
+                        if (file_exists($tmpFile)) {
+                            @unlink($tmpFile);
+                        }
+                    }
+
+                } catch (\Throwable $transEx) {
+                    // --- Step 7: Atomic Rollback on Any Failure ---
+                    if (isset($rebuildHandle) && $rebuildHandle > 0) {
+                        $engine->close($rebuildHandle);
+                    }
+
+                    // Restore EBF from staging if altered
+                    if ($stagedEbfBackup && file_exists($stagedEbfBackup)) {
+                        @copy($stagedEbfBackup, $targetPath);
+                        @unlink($stagedEbfBackup);
+                    }
+
+                    // Restore all staged EDX files to their original paths
+                    foreach ($stagedEdxBackups as $origFile => $tmpFile) {
+                        if (file_exists($tmpFile)) {
+                            @rename($tmpFile, $origFile);
+                        }
+                    }
+
+                    throw new Exception("Atomic Schema Alteration Failed: " . $transEx->getMessage());
                 }
             }
 
-            // Flush registry cache entry for modified file
+            // Invalidate WorkAreaRegistry cache for the target file
             WorkAreaRegistry::remove($targetPath);
 
             echo json_encode([
@@ -1501,7 +1568,8 @@ if (isset($_GET['api'])) {
                 <div class="dropdown-item" onclick="openFileExplorer()"><span>Open EBF</span><span class="item-key">Ctrl+O</span></div>
                 <div class="dropdown-item" onclick="saveCurrentTab()"><span>Save</span><span class="item-key">Ctrl+S</span></div>
                 <div class="dropdown-item" onclick="saveAllTabs()"><span>Save All</span><span class="item-key">Ctrl+Alt+S</span></div>
-                <div class="dropdown-item" onclick="closeCurrentTab()"><span>Close Tab</span><span class="item-key">Ctrl+F4</span></div>
+                <div class="dropdown-item" onclick="closeCurrentTab()"><span>Close EBF</span><span class="item-key">Ctrl+F4</span></div>
+                <div class="dropdown-item" onclick="closeAllTabs()"><span>Close All EBF</span><span class="item-key">Ctrl+Alt+F4</span></div>
                 <div class="dropdown-divider"></div>
                 <div class="dropdown-item" onclick="toggleDrawer('relation')"><span>Save Relation</span></div>
                 <div class="dropdown-item" onclick="toggleDrawer('relation')"><span>Load Relation</span></div>
@@ -1879,21 +1947,8 @@ if (isset($_GET['api'])) {
             if (currentPath) {
                 openEbf(currentPath);
             } else {
-                document.getElementById('tabBar').style.display = 'none';
-                document.getElementById('toolboxBar').style.display = 'none';
-                document.getElementById('emptyPlaceholder').style.display = 'flex';
-                document.getElementById('virtualScroller').style.display = 'none';
-                document.getElementById('anchorFileName').innerText = 'No Table Ope...';
-                document.getElementById('slotRibbon').innerHTML = '<div style="font-size: 11px; color: #555; margin-left: 10px;">No EDX Index Attached</div>';
-                document.getElementById('stFile').innerText = 'READY';
-                ['stSeparator', 'stRec', 'stBof', 'stEof', 'stMode', 'stDel'].forEach(id => {
-                    document.getElementById(id).style.display = 'none';
-                });
-                closeDrawer();
-                clearDataBuffer();
-                updateCommandEnablement(false);
-                const scCluster = document.getElementById('stShortcutCluster');
-                if (scCluster) scCluster.style.display = 'none';
+                // Clean up to completely idle state (Figure 3)
+                resetWorkAreaToIdle();
             }
         } else {
             renderTabs();
@@ -1902,6 +1957,42 @@ if (isset($_GET['api'])) {
 
     function closeCurrentTab() { if (currentPath) closeTab(currentPath); }
 
+    function closeAllTabs() {
+        openedTabs = [];
+        currentPath = '';
+        resetWorkAreaToIdle();
+    }
+
+    // Unified helper to reset UI strictly to Figure 3 idle state
+    function resetWorkAreaToIdle() {
+        currentPath = '';
+        currentFields = [];
+        currentTags = [];
+        currentTagId = 0;
+        totalRecords = 0;
+
+        document.getElementById('tabBar').style.display = 'none';
+        document.getElementById('toolboxBar').style.display = 'none';
+        document.getElementById('emptyPlaceholder').style.display = 'flex';
+        document.getElementById('virtualScroller').style.display = 'none';
+        document.getElementById('anchorFileName').innerText = 'No Table Ope...';
+        document.getElementById('slotRibbon').innerHTML = '<div style="font-size: 11px; color: #555; margin-left: 10px;">No EDX Index Attached</div>';
+        document.getElementById('stFile').innerText = 'READY';
+
+        ['stSeparator', 'stRec', 'stBof', 'stEof', 'stMode', 'stDel'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.style.display = 'none';
+        });
+
+        closeDrawer();
+        clearDataBuffer();
+        updateIndexSlotMenu();
+        updateCommandEnablement(false);
+
+        const scCluster = document.getElementById('stShortcutCluster');
+        if (scCluster) scCluster.style.display = 'none';
+    }
+
     // =========================================================================
     // 2. EDX Active Slots Ribbon & Index Order Switching
     // =========================================================================
@@ -1909,12 +2000,20 @@ if (isset($_GET['api'])) {
         const ribbon = document.getElementById('slotRibbon');
         ribbon.innerHTML = '';
 
+        // Guard: If no EBF is actively loaded, display default idle placeholder
+        if (!currentPath) {
+            ribbon.innerHTML = '<div style="font-size: 11px; color: #555; margin-left: 10px;">No EDX Index Attached</div>';
+            return;
+        }
+
+        // 1. Natural Physical Track (Only render when an active EBF is mounted)
         const natCard = document.createElement('div');
         natCard.className = `slot-card ${currentTagId === 0 ? 'active' : ''}`;
         natCard.onclick = () => switchSlot(0);
         natCard.innerHTML = `<div class="slot-card-header"><span>Natural</span><span>★</span></div><div class="slot-card-expr">Physical Track</div>`;
         ribbon.appendChild(natCard);
 
+        // 2. Render Active Mounted Tags
         if (tags && tags.length > 0) {
             tags.forEach(tg => {
                 const slotNum = tg.slot;
@@ -2373,13 +2472,18 @@ if (isset($_GET['api'])) {
         if (!container) return;
         container.innerHTML = '';
 
+        // Strict Check: Menu items depend purely on the currently active EBF
+        const hasActiveEbf = Boolean(currentPath && openedTabs.includes(currentPath));
+        const activeTags = hasActiveEbf ? (currentTags || []) : [];
+
         for (let i = 1; i <= 8; i++) {
-            const tg = currentTags.find(t => t.slot === i);
+            // Resolve tag exclusively from active EBF's dynamic metadata
+            const tg = activeTags.find(t => t.slot === i);
             const isAvailable = Boolean(tg);
             const isSelected = (currentTagId === i);
             
             const div = document.createElement('div');
-            div.className = 'dropdown-item';
+            div.className = 'dropdown-item' + (!isAvailable ? ' disabled' : '');
             
             if (!isAvailable) {
                 div.style.opacity = '0.35';
@@ -2426,15 +2530,21 @@ if (isset($_GET['api'])) {
         const rows = document.querySelectorAll('#tblSchemaIndexes tbody tr');
         const list = [];
         rows.forEach(tr => {
-            const tagEl  = tr.querySelector('.si-tag');
-            const exprEl = tr.querySelector('.si-expr');
-            const uniqEl = tr.querySelector('.si-unique');
-            if (tagEl && tagEl.value.trim() !== '') {
-                list.push({
-                    name:   tagEl.value.trim().toLowerCase(),
-                    expr:   exprEl ? exprEl.value.trim().toLowerCase() : '',
-                    unique: uniqEl ? Boolean(uniqEl.checked) : false
-                });
+            const delCb = tr.querySelector('.si-del');
+            const isMarkedDelete = delCb ? delCb.checked : false;
+
+            // Ignore rows marked for deletion during dirty snapshot comparison
+            if (!isMarkedDelete) {
+                const tagEl  = tr.querySelector('.si-tag');
+                const exprEl = tr.querySelector('.si-expr');
+                const uniqEl = tr.querySelector('.si-unique');
+                if (tagEl && tagEl.value.trim() !== '') {
+                    list.push({
+                        name:   tagEl.value.trim().toLowerCase(),
+                        expr:   exprEl ? exprEl.value.trim().toLowerCase() : '',
+                        unique: uniqEl ? Boolean(uniqEl.checked) : false
+                    });
+                }
             }
         });
         return list;
@@ -2581,9 +2691,26 @@ if (isset($_GET['api'])) {
             <td><input type="text" class="si-tag" value="${tag}" style="width:100%; background:#000; color:#fff; border:1px solid #444; padding:3px;" /></td>
             <td><input type="text" class="si-expr" value="${expr}" style="width:100%; background:#000; color:#fff; border:1px solid #444; padding:3px;" /></td>
             <td style="text-align:center;"><input type="checkbox" class="si-unique" ${unique ? 'checked' : ''} /></td>
-            <td style="text-align:center;"><span style="color:red; cursor:pointer;" onclick="this.closest('tr').remove()">🗑️</span></td>
+            <td style="text-align:center;"><input type="checkbox" class="si-del" onchange="toggleTagRowDelState(this)" /></td>
         `;
         tbody.appendChild(tr);
+    }  
+
+    // Disable/Enable row inputs based on Del checkbox state
+    function toggleTagRowDelState(delCb) {
+        const tr = delCb.closest('tr');
+        const isDel = delCb.checked;
+        const tagInput = tr.querySelector('.si-tag');
+        const exprInput = tr.querySelector('.si-expr');
+        const uniqCb = tr.querySelector('.si-unique');
+
+        [tagInput, exprInput, uniqCb].forEach(el => {
+            if (el) {
+                el.disabled = isDel;
+                el.style.opacity = isDel ? '0.35' : '1.0';
+                el.style.cursor = isDel ? 'not-allowed' : 'auto';
+            }
+        });
     }
 
     function loadSchemaFromFile(path) {
@@ -2609,23 +2736,71 @@ if (isset($_GET['api'])) {
         const path = document.getElementById('txtSchemaEbfPath').value.trim();
         if (!path) return showToast('Validation Error', 'Please specify database physical path.', 'error');
 
+        // 1. Collect valid schema fields and record valid field names
         const fields = [];
+        const validFieldNames = new Set();
         document.querySelectorAll('#tblSchemaFields tbody tr').forEach(tr => {
-            fields.push({
-                name: tr.querySelector('.sf-name').value.trim(),
-                type: tr.querySelector('.sf-type').value,
-                len: parseInt(tr.querySelector('.sf-len').value) || 10
-            });
+            const name = tr.querySelector('.sf-name').value.trim();
+            if (name) {
+                fields.push({
+                    name: name,
+                    type: tr.querySelector('.sf-type').value,
+                    len: parseInt(tr.querySelector('.sf-len').value) || 10
+                });
+                validFieldNames.add(name.toLowerCase());
+            }
         });
 
+        if (fields.length === 0) {
+            return showToast('Validation Error', 'At least one field definition is required.', 'error');
+        }
+
+        // 2. Collect index tags (Strictly ignore rows where Del checkbox is checked)
         const indexes = [];
+        let validationError = null;
+
         document.querySelectorAll('#tblSchemaIndexes tbody tr').forEach(tr => {
-            indexes.push({
-                name: tr.querySelector('.si-tag').value.trim(),
-                expr: tr.querySelector('.si-expr').value.trim(),
-                unique: tr.querySelector('.si-unique').checked
-            });
+            if (validationError) return;
+
+            const delCb = tr.querySelector('.si-del');
+            const isMarkedDelete = delCb ? delCb.checked : false;
+
+            // Only collect tags that are NOT marked for deletion
+            if (!isMarkedDelete) {
+                const tagEl = tr.querySelector('.si-tag');
+                const exprEl = tr.querySelector('.si-expr');
+                const uniqEl = tr.querySelector('.si-unique');
+                const tagName = tagEl ? tagEl.value.trim() : '';
+                const expr = exprEl ? exprEl.value.trim() : '';
+
+                if (tagName !== '') {
+                    // Tokenize expression components by '+' to verify field dependency
+                    const tokens = expr.split('+').map(t => t.trim().toLowerCase()).filter(t => t !== '');
+                    if (tokens.length === 0) {
+                        validationError = `Index [${tagName}] expression cannot be empty.`;
+                        return;
+                    }
+
+                    // Verify each token exists in the active field schema
+                    for (let token of tokens) {
+                        if (!validFieldNames.has(token)) {
+                            validationError = `Index [${tagName}] references non-existent field: [${token}].`;
+                            return;
+                        }
+                    }
+
+                    indexes.push({
+                        name: tagName,
+                        expr: expr,
+                        unique: uniqEl ? uniqEl.checked : false
+                    });
+                }
+            }
         });
+
+        if (validationError) {
+            return showToast('Schema Dependency Error', validationError, 'error', 6000);
+        }
 
         postApi('save_schema', {
             is_alter: isSchemaAlterMode ? 1 : 0,
@@ -2776,11 +2951,24 @@ if (isset($_GET['api'])) {
     // 8. Global Keyboard Shortcuts Listener
     // =========================================================================
     window.addEventListener('keydown', (e) => {
+
+        // Universal shortcuts (Work even if activeTool is open or table is idle)
+        if (e.ctrlKey && e.altKey && (e.key === 'F4' || e.key === 'f4')) {
+            e.preventDefault();
+            closeAllTabs();
+            return;
+        }
+        if (e.ctrlKey && (e.key === 'F4' || e.key === 'f4')) {
+            e.preventDefault();
+            closeCurrentTab();
+            return;
+        }
+
         if (!isFfiAvailable) {
             if (e.key !== 'F5' && !(e.ctrlKey && e.key.toLowerCase() === 'r')) {
                 e.preventDefault();
                 e.stopPropagation();
-            }
+            } 
             return;
         }
 
@@ -2850,7 +3038,12 @@ if (isset($_GET['api'])) {
             e.preventDefault(); activateLocate();
         } else if (e.altKey && e.key >= '1' && e.key <= '8') {
             e.preventDefault();
-            switchSlot(parseInt(e.key));
+            // Guard: Only switch slot if there is an active EBF and the target slot exists in activeTags
+            const targetSlot = parseInt(e.key);
+            if (!currentPath || !currentTags.some(t => t.slot === targetSlot)) {
+                return;
+            }
+            switchSlot(targetSlot);
         }
     });
 

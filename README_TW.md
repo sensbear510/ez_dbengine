@@ -1,5 +1,5 @@
 
-# ez_engine 0.9 🚀
+# ez_dbengine 0.9 🚀
 
 ![Language](https://img.shields.io/badge/Language-C%2F%2B%2B-blue.svg)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android%20%7C%20macOS-lightgrey.svg)
@@ -7,7 +7,8 @@
 ![FFI Support](https://img.shields.io/badge/FFI-C%2B%2B%20%7C%20C%23%20%7C%20Rust%20%7C%20Python%20%7C%20Node.js%20%7C%20PHP%20%7C%20Flutter-brightgreen.svg)
 
 
-**ez_engine** 是一個輕量、高效能的資料庫操作套件 使用 C 語言打造，專為極致 I/O 效能與跨平台 FFI,Python  (如 Flutter/Dart,Python...) 整合 對於 Edge 端的 AI 資料處理或高併發多工多緒 無鎖的後端資料皆可適用 而設計。
+**ez_dbengine** 建構於高併發、高效能的架構之上，透過無鎖（Lock-free）原子操作與作業系統原生非同步 I/O（io_uring / IOCP），充分發揮硬體頻寬的極致效能。
+
 
 本專案的核心目標，是採用直覺、方便的資料庫操作哲學帶入現代 AI 應用中。我們保留了資料處理常用的邏輯語義，同時在底層替換了現代化的自定義索引結構與高併發 I/O 與多工多執行緒模型，徹底解決了傳統桌面資料庫的歷史痛點。
 

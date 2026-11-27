@@ -152,6 +152,25 @@ class RlViewDesc {
 // 🚀 [2. Physical Struct Alignment: Aligned with ez_def.h / ez_relation_mgr.h]
 // =====================================================================
 
+/// Matches C `EZ_BLOB_PTR` (24 Bytes Dual-Rail Pointer)
+@Packed(1)
+sealed class EzBlobPtr extends Struct {
+  @Uint64()
+  external int blobOffset; // u64 blob_offset
+
+  @Uint32()
+  external int logicalLength; // u32 logical_length
+
+  @Uint32()
+  external int physicalLength; // u32 physical_length
+
+  @Uint32()
+  external int fileSequence; // u32 file_sequence
+
+  @Uint32()
+  external int flags; // u32 flags
+}
+
 /// Matches C `EZ_TAG_INFO` struct with 1-byte packed alignment
 @Packed(1)
 sealed class EzTagMap extends Struct {
@@ -408,6 +427,69 @@ typedef EzRlLoadViewFile = int Function(Pointer<Utf8> erlPath, Pointer<Uint64> h
 typedef EzStateObserverNative = Void Function(Uint32 slot, Uint32 event, Uint64 offset, Uint32 len, Pointer<Void> buffer);
 typedef EzStateObserverDart = void Function(int slot, int event, int offset, int len, Pointer<Void> buffer);
 
+// BLOB & TurboQuants 4-Bit Quantization Native Signatures
+typedef NativeEzDbGetBlobData = Int32 Function(
+  Uint64 h,
+  Uint64 rowId,
+  Pointer<Utf8> fieldname,
+  Uint32 sequence,
+  Pointer<Void> outBuf,
+  Uint32 outBufSize,
+  Pointer<Uint32> outActualLen,
+);
+typedef EzDbGetBlobData = int Function(
+  int h,
+  int rowId,
+  Pointer<Utf8> fieldname,
+  int sequence,
+  Pointer<Void> outBuf,
+  int outBufSize,
+  Pointer<Uint32> outActualLen,
+);
+
+typedef NativeEzDbGetBlobDataByPtr = Int32 Function(
+  Uint64 h,
+  Pointer<EzBlobPtr> blobPtr,
+  Pointer<Void> outBuf,
+  Uint32 outBufSize,
+);
+typedef EzDbGetBlobDataByPtr = int Function(
+  int h,
+  Pointer<EzBlobPtr> blobPtr,
+  Pointer<Void> outBuf,
+  int outBufSize,
+);
+
+typedef NativeEzQuantCompressF324Bit = Int32 Function(
+  Pointer<Float> inVec,
+  Uint32 dim,
+  Pointer<Uint8> outPacked,
+  Pointer<Float> outMin,
+  Pointer<Float> outMax,
+);
+typedef EzQuantCompressF324Bit = int Function(
+  Pointer<Float> inVec,
+  int dim,
+  Pointer<Uint8> outPacked,
+  Pointer<Float> outMin,
+  Pointer<Float> outMax,
+);
+
+typedef NativeEzQuantDecompress4BitF32 = Int32 Function(
+  Pointer<Uint8> inPacked,
+  Float minVal,
+  Float maxVal,
+  Uint32 dim,
+  Pointer<Float> outVec,
+);
+typedef EzQuantDecompress4BitF32 = int Function(
+  Pointer<Uint8> inPacked,
+  double minVal,
+  double maxVal,
+  int dim,
+  Pointer<Float> outVec,
+);
+
 // =====================================================================
 // 🚀 [3. High-Level Pure Dart Record Reader (Zero C / FFI Exposure)]
 // =====================================================================
@@ -551,6 +633,12 @@ class EzDB {
   late EzRlSaveViewFile _ezRlSaveViewFile;
   late EzRlLoadViewFile _ezRlLoadViewFile;
 
+  // --- Group H: On-Demand BLOB & 4-Bit Vector Quantization ---
+  late EzDbGetBlobData _ezDbGetBlobData;
+  late EzDbGetBlobDataByPtr _ezDbGetBlobDataByPtr;
+  late EzQuantCompressF324Bit _ezQuantCompressF324Bit;
+  late EzQuantDecompress4BitF32 _ezQuantDecompress4BitF32;
+
   EzDB() {
     _lib = Platform.isWindows
         ? DynamicLibrary.open('ez_dbengine.dll')
@@ -680,6 +768,14 @@ class EzDB {
     _ezRlGetRecordVector = _lib.lookupFunction<NativeEzRlGetRecordVector, EzRlGetRecordVector>('ez_rl_get_record_vector');
     _ezRlSaveViewFile = _lib.lookupFunction<NativeEzRlSaveViewFile, EzRlSaveViewFile>('ez_rl_save_view_file');
     _ezRlLoadViewFile = _lib.lookupFunction<NativeEzRlLoadViewFile, EzRlLoadViewFile>('ez_rl_load_view_file');
+
+    // Group H: BLOB & Quantization
+    _ezDbGetBlobData = _lib.lookupFunction<NativeEzDbGetBlobData, EzDbGetBlobData>('ez_db_get_blob_data');
+    _ezDbGetBlobDataByPtr = _lib.lookupFunction<NativeEzDbGetBlobDataByPtr, EzDbGetBlobDataByPtr>('ez_db_get_blob_data_by_ptr');
+    _ezQuantCompressF324Bit =
+        _lib.lookupFunction<NativeEzQuantCompressF324Bit, EzQuantCompressF324Bit>('ez_quant_compress_f32_4bit');
+    _ezQuantDecompress4BitF32 =
+        _lib.lookupFunction<NativeEzQuantDecompress4BitF32, EzQuantDecompress4BitF32>('ez_quant_decompress_4bit_f32');
   }
 
   // =====================================================================
@@ -1329,4 +1425,116 @@ class EzDB {
       ptrTags[i].tagName[0] = 0;
     }
   }
+
+  // =====================================================================
+  // 🚀 [7. GROUP H: On-Demand BLOB & 4-Bit Vector Quantization APIs]
+  // =====================================================================
+
+  /// Fetches on-demand BLOB payload (with automatic 4-bit decompression if TQ-encoded)
+  Uint8List? getBlobData(
+    int handle, {
+    required int rowId,
+    required String fieldName,
+    int sequence = 0,
+    int maxBufSize = 4 * 1024 * 1024,
+  }) {
+    if (handle == 0 || rowId <= 0 || fieldName.isEmpty || maxBufSize <= 0) return null;
+
+    return using((arena) {
+      final fieldPtr = fieldName.toNativeUtf8(allocator: arena);
+      final outBuf = arena<Uint8>(maxBufSize);
+      final outActualLen = arena<Uint32>();
+
+      final status = _ezDbGetBlobData(
+        handle,
+        rowId,
+        fieldPtr,
+        sequence,
+        outBuf.cast<Void>(),
+        maxBufSize,
+        outActualLen,
+      );
+
+      if (status != 0) return null;
+
+      final int actualLen = outActualLen.value;
+      if (actualLen == 0) return Uint8List(0);
+      return Uint8List.fromList(outBuf.asTypedList(actualLen));
+    });
+  }
+
+  /// Fetches raw BLOB payload using a 24-byte EZ_BLOB_PTR descriptor
+  Uint8List? getBlobDataByPtr(
+    int handle, {
+    required int blobOffset,
+    required int logicalLength,
+    required int physicalLength,
+    required int fileSequence,
+    int flags = 0,
+  }) {
+    if (handle == 0 || logicalLength <= 0) return null;
+
+    return using((arena) {
+      final ptrDesc = arena<EzBlobPtr>();
+      ptrDesc.ref.blobOffset = blobOffset;
+      ptrDesc.ref.logicalLength = logicalLength;
+      ptrDesc.ref.physicalLength = physicalLength;
+      ptrDesc.ref.fileSequence = fileSequence;
+      ptrDesc.ref.flags = flags;
+
+      final outBuf = arena<Uint8>(logicalLength);
+      final status = _ezDbGetBlobDataByPtr(handle, ptrDesc, outBuf.cast<Void>(), logicalLength);
+      if (status != 0) return null;
+
+      return Uint8List.fromList(outBuf.asTypedList(logicalLength));
+    });
+  }
+
+  /// Compresses a power-of-2 Float32List into packed 4-bit nibbles with min/max bounds
+  ({Uint8List packed, double minVal, double maxVal})? quantCompressF32To4Bit(Float32List inVec) {
+    final int dim = inVec.length;
+    if (dim == 0 || (dim & (dim - 1)) != 0) return null;
+
+    final int packedSize = dim >> 1;
+    return using((arena) {
+      final inPtr = arena<Float>(dim);
+      inPtr.asTypedList(dim).setAll(0, inVec);
+
+      final outPackedPtr = arena<Uint8>(packedSize);
+      final outMinPtr = arena<Float>();
+      final outMaxPtr = arena<Float>();
+
+      final status = _ezQuantCompressF324Bit(inPtr, dim, outPackedPtr, outMinPtr, outMaxPtr);
+      if (status != 0) return null;
+
+      return (
+        packed: Uint8List.fromList(outPackedPtr.asTypedList(packedSize)),
+        minVal: outMinPtr.value,
+        maxVal: outMaxPtr.value,
+      );
+    });
+  }
+
+  /// Decompresses packed 4-bit nibbles back into a Float32List vector
+  Float32List? quantDecompress4BitToF32(
+    Uint8List inPacked, {
+    required double minVal,
+    required double maxVal,
+    required int dim,
+  }) {
+    if (dim <= 0 || (dim & (dim - 1)) != 0 || inPacked.length < (dim >> 1)) return null;
+
+    return using((arena) {
+      final inPtr = arena<Uint8>(inPacked.length);
+      inPtr.asTypedList(inPacked.length).setAll(0, inPacked);
+
+      final outVecPtr = arena<Float>(dim);
+      final status = _ezQuantDecompress4BitF32(inPtr, minVal, maxVal, dim, outVecPtr);
+      if (status != 0) return null;
+
+      return Float32List.fromList(outVecPtr.asTypedList(dim));
+    });
+  }
+
+
 }

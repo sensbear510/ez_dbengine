@@ -7,6 +7,27 @@ use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::fmt;
 use std::path::Path;
 use std::sync::OnceLock;
+use std::cell::RefCell;
+
+thread_local! {
+    static TLS_DATA_BUF: RefCell<Vec<u8>> = RefCell::new(Vec::with_capacity(65536));
+    static TLS_TAG_BUF: RefCell<Vec<u8>> = RefCell::new(Vec::with_capacity(256));
+    static TLS_KEY_BUF: RefCell<Vec<u8>> = RefCell::new(Vec::with_capacity(1024));
+}
+
+#[inline(always)]
+fn with_tls_cstr<F, R>(buf_key: &'static std::thread::LocalKey<RefCell<Vec<u8>>>, s: &str, f: F) -> R
+where
+    F: FnOnce(*const c_char) -> R,
+{
+    buf_key.with(|cell| {
+        let mut buf = cell.borrow_mut();
+        buf.clear();
+        buf.extend_from_slice(s.as_bytes());
+        buf.push(0);
+        f(buf.as_ptr() as *const c_char)
+    })
+}
 
 // =============================================================================
 // 1. Raw C-FFI Binding Definitions
@@ -138,7 +159,22 @@ pub mod ffi {
         pub fn ez_db_pack(h: u64, temp_path: *const c_char) -> i32;
         pub fn ez_db_zap(h: u64) -> i32;
         pub fn ez_db_commit(h: u64) -> i32;
-        pub fn ez_db_get_blob_data(h: u64, blob_ptr: *const RawBlobPtr, out_buf: *mut c_void, out_buf_size: u32) -> i32;
+        pub fn ez_db_get_blob_data(
+            h: u64,
+            row_id: u64,
+            fieldname: *const c_char,
+            sequence: u32,
+            out_buf: *mut c_void,
+            out_buf_size: u32,
+            out_actual_len: *mut u32,
+        ) -> i32;
+
+        pub fn ez_db_get_blob_data_by_ptr(
+            h: u64,
+            blob_ptr: *const RawBlobPtr,
+            out_buf: *mut c_void,
+            out_buf_size: u32,
+        ) -> i32;
 
         // Group D: 索引維護
         pub fn ez_db_create_index(h: u64, tag_name: *const c_char, fields_str: *const c_char, is_unique: bool) -> i32;
@@ -490,17 +526,23 @@ impl EzDbEngine {
         ffi::ez_db_append(handle, data_ptr, rec_count, delim_ptr)
     }
 
-    /// 常規 Safe append：優化 delimiter 避免重複分配
+    // =========================================================================
+    // Transparent Zero-Allocation Hot-Path Methods (Group C Replacement)
+    // =========================================================================
     pub fn append(&self, handle: u64, data: &str, rec_count: u32, delimiter: &str) -> i32 {
-        let c_data = match CString::new(data) { Ok(c) => c, Err(_) => return -106 };
-        // 針對常見的逗號做靜態快取，避免重複分配
-        if delimiter == "," {
-            static COMMA_CSTR: &[u8] = b",\0";
-            unsafe { ffi::ez_db_append(handle, c_data.as_ptr(), rec_count, COMMA_CSTR.as_ptr() as *const c_char) }
-        } else {
-            let c_delim = match CString::new(delimiter) { Ok(c) => c, Err(_) => return -106 };
-            unsafe { ffi::ez_db_append(handle, c_data.as_ptr(), rec_count, c_delim.as_ptr()) }
-        }
+        static COMMA_CSTR: &[u8] = b",\0";
+        static PIPE_CSTR: &[u8] = b"|\0";
+
+        with_tls_cstr(&TLS_DATA_BUF, data, |data_ptr| {
+            if delimiter == "," {
+                unsafe { ffi::ez_db_append(handle, data_ptr, rec_count, COMMA_CSTR.as_ptr() as *const c_char) }
+            } else if delimiter == "|" {
+                unsafe { ffi::ez_db_append(handle, data_ptr, rec_count, PIPE_CSTR.as_ptr() as *const c_char) }
+            } else {
+                let c_delim = match CString::new(delimiter) { Ok(c) => c, Err(_) => return -106 };
+                unsafe { ffi::ez_db_append(handle, data_ptr, rec_count, c_delim.as_ptr()) }
+            }
+        })
     }
 
     //pub fn append(&self, handle: u64, data: &str, rec_count: u32, delimiter: &str) -> i32 {
@@ -510,21 +552,48 @@ impl EzDbEngine {
     //}
 
     pub fn insert(&self, handle: u64, data: &str, rec_count: u32, delimiter: &str) -> i32 {
-        let c_data = match CString::new(data) { Ok(c) => c, Err(_) => return -106 };
-        let c_delim = match CString::new(delimiter) { Ok(c) => c, Err(_) => return -106 };
-        unsafe { ffi::ez_db_insert(handle, c_data.as_ptr(), rec_count, c_delim.as_ptr()) }
+        static COMMA_CSTR: &[u8] = b",\0";
+        static PIPE_CSTR: &[u8] = b"|\0";
+
+        with_tls_cstr(&TLS_DATA_BUF, data, |data_ptr| {
+            if delimiter == "," {
+                unsafe { ffi::ez_db_insert(handle, data_ptr, rec_count, COMMA_CSTR.as_ptr() as *const c_char) }
+            } else if delimiter == "|" {
+                unsafe { ffi::ez_db_insert(handle, data_ptr, rec_count, PIPE_CSTR.as_ptr() as *const c_char) }
+            } else {
+                let c_delim = match CString::new(delimiter) { Ok(c) => c, Err(_) => return -106 };
+                unsafe { ffi::ez_db_insert(handle, data_ptr, rec_count, c_delim.as_ptr()) }
+            }
+        })
     }
 
     pub fn row_replace(&self, handle: u64, row_id: u64, data: &str, delimiter: &str) -> i32 {
-        let c_data = match CString::new(data) { Ok(c) => c, Err(_) => return -106 };
-        let c_delim = match CString::new(delimiter) { Ok(c) => c, Err(_) => return -106 };
-        unsafe { ffi::ez_db_row_replace(handle, row_id, c_data.as_ptr(), c_delim.as_ptr()) }
+        static COMMA_CSTR: &[u8] = b",\0";
+        static PIPE_CSTR: &[u8] = b"|\0";
+
+        with_tls_cstr(&TLS_DATA_BUF, data, |data_ptr| {
+            if delimiter == "," {
+                unsafe { ffi::ez_db_row_replace(handle, row_id, data_ptr, COMMA_CSTR.as_ptr() as *const c_char) }
+            } else if delimiter == "|" {
+                unsafe { ffi::ez_db_row_replace(handle, row_id, data_ptr, PIPE_CSTR.as_ptr() as *const c_char) }
+            } else {
+                let c_delim = match CString::new(delimiter) { Ok(c) => c, Err(_) => return -106 };
+                unsafe { ffi::ez_db_row_replace(handle, row_id, data_ptr, c_delim.as_ptr()) }
+            }
+        })
     }
 
     pub fn seek_by_tag(&self, handle: u64, tag_name: &str, keys: &[&str]) -> bool {
+        if keys.len() == 1 {
+            return with_tls_cstr(&TLS_TAG_BUF, tag_name, |tag_ptr| {
+                with_tls_cstr(&TLS_KEY_BUF, keys[0], |key_ptr| {
+                    unsafe { ffi::ez_db_seek_by_tag(handle, tag_ptr, key_ptr) == 0 }
+                })
+            });
+        }
         let c_tag = match CString::new(tag_name) { Ok(c) => c, Err(_) => return false };
         let c_keys: Vec<CString> = keys.iter().filter_map(|&k| CString::new(k).ok()).collect();
-        // 陣列末端補上 null 作為 Sentinel 標記
+        // Append null sentinel at the end of pointer array
         let mut ptrs: Vec<*const c_void> = c_keys.iter().map(|k| k.as_ptr() as *const c_void).collect();
         ptrs.push(std::ptr::null());
         unsafe { ffi::ez_db_seek_by_tag_array(handle, c_tag.as_ptr(), ptrs.as_ptr()) == 0 }
@@ -533,6 +602,119 @@ impl EzDbEngine {
     pub fn commit(&self, handle: u64) -> i32 {
         unsafe { ffi::ez_db_commit(handle) }
     }
+
+    /// Primary on-demand BLOB reader by row_id, field name, and sidecar sequence
+    pub fn get_blob_data(
+        &self,
+        handle: u64,
+        row_id: u64,
+        field_name: &str,
+        sequence: u32,
+        max_buf_size: u32,
+    ) -> Option<Vec<u8>> {
+        if handle == 0 || row_id == 0 || field_name.is_empty() || max_buf_size == 0 {
+            return None;
+        }
+
+        let c_field = CString::new(field_name).ok()?;
+        let mut out_buf = vec![0u8; max_buf_size as usize];
+        let mut actual_len: u32 = 0;
+
+        let status = unsafe {
+            ffi::ez_db_get_blob_data(
+                handle,
+                row_id,
+                c_field.as_ptr(),
+                sequence,
+                out_buf.as_mut_ptr() as *mut c_void,
+                max_buf_size,
+                &mut actual_len,
+            )
+        };
+
+        if status != 0 {
+            return None;
+        }
+
+        out_buf.truncate(actual_len as usize);
+        Some(out_buf)
+    }
+
+    /// Compatibility helper for legacy callers passing a RawBlobPtr descriptor
+    pub fn get_blob_data_by_ptr(&self, handle: u64, blob_ptr: &ffi::RawBlobPtr) -> Option<Vec<u8>> {
+        if handle == 0 || blob_ptr.logical_length == 0 {
+            return None;
+        }
+
+        let len = blob_ptr.logical_length;
+        let mut out_buf = vec![0u8; len as usize];
+
+        let status = unsafe {
+            ffi::ez_db_get_blob_data_by_ptr(
+                handle,
+                blob_ptr as *const ffi::RawBlobPtr,
+                out_buf.as_mut_ptr() as *mut c_void,
+                len,
+            )
+        };
+
+        if status == 0 { Some(out_buf) } else { None }
+    }
+
+    // --- Quantization Subsystem (ez_quant.h) ---
+    pub fn quant_compress_f32_4bit(&self, in_vec: &[f32]) -> Option<(Vec<u8>, f32, f32)> {
+        let dim = in_vec.len() as u32;
+        if dim == 0 || (dim & (dim - 1)) != 0 {
+            return None;
+        }
+
+        let mut out_packed = vec![0u8; (dim / 2) as usize];
+        let mut min_val: f32 = 0.0;
+        let mut max_val: f32 = 0.0;
+
+        let status = unsafe {
+            ffi::ez_quant_compress_f32_4bit(
+                in_vec.as_ptr(),
+                dim,
+                out_packed.as_mut_ptr(),
+                &mut min_val,
+                &mut max_val,
+            )
+        };
+
+        if status == 0 {
+            Some((out_packed, min_val, max_val))
+        } else {
+            None
+        }
+    }
+
+    pub fn quant_decompress_4bit_f32(
+        &self,
+        in_packed: &[u8],
+        min_val: f32,
+        max_val: f32,
+        dim: u32,
+    ) -> Option<Vec<f32>> {
+        if dim == 0 || (dim & (dim - 1)) != 0 || in_packed.len() < (dim / 2) as usize {
+            return None;
+        }
+
+        let mut out_vec = vec![0.0f32; dim as usize];
+
+        let status = unsafe {
+            ffi::ez_quant_decompress_4bit_f32(
+                in_packed.as_ptr(),
+                min_val,
+                max_val,
+                dim,
+                out_vec.as_mut_ptr(),
+            )
+        };
+
+        if status == 0 { Some(out_vec) } else { None }
+    }
+
 
     pub fn create_index(&self, handle: u64, tag_name: &str, fields_str: &str, is_unique: bool) -> i32 {
         let c_tag = match CString::new(tag_name) { Ok(c) => c, Err(_) => return -106 };

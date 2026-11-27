@@ -28,18 +28,6 @@
     #define GETCWD(buf, size) getcwd(buf, size)
 #endif
 
-#ifndef _WIN32
-    #include <strings.h>
-#endif
-
-#include <string.h>
-
-#ifndef _WIN32
-    #ifndef _stricmp
-        #define _stricmp(s1, s2) strcasecmp(s1, s2)
-    #endif
-#endif
-
 #include "ez_def.h"
 #include "ez_relation_mgr.h"
 
@@ -88,7 +76,9 @@ typedef int (*pfn_ez_db_pack)(const u64 h, ez_pcstr path);
 typedef int (*pfn_ez_db_zap)(u64 handle);
 typedef int (*pfn_ez_db_recall)(const u64 h, u64 row_id);
 typedef int (*pfn_ez_db_commit)(const u64 h);
-typedef int (*pfn_ez_db_get_blob_data)(const u64 h, const EZ_BLOB_PTR* blob_ptr, ez_pvoid out_buf, u32 out_buf_size);
+/* ✅ Replace with the 7-parameter typedef matching C-Core ABI */
+typedef int (*pfn_ez_db_get_blob_data)(const u64 h, u64 row_id, ez_pcstr fieldname, u32 sequence, ez_pvoid out_buf, u32 out_buf_size, u32* out_actual_len);
+typedef int (*pfn_ez_db_get_blob_data_by_ptr)(const u64 h, const EZ_BLOB_PTR* blob_ptr, ez_pvoid out_buf, u32 out_buf_size);
 
 /* Group E & F: Utility, Indexing & Vector */
 typedef int (*pfn_ez_db_get_field_names)(const u64 h, ez_pchar out_buf, u32 buf_size, ez_pcstr delim);
@@ -123,76 +113,86 @@ typedef int (*pfn_ez_rl_get_record_vector)(void* rel, u8* out_buffer, u32 reques
 typedef int (*pfn_ez_rl_save_view_file)(const EZ_RL_VIEW_DESC* desc, const ez_char* erl_path);
 typedef u64 (*pfn_ez_rl_load_view_file)(const ez_char* erl_path, const u64* h_ebf_array, u16 ebf_count);
 
+typedef const char* (*pfn_ez_errstr)(EZ_STATUS status);
+typedef int (*pfn_ez_quant_compress_f32_4bit)(const f32* in_vec, u32 dim, u8* out_packed, f32* out_min, f32* out_max);
+typedef int (*pfn_ez_quant_decompress_4bit_f32)(const u8* in_packed, f32 min_val, f32 max_val, u32 dim, f32* out_vec);
+
 
 /* --- 2. Global Function Pointers Bundle --- */
 typedef struct {
-    pfn_ez_db_create              ez_db_create;
-    pfn_ez_db_alter               ez_db_alter;
-    pfn_ez_db_reconstruct         ez_db_reconstruct;
-    pfn_ez_db_use                 ez_db_use;
-    pfn_ez_db_open                ez_db_open;
-    pfn_ez_db_close               ez_db_close;
-    pfn_ez_db_close_all           ez_db_close_all;
-    pfn_ez_db_set_vacuum          ez_db_set_vacuum;
-    pfn_ez_db_get_name_from_path  ez_db_get_name_from_path;
+    pfn_ez_db_create                    ez_db_create;
+    pfn_ez_db_alter                     ez_db_alter;
+    pfn_ez_db_reconstruct               ez_db_reconstruct;
+    pfn_ez_db_use                       ez_db_use;
+    pfn_ez_db_open                      ez_db_open;
+    pfn_ez_db_close                     ez_db_close;
+    pfn_ez_db_close_all                 ez_db_close_all;
+    pfn_ez_db_set_vacuum                ez_db_set_vacuum;
+    pfn_ez_db_get_name_from_path        ez_db_get_name_from_path;
     
-    pfn_ez_db_gotop               ez_db_gotop;
-    pfn_ez_db_gobottom            ez_db_gobottom;
-    pfn_ez_db_skip                ez_db_skip;
-    pfn_ez_db_is_eof              ez_db_is_eof;
-    pfn_ez_db_is_bof              ez_db_is_bof;
-    pfn_ez_db_is_found            ez_db_is_found;
-    pfn_ez_db_recno               ez_db_recno;
-    pfn_ez_db_lastrec             ez_db_lastrec;
-    pfn_ez_db_goto                ez_db_goto;
-    pfn_ez_db_recsize             ez_db_recsize;
-    pfn_ez_db_record_count        ez_db_record_count;
+    pfn_ez_db_gotop                     ez_db_gotop;
+    pfn_ez_db_gobottom                  ez_db_gobottom;
+    pfn_ez_db_skip                      ez_db_skip;
+    pfn_ez_db_is_eof                    ez_db_is_eof;
+    pfn_ez_db_is_bof                    ez_db_is_bof;
+    pfn_ez_db_is_found                  ez_db_is_found;
+    pfn_ez_db_recno                     ez_db_recno;
+    pfn_ez_db_lastrec                   ez_db_lastrec;
+    pfn_ez_db_goto                      ez_db_goto;
+    pfn_ez_db_recsize                   ez_db_recsize;
+    pfn_ez_db_record_count              ez_db_record_count;
 
-    pfn_ez_db_seek_by_tag         ez_db_seek_by_tag;
-    pfn_ez_db_seek_by_tag_id      ez_db_seek_by_tag_id;
-    pfn_ez_db_seek_by_tag_array   ez_db_seek_by_tag_array;
-    pfn_ez_db_seek_by_tag_id_array ez_db_seek_by_tag_id_array;
-    pfn_ez_db_locate              ez_db_locate;
-    pfn_ez_db_append              ez_db_append;
-    pfn_ez_db_row_replace         ez_db_row_replace;
-    pfn_ez_db_insert              ez_db_insert;
-    pfn_ez_db_replace             ez_db_replace;
-    pfn_ez_db_get_record          ez_db_get_record;
-    pfn_ez_db_is_deleted          ez_db_is_deleted;
-    pfn_ez_db_delete              ez_db_delete;
-    pfn_ez_db_pack                ez_db_pack;
-    pfn_ez_db_zap                 ez_db_zap;
-    pfn_ez_db_recall              ez_db_recall;
-    pfn_ez_db_commit              ez_db_commit;
-    pfn_ez_db_get_blob_data       ez_db_get_blob_data;
+    pfn_ez_db_seek_by_tag               ez_db_seek_by_tag;
+    pfn_ez_db_seek_by_tag_id            ez_db_seek_by_tag_id;
+    pfn_ez_db_seek_by_tag_array         ez_db_seek_by_tag_array;
+    pfn_ez_db_seek_by_tag_id_array      ez_db_seek_by_tag_id_array;
+    pfn_ez_db_locate                    ez_db_locate;
+    pfn_ez_db_append                    ez_db_append;
+    pfn_ez_db_row_replace               ez_db_row_replace;
+    pfn_ez_db_insert                    ez_db_insert;
+    pfn_ez_db_replace                   ez_db_replace;
+    pfn_ez_db_get_record                ez_db_get_record;
+    pfn_ez_db_is_deleted                ez_db_is_deleted;
+    pfn_ez_db_delete                    ez_db_delete;
+    pfn_ez_db_pack                      ez_db_pack;
+    pfn_ez_db_zap                       ez_db_zap;
+    pfn_ez_db_recall                    ez_db_recall;
+    pfn_ez_db_commit                    ez_db_commit;
+    pfn_ez_db_get_blob_data             ez_db_get_blob_data;
+    pfn_ez_db_get_blob_data_by_ptr      ez_db_get_blob_data_by_ptr;
+    
+    pfn_ez_db_get_field_names           ez_db_get_field_names;
+    pfn_ez_db_get_index_key             ez_db_get_index_key;
+    pfn_ez_db_get_fdt                   ez_db_get_fdt;
+    pfn_ez_db_get_tags                  ez_db_get_tags;
+    pfn_ez_db_get_delete_count          ez_db_get_delete_count;
+    pfn__platform_write_raw             _platform_write_raw;
+    pfn_ez_db_mount_index               ez_db_mount_index;
+    pfn_ez_db_get_record_vector         ez_db_get_record_vector;
+    pfn_ez_db_create_index              ez_db_create_index;
+    pfn__internal_build_node            _internal_build_node;
 
-    pfn_ez_db_get_field_names     ez_db_get_field_names;
-    pfn_ez_db_get_index_key       ez_db_get_index_key;
-    pfn_ez_db_get_fdt             ez_db_get_fdt;
-    pfn_ez_db_get_tags            ez_db_get_tags;
-    pfn_ez_db_get_delete_count    ez_db_get_delete_count;
-    pfn__platform_write_raw       _platform_write_raw;
-    pfn_ez_db_mount_index         ez_db_mount_index;
-    pfn_ez_db_get_record_vector   ez_db_get_record_vector;
-    pfn_ez_db_create_index        ez_db_create_index;
-    pfn__internal_build_node      _internal_build_node;
-
-    pfn_ez_set_state_observer     ez_set_state_observer;
-    pfn_ez_db_dump_workarea       ez_db_dump_workarea;
-    pfn_ez_db_purge_duplicates    ez_db_purge_duplicates;
-    pfn_ez_db_extract_duplicates  ez_db_extract_duplicates;
-    pfn_ez_db_dump_record         ez_db_dump_record;
+    pfn_ez_set_state_observer           ez_set_state_observer;
+    pfn_ez_db_dump_workarea             ez_db_dump_workarea;
+    pfn_ez_db_purge_duplicates          ez_db_purge_duplicates;
+    pfn_ez_db_extract_duplicates        ez_db_extract_duplicates;
+    pfn_ez_db_dump_record               ez_db_dump_record;
 
     /* Relation Manager (ERL) Subsystem Pointers */
-    pfn_ez_rl_mgr_init            ez_rl_mgr_init;
-    pfn_ez_rl_mgr_cleanup         ez_rl_mgr_cleanup;
-    pfn_ez_rl_build_view          ez_rl_build_view;
-    pfn_ez_rl_destroy_view        ez_rl_destroy_view;
-    pfn_ez_rl_register            ez_rl_register;
-    pfn__ez_get_relation_table    _ez_get_relation_table;
-    pfn_ez_rl_get_record_vector   ez_rl_get_record_vector;
-    pfn_ez_rl_save_view_file      ez_rl_save_view_file;
-    pfn_ez_rl_load_view_file      ez_rl_load_view_file;
+    pfn_ez_rl_mgr_init                  ez_rl_mgr_init;
+    pfn_ez_rl_mgr_cleanup               ez_rl_mgr_cleanup;
+    pfn_ez_rl_build_view                ez_rl_build_view;
+    pfn_ez_rl_destroy_view              ez_rl_destroy_view;
+    pfn_ez_rl_register                  ez_rl_register;
+    pfn__ez_get_relation_table          _ez_get_relation_table;
+    pfn_ez_rl_get_record_vector         ez_rl_get_record_vector;
+    pfn_ez_rl_save_view_file            ez_rl_save_view_file;
+    pfn_ez_rl_load_view_file            ez_rl_load_view_file;
+
+    pfn_ez_errstr                       ez_errstr;
+    pfn_ez_quant_compress_f32_4bit      ez_quant_compress_f32_4bit;
+    pfn_ez_quant_decompress_4bit_f32    ez_quant_decompress_4bit_f32;    
+
 } EzEngineAPI;
 
 /* External declaration of global instance for external access */

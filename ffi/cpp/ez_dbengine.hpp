@@ -92,8 +92,9 @@ public:
     EZ_STATUS pack(u64 handle, const std::string& temp_path = "");
     EZ_STATUS zap(u64 handle);
     EZ_STATUS commit(u64 handle);
-    EZ_STATUS get_blob_data(u64 handle, const EZ_BLOB_PTR* blob_ptr, void* out_buf, uint32_t out_buf_size);
-
+    EZ_STATUS get_blob_data(u64 handle, uint64_t row_id, const std::string& field_name, uint32_t sequence, void* out_buf, uint32_t out_buf_size, uint32_t* out_actual_len);
+    EZ_STATUS get_blob_data_ptr(u64 handle, const EZ_BLOB_PTR* blob_ptr, void* out_buf, uint32_t out_buf_size);
+    
     // =========================================================================
     // Group D: 索引與重複資料處理 (Index & Tag Maintenance)
     // =========================================================================

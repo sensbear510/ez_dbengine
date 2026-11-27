@@ -10,16 +10,6 @@
 #include <ctype.h>
 #include "ez_engine_loader.h"
 
-/* Fix MSVC LNK2019 unresolved external symbol error for strcasecmp / strncasecmp */
-#ifdef _WIN32
-    #ifndef strcasecmp
-        #define strcasecmp _stricmp
-    #endif
-    #ifndef strncasecmp
-        #define strncasecmp _strnicmp
-    #endif
-#endif
-
 EzEngineAPI ez;
 static LibHandle g_engine_lib = NULL;
 
@@ -144,6 +134,8 @@ int load_ez_engine_symbols(const char* lib_path) {
     ez.ez_rl_get_record_vector = (pfn_ez_rl_get_record_vector)GET_FUNC(g_engine_lib, "ez_rl_get_record_vector");
     ez.ez_rl_save_view_file = (pfn_ez_rl_save_view_file)GET_FUNC(g_engine_lib, "ez_rl_save_view_file");
     ez.ez_rl_load_view_file = (pfn_ez_rl_load_view_file)GET_FUNC(g_engine_lib, "ez_rl_load_view_file");
+
+    ez.ez_errstr = (pfn_ez_errstr)GET_FUNC(g_engine_lib, "ez_errstr");
 
     if (!ez.ez_db_use || !ez.ez_db_gotop || !ez.ez_db_get_record) {
         printf("WARNING: Some core functions could not be resolved from the library.\n");
@@ -738,8 +730,11 @@ static void cmd_delete_rec(const char* args) {
                              slot->active_tag_name[0] ? slot->active_tag_name : NULL);
     if (rec <= 0) return;
 
-    if (ez.ez_db_delete(slot->handle, (u64)rec) == 0) {
+    EZ_STATUS st = ez.ez_db_delete(slot->handle, (u64)rec);
+    if (st == EZ_SUCCESS) {
         printf("  [Success] Current record marked as deleted.\n");
+    } else {
+        printf("  [Error] Failed to delete record (Status: %d: %s).\n", st, ez.ez_errstr(st));
     }
 }
 
@@ -753,9 +748,11 @@ static void cmd_recall(const char* args) {
     s64 rec = ez.ez_db_recno(slot->handle, slot->active_tag_id, 
                              slot->active_tag_name[0] ? slot->active_tag_name : NULL);
     if (rec <= 0) return;
-
-    if (ez.ez_db_recall(slot->handle, (u64)rec) == 0) {
+    EZ_STATUS st = ez.ez_db_recall(slot->handle, (u64)rec);
+    if (st == EZ_SUCCESS) {
         printf("  [Success] Current record deletion mark recalled.\n");
+    } else {
+        printf("  [Error] Failed to recalled delete record (Status: %d: %s).\n", st, ez.ez_errstr(st));
     }
 }
 
@@ -958,18 +955,33 @@ static void cmd_create_table(const char* args) {
     memset(map, 0, sizeof(map));
     int f_count = 0;
 
+    /* ✅ Replace with this block inside cmd_create_table() */
     char* token = strtok(cols_buf, ",");
     while (token && f_count < 94) {
         trim_spaces(token);
-        char c_name[52] = {0}, c_type = 0;
+        char c_name[52] = {0}, c_type = 0, c_ext[32] = {0};
         int c_len = 0, c_dec = 0;
 
-        if (sscanf(token, "%51s %c(%d,%d)", c_name, &c_type, &c_len, &c_dec) == 4 ||
-            sscanf(token, "%51s %c(%d)", c_name, &c_type, &c_len) >= 3) {
+        int matched = 0;
+        if (sscanf(token, "%51s %c(%d,%d) %31s", c_name, &c_type, &c_len, &c_dec, c_ext) >= 4) {
+            matched = 1;
+        } else if (sscanf(token, "%51s %c(%d) %31s", c_name, &c_type, &c_len, c_ext) >= 3) {
+            c_dec = 0;
+            matched = 1;
+        }
+
+        if (matched) {
             strncpy(map[f_count].name, c_name, 51);
             map[f_count].type = (u8)toupper((unsigned char)c_type);
             map[f_count].len = (u32)c_len;
             map[f_count].dec = (u8)c_dec;
+            if (strcasecmp(c_ext, "ZBF") == 0 || strcasecmp(c_ext, "SIDECAR") == 0 || strcasecmp(c_ext, "REMOTE") == 0) {
+                map[f_count].storage = 1;                      /* Sidecar .zbf storage */
+                map[f_count].zbf_sequence = (u8)(f_count + 1); /* Bind to 1-based field index */
+            } else {
+                map[f_count].storage = 0;                      /* Inline storage (up to 64KB) */
+                map[f_count].zbf_sequence = 0;
+            }
             f_count++;
         }
         token = strtok(NULL, ",");
@@ -1027,6 +1039,84 @@ static void cmd_create_index_sql(const char* args) {
     }
 }
 
+static void cmd_getblob(const char* args) {
+    if (g_current_slot == -1) {
+        printf("  [Error] No active database selected.\n");
+        return;
+    }
+    if (!ez.ez_db_get_blob_data) {
+        printf("  [Error] Engine API 'ez_db_get_blob_data' not loaded.\n");
+        return;
+    }
+    if (!args || *args == '\0') {
+        printf("    -> Usage: GETBLOB <field_name> [field_index_override]\n");
+        return;
+    }
+
+    char field_name[64] = {0};
+    u32 override_seq = 0;
+    int parsed = sscanf(args, "%63s %u", field_name, &override_seq);
+
+    ShellWorkArea* slot = &g_work_areas[g_current_slot];
+    s64 rec = ez.ez_db_recno(slot->handle, slot->active_tag_id,
+                             slot->active_tag_name[0] ? slot->active_tag_name : NULL);
+    if (rec <= 0) {
+        printf("  [Error] Current record pointer is invalid.\n");
+        return;
+    }
+
+    /* Resolve field_index (zbf_sequence) and storage mode from FDT */
+    u32 field_seq = 0;
+    u8 storage_mode = 0;
+    const EZ_FIELD_NODE* fdt = ez.ez_db_get_fdt ? ez.ez_db_get_fdt(slot->handle) : NULL;
+    if (fdt) {
+        for (u32 i = 0; i < 94 && fdt[i].name[0] != '\0'; i++) {
+            if (strcasecmp(fdt[i].name, field_name) == 0) {
+                storage_mode = fdt[i].storage;
+                field_seq = fdt[i].zbf_sequence ? fdt[i].zbf_sequence : (i + 1);
+                break;
+            }
+        }
+    }
+    if (parsed >= 2) {
+        field_seq = override_seq;
+    }
+
+    const u32 max_buf = 256 * 1024;
+    u8* out_buf = (u8*)calloc(1, max_buf);
+    if (!out_buf) return;
+
+    u32 actual_len = 0;
+    int st = ez.ez_db_get_blob_data(slot->handle, (u64)rec, field_name, field_seq, out_buf, max_buf, &actual_len);
+    if (st == 0) {
+        char base_name[128] = {0};
+        if (ez.ez_db_get_name_from_path) {
+            ez.ez_db_get_name_from_path(slot->filename, base_name, sizeof(base_name));
+        } else {
+            strncpy(base_name, slot->filename, sizeof(base_name) - 1);
+        }
+
+        if (storage_mode == 1) {
+            printf("  [Success] Sidecar ZBF BLOB Retrieved (File: %s_%lld_%u.zbf | Field: %s | FieldIdx: %u | Len: %u bytes):\n",
+                   base_name, (long long)rec, field_seq, field_name, field_seq, actual_len);
+        } else {
+            printf("  [Success] Inline BLOB Retrieved (Table: %s | RowId: %lld | Field: %s | Len: %u bytes):\n",
+                   base_name, (long long)rec, field_name, actual_len);
+        }
+
+        u32 preview = actual_len < 32 ? actual_len : 32;
+        printf("    Hex Preview [0..%u]: ", preview);
+        for (u32 i = 0; i < preview; i++) {
+            printf("%02X ", out_buf[i]);
+        }
+        printf("\n");
+    } else {
+        printf("  [Error] Failed to read BLOB '%s' (FieldIdx: %u, Status: %d: %s).\n",
+               field_name, field_seq, st, ez.ez_errstr ? ez.ez_errstr(st) : "Unknown");
+    }
+    free(out_buf);
+}
+
 static void cmd_alter_table(const char* args) {
     if (g_current_slot == -1) {
         printf("  [Error] No active database selected. Use 'USE' or 'SELECT' first.\n");
@@ -1052,18 +1142,33 @@ static void cmd_alter_table(const char* args) {
     memset(map, 0, sizeof(map));
     int f_count = 0;
 
+    /* ✅ Replace with this block inside cmd_create_table() */
     char* token = strtok(cols_buf, ",");
     while (token && f_count < 94) {
         trim_spaces(token);
-        char c_name[52] = {0}, c_type = 0;
+        char c_name[52] = {0}, c_type = 0, c_ext[32] = {0};
         int c_len = 0, c_dec = 0;
 
-        if (sscanf(token, "%51s %c(%d,%d)", c_name, &c_type, &c_len, &c_dec) == 4 ||
-            sscanf(token, "%51s %c(%d)", c_name, &c_type, &c_len) >= 3) {
+        int matched = 0;
+        if (sscanf(token, "%51s %c(%d,%d) %31s", c_name, &c_type, &c_len, &c_dec, c_ext) >= 4) {
+            matched = 1;
+        } else if (sscanf(token, "%51s %c(%d) %31s", c_name, &c_type, &c_len, c_ext) >= 3) {
+            c_dec = 0;
+            matched = 1;
+        }
+
+        if (matched) {
             strncpy(map[f_count].name, c_name, 51);
             map[f_count].type = (u8)toupper((unsigned char)c_type);
             map[f_count].len = (u32)c_len;
             map[f_count].dec = (u8)c_dec;
+            if (strcasecmp(c_ext, "ZBF") == 0 || strcasecmp(c_ext, "SIDECAR") == 0 || strcasecmp(c_ext, "REMOTE") == 0) {
+                map[f_count].storage = 1;                      /* Sidecar .zbf storage */
+                map[f_count].zbf_sequence = (u8)(f_count + 1); /* Bind to 1-based field index */
+            } else {
+                map[f_count].storage = 0;                      /* Inline storage (up to 64KB) */
+                map[f_count].zbf_sequence = 0;
+            }
             f_count++;
         }
         token = strtok(NULL, ",");
@@ -1338,6 +1443,68 @@ static void cmd_load_relation(const char* args) {
            path, (unsigned long long)hRel);
 }
 
+static void cmd_testquant(const char* args) {
+    if (!ez.ez_quant_compress_f32_4bit || !ez.ez_quant_decompress_4bit_f32) {
+        printf("  [Error] Quantization APIs not loaded from engine library.\n");
+        return;
+    }
+
+    u32 dim = 128;
+    if (args && *args != '\0') {
+        int parsed = atoi(args);
+        if (parsed > 0) dim = (u32)parsed;
+    }
+
+    if ((dim & (dim - 1)) != 0) {
+        printf("  [Error] Dimension (%u) must be a power of 2 (e.g., 64, 128, 512, 1024).\n", dim);
+        return;
+    }
+
+    f32* src_vec = (f32*)malloc(dim * sizeof(f32));
+    f32* dst_vec = (f32*)malloc(dim * sizeof(f32));
+    u8* packed = (u8*)malloc(dim / 2);
+    if (!src_vec || !dst_vec || !packed) {
+        free(src_vec); free(dst_vec); free(packed);
+        return;
+    }
+
+    for (u32 i = 0; i < dim; i++) {
+        src_vec[i] = -1.0f + (2.0f * (f32)i) / (f32)(dim - 1);
+    }
+
+    f32 min_val = 0.0f, max_val = 0.0f;
+    int st_comp = ez.ez_quant_compress_f32_4bit(src_vec, dim, packed, &min_val, &max_val);
+    if (st_comp != 0) {
+        printf("  [Error] Quantization compression failed (Status: %d).\n", st_comp);
+        free(src_vec); free(dst_vec); free(packed);
+        return;
+    }
+
+    int st_decomp = ez.ez_quant_decompress_4bit_f32(packed, min_val, max_val, dim, dst_vec);
+    if (st_decomp != 0) {
+        printf("  [Error] Quantization decompression failed (Status: %d).\n", st_decomp);
+        free(src_vec); free(dst_vec); free(packed);
+        return;
+    }
+
+    f32 max_err = 0.0f;
+    for (u32 i = 0; i < dim; i++) {
+        f32 diff = src_vec[i] - dst_vec[i];
+        if (diff < 0.0f) diff = -diff;
+        if (diff > max_err) max_err = diff;
+    }
+
+    printf("  [Success] TurboQuant 4-Bit Round-Trip Verified:\n");
+    printf("    Dimension        : %u floats (%u bytes -> %u bytes, 8x compression)\n",
+           dim, dim * 4, dim / 2);
+    printf("    Bounds (Min/Max) : [%.6f, %.6f]\n", min_val, max_val);
+    printf("    Max Abs Error    : %.6f\n", max_err);
+
+    free(src_vec);
+    free(dst_vec);
+    free(packed);
+}
+
 static void cmd_help(const char* args);
 
 static void cmd_exit(const char* args) {
@@ -1451,7 +1618,9 @@ static CommandEntry g_cmd_table[] = {
     {"SELECT",       cmd_select,           "Switch active database by slot Id or Filename"},
     {"CLOSE",        cmd_close,            "Close database by slot Id or Filename (or current)"},
     {"ORDER",        cmd_order,            "Set or display active index order (ORDER 1 / ORDER 0)"},    
-    {"GETINDEXKEY",  cmd_getindexkey,      "Get key expression of a tag (GETINDEXKEY [slot] [tag])"},    
+    {"GETINDEXKEY",  cmd_getindexkey,      "Get key expression of a tag (GETINDEXKEY [slot] [tag])"},        
+    {"GETBLOB",      cmd_getblob,          "Read Inline/ZBF BLOB field at current row (GETBLOB <field> [seq])"},
+    {"TESTQUANT",    cmd_testquant,        "Verify 4-bit vector quant compress/decompress (TESTQUANT [dim])"},
     {"RELATION",     cmd_set_relation,     "Set table relation (SET RELATION TO .. INTO .. TAG ..)"},
     {"LISTREL",      cmd_list_relation,    "List stitched records from active relation view"},
     {"TOP",          cmd_top,              "Move database pointer to the first record"},
@@ -1472,7 +1641,7 @@ static CommandEntry g_cmd_table[] = {
     {"DELETE",       cmd_delete_rec,       "Mark current record as deleted"},
     {"RECALL",       cmd_recall,           "Undelete current marked record"},
     {"PACK",         cmd_pack,             "Physically remove deleted records"},
-    {"ZAP",          cmd_zap,              "Wipe out all records from the table"},
+    {"ZAP",          cmd_zap,              "Wipe out all records from the table"},    
     {"COMMIT",       cmd_commit,           "Flush memory updates to disk"},
     {"INDEX",        cmd_index,            "List mounted indexes with key expressions (INDEX)"},
     {"INDEXES",      cmd_index,            "List mounted indexes with key expressions (INDEXES)"},

@@ -14,9 +14,9 @@ if not exist "%RUN_WIN%" mkdir "%RUN_WIN%"
 :: 1. Check and acquire ez_dbengine.dll and import lib
 if not exist "%RUN_WIN%\ez_dbengine.dll" (
     if exist "%ROOT_DIR%build_win\bin\Release\ez_dbengine.dll" (
-        copy /Y "%ROOT_DIR%build_win\bin\Release\ez_dbengine.dll" "%RUN_WIN%\"
+        copy /y "%ROOT_DIR%build_win\bin\Release\ez_dbengine.dll" "%RUN_WIN%\"
     ) else if exist "%ROOT_DIR%build_win\bin\ez_dbengine.dll" (
-        copy /Y "%ROOT_DIR%build_win\bin\ez_dbengine.dll" "%RUN_WIN%\"
+        copy /y "%ROOT_DIR%build_win\bin\ez_dbengine.dll" "%RUN_WIN%\"
     ) else (
         echo ❌ [Error] ez_dbengine.dll not found!
         echo 👉 Please run build_windows.bat at project root first.
@@ -26,18 +26,18 @@ if not exist "%RUN_WIN%\ez_dbengine.dll" (
 
 if not exist "%RUN_WIN%\ez_dbengine.lib" (
     if exist "%ROOT_DIR%build_win\lib\Release\ez_dbengine.lib" (
-        copy /Y "%ROOT_DIR%build_win\lib\Release\ez_dbengine.lib" "%RUN_WIN%\"
+        copy /y "%ROOT_DIR%build_win\lib\Release\ez_dbengine.lib" "%RUN_WIN%\"
     ) else if exist "%ROOT_DIR%build_win\lib\ez_dbengine.lib" (
-        copy /Y "%ROOT_DIR%build_win\lib\ez_dbengine.lib" "%RUN_WIN%\"
+        copy /y "%ROOT_DIR%build_win\lib\ez_dbengine.lib" "%RUN_WIN%\"
     )
 )
 echo ✅ [OK] Windows libraries verified.
 
 :: 2. Copy test datasets
 if exist "%ROOT_DIR%daily_2026-03-19.csv" (
-    copy /Y "%ROOT_DIR%daily_2026-03-19.csv" "%RUN_WIN%\"
+    copy /y "%ROOT_DIR%daily_2026-03-19.csv" "%RUN_WIN%\"
 ) else if exist "%CPP_DIR%daily_2026-03-19.csv" (
-    copy /Y "%CPP_DIR%daily_2026-03-19.csv" "%RUN_WIN%\"
+    copy /y "%CPP_DIR%daily_2026-03-19.csv" "%RUN_WIN%\"
 )
 
 :: 3. Invoke CMake to build test project (using dedicated Windows directory build_win)

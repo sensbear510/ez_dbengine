@@ -147,6 +147,16 @@ class EzDBEngine
     private static array $observerKeepAlive = [];
     private int $defaultHandle = 0;
     private object $cReport;
+    // =========================================================================
+    // Transparent Zero-Allocation Hot-Path Methods (Reusable CData Buffers)
+    // =========================================================================
+    private ?\FFI\CData $scratchWrite = null;
+    private int $scratchWriteCap = 65536;
+    private ?\FFI\CData $scratchRead = null;
+    private int $scratchReadCap = 65536;
+    private ?\FFI\CData $commaDelim = null;
+    private ?\FFI\CData $pipeDelim = null;
+    private array $recSizeCache = [];
 
     /**
      * 取得常駐引擎單例 (Singleton)
@@ -295,6 +305,14 @@ class EzDBEngine
             typedef struct EZ_RELATION_TABLE EZ_RELATION_TABLE;
             typedef void (*EZ_STATE_OBSERVER)(u32 slot, u32 event, u64 offset, u32 len, ez_pcvoid buffer);
 
+            typedef struct __attribute__((packed)) {
+                u64 blob_offset;
+                u32 logical_length;
+                u32 physical_length;
+                u32 file_sequence;
+                u32 flags;
+            } EZ_BLOB_PTR;
+
             EZ_STATUS ez_db_create(ez_pcstr path, const EZ_FIELD_NODE* map);
             EZ_STATUS ez_db_alter(const u64 h, ez_pcstr path, EZ_FIELD_NODE* new_map, EZ_MIGRATE_REPORT* report);
             EZ_STATUS ez_db_reconstruct(const u64 h, ez_pcstr path, EZ_MIGRATE_REPORT* report);
@@ -362,6 +380,20 @@ class EzDBEngine
             EZ_STATUS ez_rl_get_record_vector(EZ_RELATION_TABLE* rel, u8* out_buffer, u32 request_count, u32* actual_count);
             EZ_STATUS ez_rl_save_view_file(const EZ_RL_VIEW_DESC* desc, const ez_char* erl_path);
             u64       ez_rl_load_view_file(const ez_char* erl_path, const u64* h_ebf_array, u16 ebf_count);
+
+            EZ_STATUS ez_db_get_blob_data(
+                const u64 h,
+                u64 row_id,
+                ez_pcstr fieldname,
+                u32 sequence,
+                ez_pvoid out_buf,
+                u32 out_buf_size,
+                u32* out_actual_len
+            );
+            EZ_STATUS ez_db_get_blob_data_by_ptr(const u64 h, const EZ_BLOB_PTR* blob_ptr, ez_pvoid out_buf, u32 out_buf_size);
+
+            EZ_STATUS ez_quant_compress_f32_4bit(const f32* in_vec, u32 dim, u8* out_packed, f32* out_min, f32* out_max);
+            EZ_STATUS ez_quant_decompress_4bit_f32(const u8* in_packed, f32 min_val, f32 max_val, u32 dim, f32* out_vec);
         C;
 
         self::$ffi = FFI::cdef($cdef, $libPath);
@@ -469,6 +501,35 @@ class EzDBEngine
             throw new RuntimeException("No active WorkArea handle available.");
         }
         return $h;
+    }
+
+     private function initScratchBuffers(): void
+    {
+        if ($this->scratchWrite === null) {
+            $ffi = self::getFFI();
+            $this->scratchWrite = $ffi->new("uint8_t[{$this->scratchWriteCap}]");
+            $this->scratchRead = $ffi->new("char[{$this->scratchReadCap}]");
+            $this->commaDelim = $ffi->new("uint8_t[2]");
+            $this->commaDelim[0] = ord(',');
+            $this->commaDelim[1] = 0;
+            $this->pipeDelim = $ffi->new("uint8_t[2]");
+            $this->pipeDelim[0] = ord('|');
+            $this->pipeDelim[1] = 0;
+        }
+    }
+
+    private function fillWriteBuffer(string $csvData): \FFI\CData
+    {
+        $this->initScratchBuffers();
+        $ffi = self::getFFI();
+        $len = strlen($csvData);
+        if ($len + 1 > $this->scratchWriteCap) {
+            $this->scratchWriteCap = ($len + 1) * 2;
+            $this->scratchWrite = $ffi->new("uint8_t[{$this->scratchWriteCap}]");
+        }
+        FFI::memcpy($this->scratchWrite, $csvData, $len);
+        $this->scratchWrite[$len] = 0;
+        return $this->scratchWrite;
     }
 
     // =========================================================================
@@ -620,7 +681,12 @@ class EzDBEngine
     public function getRecordSize(int $handle = 0): int
     {
         $h = $this->resolveHandle($handle);
-        return self::getFFI()->ez_db_recsize($h);
+        if (!isset($this->recSizeCache[$h])) {
+            $sz = self::getFFI()->ez_db_recsize($h);
+            if ($sz > 0) $this->recSizeCache[$h] = $sz;
+            return $sz;
+        }
+        return $this->recSizeCache[$h];
     }
 
     public function getTotalRecords(int $handle = 0): int
@@ -631,7 +697,7 @@ class EzDBEngine
 
     // =========================================================================
     // 資料讀取、寫入與修改
-    // =========================================================================
+    // =========================================================================       
 
     public function getRecord(int $tagId = 0, int $handle = 0, string $tagName = '', bool $includeDeleted = false): ?string
     {
@@ -648,23 +714,33 @@ class EzDBEngine
     public function append(string $csvData, int $recCount = 1, string $delimiter = ",", int $handle = 0): int
     {
         $h = $this->resolveHandle($handle);
+        $wBuf = $this->fillWriteBuffer($csvData);
         $ffi = self::getFFI();
+
+        if ($delimiter === ",") return $ffi->ez_db_append($h, FFI::addr($wBuf[0]), $recCount, FFI::addr($this->commaDelim[0]));
+        if ($delimiter === "|") return $ffi->ez_db_append($h, FFI::addr($wBuf[0]), $recCount, FFI::addr($this->pipeDelim[0]));
+
         $len = strlen($delimiter);
         $cDelim = $ffi->new("uint8_t[" . ($len + 1) . "]");
-        \FFI::memcpy($cDelim, $delimiter, $len);
+        FFI::memcpy($cDelim, $delimiter, $len);
         $cDelim[$len] = 0;
-        return $ffi->ez_db_append($h, $csvData, $recCount, \FFI::addr($cDelim[0]));
+        return $ffi->ez_db_append($h, FFI::addr($wBuf[0]), $recCount, FFI::addr($cDelim[0]));
     }
 
     public function insert(string $csvData, int $recCount = 1, string $delimiter = ",", int $handle = 0): int
     {
         $h = $this->resolveHandle($handle);
+        $wBuf = $this->fillWriteBuffer($csvData);
         $ffi = self::getFFI();
+
+        if ($delimiter === ",") return $ffi->ez_db_insert($h, FFI::addr($wBuf[0]), $recCount, FFI::addr($this->commaDelim[0]));
+        if ($delimiter === "|") return $ffi->ez_db_insert($h, FFI::addr($wBuf[0]), $recCount, FFI::addr($this->pipeDelim[0]));
+
         $len = strlen($delimiter);
         $cDelim = $ffi->new("uint8_t[" . ($len + 1) . "]");
-        \FFI::memcpy($cDelim, $delimiter, $len);
+        FFI::memcpy($cDelim, $delimiter, $len);
         $cDelim[$len] = 0;
-        return $ffi->ez_db_insert($h, $csvData, $recCount, \FFI::addr($cDelim[0]));
+        return $ffi->ez_db_insert($h, FFI::addr($wBuf[0]), $recCount, FFI::addr($cDelim[0]));
     }
 
     public function rowReplace(string $csvData, int $rowId, string $delimiter = ",", int $handle = 0): int
@@ -975,4 +1051,159 @@ class EzDBEngine
         }
         return $hRel;
     }
+
+    // =========================================================================
+    // On-Demand BLOB & 4-Bit Vector Quantization (TurboQuants)
+    // =========================================================================
+
+    /**
+     * Primary on-demand BLOB reader by row_id, field name, and sidecar sequence
+     */
+    public function getBlobData(
+        int $rowId,
+        string $fieldName,
+        int $sequence = 0,
+        int $maxBufSize = 4194304,
+        int $handle = 0
+    ): ?string {
+        $h = $this->resolveHandle($handle);
+        if ($rowId <= 0 || $fieldName === '' || $maxBufSize <= 0) {
+            return null;
+        }
+
+        $ffi = self::getFFI();
+        $outBuf = $ffi->new("u8[{$maxBufSize}]");
+        $outActualLen = $ffi->new("u32");
+
+        $status = $ffi->ez_db_get_blob_data(
+            $h,
+            $rowId,
+            $fieldName,
+            $sequence,
+            FFI::addr($outBuf[0]),
+            $maxBufSize,
+            FFI::addr($outActualLen)
+        );
+
+        if ($status !== 0) {
+            return null;
+        }
+
+        $actualLen = (int)$outActualLen->cdata;
+        return $actualLen > 0 ? FFI::string($outBuf, $actualLen) : '';
+    }
+
+    /**
+     * Compatibility helper for legacy callers passing EZ_BLOB_PTR descriptor values
+     */
+    public function getBlobDataByPtr(
+        int $blobOffset,
+        int $logicalLength,
+        int $physicalLength,
+        int $fileSequence,
+        int $flags = 0,
+        int $handle = 0
+    ): ?string {
+        $h = $this->resolveHandle($handle);
+        if ($logicalLength <= 0) {
+            return null;
+        }
+
+        $ffi = self::getFFI();
+        $cPtr = $ffi->new("EZ_BLOB_PTR");
+        $cPtr->blob_offset = $blobOffset;
+        $cPtr->logical_length = $logicalLength;
+        $cPtr->physical_length = $physicalLength;
+        $cPtr->file_sequence = $fileSequence;
+        $cPtr->flags = $flags;
+
+        $outBuf = $ffi->new("u8[{$logicalLength}]");
+        $status = $ffi->ez_db_get_blob_data_by_ptr($h, FFI::addr($cPtr), FFI::addr($outBuf[0]), $logicalLength);
+
+        return $status === 0 ? FFI::string($outBuf, $logicalLength) : null;
+    }
+
+    /**
+     * Compresses a power-of-2 float array into packed 4-bit binary string with min/max bounds
+     * @param float[] $inVec
+     * @return array{packed: string, min_val: float, max_val: float}|null
+     */
+    public static function quantCompressF32To4Bit(array $inVec): ?array
+    {
+        $dim = count($inVec);
+        if ($dim === 0 || ($dim & ($dim - 1)) !== 0) {
+            return null;
+        }
+
+        $ffi = self::getFFI();
+        $packedSize = $dim >> 1;
+
+        $cInVec = $ffi->new("f32[{$dim}]");
+        for ($i = 0; $i < $dim; $i++) {
+            $cInVec[$i] = (float)$inVec[$i];
+        }
+
+        $cOutPacked = $ffi->new("u8[{$packedSize}]");
+        $cOutMin = $ffi->new("f32");
+        $cOutMax = $ffi->new("f32");
+
+        $status = $ffi->ez_quant_compress_f32_4bit(
+            FFI::addr($cInVec[0]),
+            $dim,
+            FFI::addr($cOutPacked[0]),
+            FFI::addr($cOutMin),
+            FFI::addr($cOutMax)
+        );
+
+        if ($status !== 0) {
+            return null;
+        }
+
+        return [
+            'packed'  => FFI::string($cOutPacked, $packedSize),
+            'min_val' => (float)$cOutMin->cdata,
+            'max_val' => (float)$cOutMax->cdata,
+        ];
+    }
+
+    /**
+     * Decompresses packed 4-bit binary string back into a float array
+     * @return float[]|null
+     */
+    public static function quantDecompress4BitToF32(
+        string $inPacked,
+        float $minVal,
+        float $maxVal,
+        int $dim
+    ): ?array {
+        if ($dim <= 0 || ($dim & ($dim - 1)) !== 0 || strlen($inPacked) < ($dim >> 1)) {
+            return null;
+        }
+
+        $ffi = self::getFFI();
+        $packedLen = strlen($inPacked);
+        $cInPacked = $ffi->new("u8[{$packedLen}]");
+        FFI::memcpy($cInPacked, $inPacked, $packedLen);
+
+        $cOutVec = $ffi->new("f32[{$dim}]");
+
+        $status = $ffi->ez_quant_decompress_4bit_f32(
+            FFI::addr($cInPacked[0]),
+            $minVal,
+            $maxVal,
+            $dim,
+            FFI::addr($cOutVec[0])
+        );
+
+        if ($status !== 0) {
+            return null;
+        }
+
+        $result = [];
+        for ($i = 0; $i < $dim; $i++) {
+            $result[] = (float)$cOutVec[$i];
+        }
+        return $result;
+    }
+
 }

@@ -3,7 +3,7 @@
   "packages": [
     {
       "name": "ffi",
-      "rootUri": "file:///home/bear/.pub-cache/hosted/pub.dev/ffi-2.1.0",
+      "rootUri": "file:///C:/Users/user/AppData/Local/Pub/Cache/hosted/pub.dev/ffi-2.1.0",
       "packageUri": "lib/",
       "languageVersion": "3.0"
     },
@@ -15,8 +15,8 @@
     }
   ],
   "generator": "pub",
-  "generatorVersion": "3.13.0",
-  "flutterRoot": "file:///home/bear/flutter",
-  "flutterVersion": "3.47.0",
-  "pubCache": "file:///home/bear/.pub-cache"
+  "generatorVersion": "3.13.0-34.0.dev",
+  "flutterRoot": "file:///C:/Users/user/flutter",
+  "flutterVersion": "3.47.0-0.4.pre",
+  "pubCache": "file:///C:/Users/user/AppData/Local/Pub/Cache"
 }

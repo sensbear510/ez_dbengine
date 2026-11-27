@@ -504,7 +504,6 @@ class EzDB {
   late int Function(int, Pointer<Utf8>) _ezDbPack;
   late int Function(int) _ezDbZap;
   late int Function(int) _ezDbCommit;
-  late int Function(int, Pointer<EzBlobPtr>, Pointer<Void>, int) _ezDbGetBlobData;
 
   // --- Group D: Index Management & Tag Maintenance ---
   late int Function(int, Pointer<Utf8>, Pointer<Utf8>, bool) _ezDbCreateIndex;
@@ -541,6 +540,55 @@ class EzDB {
   // --- Group I: Quantization Subsystem ---
   late EzQuantCompress _ezQuantCompress;
   late EzQuantDecompress _ezQuantDecompress;
+
+  late int Function(int, int, Pointer<Utf8>, int, Pointer<Void>, int, Pointer<Uint32>) _ezDbGetBlobData;
+  late int Function(int, Pointer<EzBlobPtr>, Pointer<Void>, int) _ezDbGetBlobDataByPtr;
+
+  // =========================================================================
+  // 1. Persistent Native Scratch Buffers (Add to EzDB fields & _initFunctions)
+  // =========================================================================
+  late Pointer<Uint8> _scratchWriteBuf;
+  int _scratchWriteCap = 65536;
+  late Pointer<Uint8> _scratchReadBuf;
+  int _scratchReadCap = 65536;
+  late Pointer<Uint8> _scratchTagBuf;
+  late Pointer<Uint8> _scratchKeyBuf;
+  late Pointer<Pointer<Void>> _ptrArray2;
+  late Pointer<Utf8> _commaDelimPtr;
+  late Pointer<Utf8> _pipeDelimPtr;
+
+  void _initPersistentBuffers() {
+    _scratchWriteBuf = calloc<Uint8>(_scratchWriteCap);
+    _scratchReadBuf = calloc<Uint8>(_scratchReadCap);
+    _scratchTagBuf = calloc<Uint8>(256);
+    _scratchKeyBuf = calloc<Uint8>(1024);
+    _ptrArray2 = calloc<Pointer<Void>>(2);
+    _commaDelimPtr = ','.toNativeUtf8(allocator: calloc);
+    _pipeDelimPtr = '|'.toNativeUtf8(allocator: calloc);
+  }
+
+  Pointer<Utf8> _writeScratchString(String s, Pointer<Uint8> fixedBuf, int cap) {
+    final encoded = utf8.encode(s);
+    final int len = encoded.length < (cap - 1) ? encoded.length : (cap - 1);
+    final view = fixedBuf.asTypedList(cap);
+    view.setRange(0, len, encoded);
+    view[len] = 0;
+    return fixedBuf.cast<Utf8>();
+  }
+
+  Pointer<Void> _writeScratchPayload(String data) {
+    final encoded = utf8.encode(data);
+    final int needed = encoded.length + 1;
+    if (needed > _scratchWriteCap) {
+      calloc.free(_scratchWriteBuf);
+      _scratchWriteCap = needed * 2;
+      _scratchWriteBuf = calloc<Uint8>(_scratchWriteCap);
+    }
+    final view = _scratchWriteBuf.asTypedList(_scratchWriteCap);
+    view.setAll(0, encoded);
+    view[encoded.length] = 0;
+    return _scratchWriteBuf.cast<Void>();
+  }
 
   EzDB() {
     _lib = Platform.isWindows
@@ -622,8 +670,11 @@ class EzDB {
     _ezDbPack = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>), int Function(int, Pointer<Utf8>)>('ez_db_pack');
     _ezDbZap = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_db_zap');
     _ezDbCommit = _lib.lookupFunction<Int32 Function(Uint64), int Function(int)>('ez_db_commit');
-    _ezDbGetBlobData = _lib.lookupFunction<Int32 Function(Uint64, Pointer<EzBlobPtr>, Pointer<Void>, Uint32),
-        int Function(int, Pointer<EzBlobPtr>, Pointer<Void>, int)>('ez_db_get_blob_data');
+    _ezDbGetBlobData = _lib.lookupFunction<
+        Int32 Function(Uint64, Uint64, Pointer<Utf8>, Uint32, Pointer<Void>, Uint32, Pointer<Uint32>),
+        int Function(int, int, Pointer<Utf8>, int, Pointer<Void>, int, Pointer<Uint32>)>('ez_db_get_blob_data');
+    _ezDbGetBlobDataByPtr = _lib.lookupFunction<Int32 Function(Uint64, Pointer<EzBlobPtr>, Pointer<Void>, Uint32),
+        int Function(int, Pointer<EzBlobPtr>, Pointer<Void>, int)>('ez_db_get_blob_data_by_ptr');
 
     // Group D: Index Management & Tag Maintenance
     _ezDbCreateIndex = _lib.lookupFunction<Int32 Function(Uint64, Pointer<Utf8>, Pointer<Utf8>, Bool),
@@ -667,6 +718,8 @@ class EzDB {
     // Group I: Quantization Subsystem
     _ezQuantCompress = _lib.lookupFunction<NativeEzQuantCompress, EzQuantCompress>('ez_quant_compress_f32_4bit');
     _ezQuantDecompress = _lib.lookupFunction<NativeEzQuantDecompress, EzQuantDecompress>('ez_quant_decompress_4bit_f32');
+
+    _initPersistentBuffers();
   }
 
   // =====================================================================
@@ -809,6 +862,9 @@ class EzDB {
     });
   }
 
+  // =========================================================================
+  // 2. Transparent Zero-Allocation Hot-Path Methods (Group C Replacement)
+  // =========================================================================
   EzRecordReader? readRecord(
     int handle, {
     bool includeDeleted = false,
@@ -818,15 +874,18 @@ class EzDB {
     final recSize = getRecordSize(handle);
     if (recSize == 0) return null;
 
-    return using((arena) {
-      final nativeBuf = arena<Uint8>(recSize);
-      final tagPtr = tagName.isEmpty ? nullptr : tagName.toNativeUtf8(allocator: arena);
-      final status = _ezDbGetRecord(handle, tagId, tagPtr, nativeBuf.cast<Void>(), recSize, includeDeleted);
-      if (status != 0) return null;
+    if (recSize > _scratchReadCap) {
+      calloc.free(_scratchReadBuf);
+      _scratchReadCap = recSize * 2;
+      _scratchReadBuf = calloc<Uint8>(_scratchReadCap);
+    }
 
-      final bytes = Uint8List.fromList(nativeBuf.asTypedList(recSize));
-      return EzRecordReader(bytes);
-    });
+    final tagPtr = tagName.isEmpty ? nullptr : _writeScratchString(tagName, _scratchTagBuf, 256);
+    final status = _ezDbGetRecord(handle, tagId, tagPtr, _scratchReadBuf.cast<Void>(), recSize, includeDeleted);
+    if (status != 0) return null;
+
+    final bytes = Uint8List.fromList(_scratchReadBuf.asTypedList(recSize));
+    return EzRecordReader(bytes);
   }
 
   List<EzRecordReader> readRecordVector(
@@ -875,13 +934,11 @@ class EzDB {
 
   // 1. Tag Name 系列 (ez_db_seek_by_tag / ez_db_seek_by_tag_array)
   int seekByTagName(int handle, String tagName, String key) {
-    return using((arena) {
-      final tagPtr = tagName.toNativeUtf8(allocator: arena);
-      final ptrArray = arena<Pointer<Void>>(2);
-      ptrArray[0] = key.toNativeUtf8(allocator: arena).cast<Void>();
-      ptrArray[1] = nullptr; // 結尾 Sentinel NULL
-      return _ezDbSeekByTagArray(handle, tagPtr, ptrArray);
-    });
+    final tagPtr = _writeScratchString(tagName, _scratchTagBuf, 256);
+    final keyPtr = _writeScratchString(key, _scratchKeyBuf, 1024);
+    _ptrArray2[0] = keyPtr.cast<Void>();
+    _ptrArray2[1] = nullptr;
+    return _ezDbSeekByTagArray(handle, tagPtr, _ptrArray2);
   }
 
   int seekByTagNameArray(int handle, String tagName, List<String> keys) {
@@ -898,12 +955,10 @@ class EzDB {
 
   // 2. Tag ID 系列 (ez_db_seek_by_tag_id / ez_db_seek_by_tag_id_array)
   int seekByTagId(int handle, int tagId, String key) {
-    return using((arena) {
-      final ptrArray = arena<Pointer<Void>>(2);
-      ptrArray[0] = key.toNativeUtf8(allocator: arena).cast<Void>();
-      ptrArray[1] = nullptr; // 結尾 Sentinel NULL
-      return _ezDbSeekByTagIdArray(handle, tagId, ptrArray);
-    });
+    final keyPtr = _writeScratchString(key, _scratchKeyBuf, 1024);
+    _ptrArray2[0] = keyPtr.cast<Void>();
+    _ptrArray2[1] = nullptr;
+    return _ezDbSeekByTagIdArray(handle, tagId, _ptrArray2);
   }
 
   int seekByTagIdArray(int handle, int tagId, List<String> keys) {
@@ -932,26 +987,32 @@ class EzDB {
   }
 
   int append(int handle, String data, {int recCount = 1, String delimiter = ','}) {
+    final dataPtr = _writeScratchPayload(data);
+    if (delimiter == ',') return _ezDbAppend(handle, dataPtr, recCount, _commaDelimPtr);
+    if (delimiter == '|') return _ezDbAppend(handle, dataPtr, recCount, _pipeDelimPtr);
     return using((arena) {
-      final dataPtr = data.toNativeUtf8(allocator: arena);
       final delPtr = delimiter.toNativeUtf8(allocator: arena);
-      return _ezDbAppend(handle, dataPtr.cast<Void>(), recCount, delPtr);
+      return _ezDbAppend(handle, dataPtr, recCount, delPtr);
     });
   }
 
   int insert(int handle, String data, {int recCount = 1, String delimiter = ','}) {
+    final dataPtr = _writeScratchPayload(data);
+    if (delimiter == ',') return _ezDbInsert(handle, dataPtr, recCount, _commaDelimPtr);
+    if (delimiter == '|') return _ezDbInsert(handle, dataPtr, recCount, _pipeDelimPtr);
     return using((arena) {
-      final dataPtr = data.toNativeUtf8(allocator: arena);
       final delPtr = delimiter.toNativeUtf8(allocator: arena);
-      return _ezDbInsert(handle, dataPtr.cast<Void>(), recCount, delPtr);
+      return _ezDbInsert(handle, dataPtr, recCount, delPtr);
     });
   }
 
   int rowReplace(int handle, int rowId, String data, {String delimiter = ','}) {
+    final dataPtr = _writeScratchPayload(data);
+    if (delimiter == ',') return _ezDbRowReplace(handle, rowId, dataPtr, _commaDelimPtr);
+    if (delimiter == '|') return _ezDbRowReplace(handle, rowId, dataPtr, _pipeDelimPtr);
     return using((arena) {
-      final dataPtr = data.toNativeUtf8(allocator: arena);
       final delPtr = delimiter.toNativeUtf8(allocator: arena);
-      return _ezDbRowReplace(handle, rowId, dataPtr.cast<Void>(), delPtr);
+      return _ezDbRowReplace(handle, rowId, dataPtr, delPtr);
     });
   }
 
@@ -977,8 +1038,85 @@ class EzDB {
   int zap(int handle) => _ezDbZap(handle);
   int commit(int handle) => _ezDbCommit(handle);
 
-  int getBlobData(int handle, Pointer<EzBlobPtr> blobPtr, Pointer<Void> outBuf, int outBufSize) {
-    return _ezDbGetBlobData(handle, blobPtr, outBuf, outBufSize);
+  /// Primary on-demand BLOB reader (raw pointer version)
+  int getBlobDataRaw(
+    int handle,
+    int rowId,
+    String fieldName,
+    int sequence,
+    Pointer<Void> outBuf,
+    int outBufSize,
+    Pointer<Uint32> outActualLen,
+  ) {
+    return using((arena) {
+      final fieldPtr = fieldName.toNativeUtf8(allocator: arena);
+      return _ezDbGetBlobData(handle, rowId, fieldPtr, sequence, outBuf, outBufSize, outActualLen);
+    });
+  }
+
+  /// Primary on-demand BLOB reader returning Dart Uint8List (auto-decompresses TQ 4-bit payloads)
+  Uint8List? getBlobData(
+    int handle, {
+    required int rowId,
+    required String fieldName,
+    int sequence = 0,
+    int maxBufSize = 4 * 1024 * 1024,
+  }) {
+    if (handle == 0 || rowId <= 0 || fieldName.isEmpty || maxBufSize <= 0) return null;
+
+    return using((arena) {
+      final fieldPtr = fieldName.toNativeUtf8(allocator: arena);
+      final outBuf = arena<Uint8>(maxBufSize);
+      final outActualLen = arena<Uint32>();
+
+      final status = _ezDbGetBlobData(
+        handle,
+        rowId,
+        fieldPtr,
+        sequence,
+        outBuf.cast<Void>(),
+        maxBufSize,
+        outActualLen,
+      );
+
+      if (status != 0) return null;
+
+      final int actualLen = outActualLen.value;
+      if (actualLen == 0) return Uint8List(0);
+      return Uint8List.fromList(outBuf.asTypedList(actualLen));
+    });
+  }
+
+  /// Compatibility helper for legacy callers passing Pointer<EzBlobPtr>
+  int getBlobDataByPtrRaw(int handle, Pointer<EzBlobPtr> blobPtr, Pointer<Void> outBuf, int outBufSize) {
+    return _ezDbGetBlobDataByPtr(handle, blobPtr, outBuf, outBufSize);
+  }
+
+  /// Compatibility helper returning Dart Uint8List from EZ_BLOB_PTR descriptor values
+  Uint8List? getBlobDataByPtr(
+    int handle, {
+    required int blobOffset,
+    required int logicalLength,
+    required int physicalLength,
+    required int fileSequence,
+    int flags = 0,
+  }) {
+    if (handle == 0 || logicalLength <= 0) return null;
+
+    return using((arena) {
+      final ptrDesc = arena<EzBlobPtr>();
+      ptrDesc.ref.blobOffset = blobOffset;
+      ptrDesc.ref.logicalLength = logicalLength;
+      ptrDesc.ref.physicalLength = physicalLength;
+      ptrDesc.ref.fileSequence = fileSequence;
+      ptrDesc.ref.flags = flags;
+
+      final outBuf = arena<Uint8>(logicalLength);
+      final status = _ezDbGetBlobDataByPtr(handle, ptrDesc, outBuf.cast<Void>(), logicalLength);
+      if (status != 0) return null;
+
+      return Uint8List.fromList(outBuf.asTypedList(logicalLength));
+    });
   }
 
   // --- Group D: Index Management & Tag Maintenance ---
@@ -1267,5 +1405,51 @@ class EzDB {
 
   int quantDecompressF32(Pointer<Uint8> inPacked, double minVal, double maxVal, int dim, Pointer<Float> outVec) {
     return _ezQuantDecompress(inPacked, minVal, maxVal, dim, outVec);
+  }
+
+  /// Compresses a power-of-2 Float32List into packed 4-bit nibbles with min/max bounds
+  ({Uint8List packed, double minVal, double maxVal})? quantCompressF32To4Bit(Float32List inVec) {
+    final int dim = inVec.length;
+    if (dim == 0 || (dim & (dim - 1)) != 0) return null;
+
+    final int packedSize = dim >> 1;
+    return using((arena) {
+      final inPtr = arena<Float>(dim);
+      inPtr.asTypedList(dim).setAll(0, inVec);
+
+      final outPackedPtr = arena<Uint8>(packedSize);
+      final outMinPtr = arena<Float>();
+      final outMaxPtr = arena<Float>();
+
+      final status = _ezQuantCompress(inPtr, dim, outPackedPtr, outMinPtr, outMaxPtr);
+      if (status != 0) return null;
+
+      return (
+        packed: Uint8List.fromList(outPackedPtr.asTypedList(packedSize)),
+        minVal: outMinPtr.value,
+        maxVal: outMaxPtr.value,
+      );
+    });
+  }
+
+  /// Decompresses packed 4-bit nibbles back into a Float32List vector
+  Float32List? quantDecompress4BitToF32(
+    Uint8List inPacked, {
+    required double minVal,
+    required double maxVal,
+    required int dim,
+  }) {
+    if (dim <= 0 || (dim & (dim - 1)) != 0 || inPacked.length < (dim >> 1)) return null;
+
+    return using((arena) {
+      final inPtr = arena<Uint8>(inPacked.length);
+      inPtr.asTypedList(inPacked.length).setAll(0, inPacked);
+
+      final outVecPtr = arena<Float>(dim);
+      final status = _ezQuantDecompress(inPtr, minVal, maxVal, dim, outVecPtr);
+      if (status != 0) return null;
+
+      return Float32List.fromList(outVecPtr.asTypedList(dim));
+    });
   }
 }

@@ -255,29 +255,27 @@ namespace EzDbEngine
         public static extern ulong ez_db_record_count(ulong h);
 
         // Group C: Data Access & Atomic Updates (Passing UTF-8 payloads)
-        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern int ez_db_get_record(ulong h, uint tag_id, string? tag_name, [Out] byte[] buffer, uint buffer_size, [MarshalAs(UnmanagedType.I1)] bool include_deleted);
-
-        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern int ez_db_get_record_vector(ulong h, uint tag_id, string? tag_name, IntPtr out_struct_array, ref uint p_count, uint struct_size, [MarshalAs(UnmanagedType.I1)] bool strip_str, [MarshalAs(UnmanagedType.I1)] bool include_deleted);
-
-        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern int ez_db_seek_by_tag(ulong h, string tag_name, string key);
-
-        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern int ez_db_seek_by_tag_id(ulong h, uint tag_id, string key);
-
-        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern int ez_db_locate(ulong h, string fieldname, IntPtr target_value, [MarshalAs(UnmanagedType.I1)] bool partial_match);
+        
+        // =========================================================================
+        // 1. Zero-Allocation Unsafe Pointer Overloads (Add to NativeEngine Group C)
+        // =========================================================================
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern unsafe int ez_db_get_record(ulong h, uint tag_id, byte* tag_name, byte* buffer, uint buffer_size, [MarshalAs(UnmanagedType.I1)] bool include_deleted);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern int ez_db_append(ulong h, [MarshalAs(UnmanagedType.LPUTF8Str)] string data, uint rec_count, [MarshalAs(UnmanagedType.LPUTF8Str)] string delim);
+        public static extern unsafe int ez_db_seek_by_tag(ulong h, byte* tag_name, byte* key);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern int ez_db_insert(ulong h, [MarshalAs(UnmanagedType.LPUTF8Str)] string data, uint rec_count, [MarshalAs(UnmanagedType.LPUTF8Str)] string delim);
+        public static extern unsafe int ez_db_seek_by_tag_id(ulong h, uint tag_id, byte* key);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern int ez_db_row_replace(ulong h, ulong row_id, [MarshalAs(UnmanagedType.LPUTF8Str)] string data, [MarshalAs(UnmanagedType.LPUTF8Str)] string delim);
+        public static extern unsafe int ez_db_append(ulong h, byte* data, uint rec_count, byte* delim);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern unsafe int ez_db_insert(ulong h, byte* data, uint rec_count, byte* delim);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern unsafe int ez_db_row_replace(ulong h, ulong row_id, byte* data, byte* delim);
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         public static extern int ez_db_replace(ulong h, ulong row_id, string fieldname, IntPtr val);
@@ -380,6 +378,25 @@ namespace EzDbEngine
 
         [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern int ez_quant_decompress_4bit_f32([In] byte[] in_packed, float min_val, float max_val, uint dim, [Out] float[] out_vec);
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        public static extern int ez_db_get_blob_data(
+            ulong h,
+            ulong row_id,
+            string fieldname,
+            uint sequence,
+            [Out] byte[] out_buf,
+            uint out_buf_size,
+            out uint out_actual_len
+        );
+
+        [DllImport(LIB_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ez_db_get_blob_data_by_ptr(
+            ulong h,
+            ref EZ_BLOB_PTR blob_ptr,
+            [Out] byte[] out_buf,
+            uint out_buf_size
+        );
     }
 
     // =========================================================================
@@ -459,39 +476,110 @@ namespace EzDbEngine
         public ulong GetRecordCount(ulong handle) => NativeEngine.ez_db_record_count(handle);
 
         // --- Group C: Data Access & Atomic Updates ---
-        public int GetRecord(ulong handle, byte[] buffer, uint tagId = 0, string? tagName = null, bool includeDeleted = false)
+        // =========================================================================
+        // 2. Transparent Zero-Allocation Hot-Path Methods (EzDBEngine Group C)
+        // =========================================================================
+        private static readonly byte[] _commaDelim = new byte[] { (byte)',', 0 };
+        private static readonly byte[] _pipeDelim  = new byte[] { (byte)'|', 0 };
+
+        [ThreadStatic]
+        private static byte[]? _tlsPayloadBuf;
+        [ThreadStatic]
+        private static byte[]? _tlsTagBuf;
+        [ThreadStatic]
+        private static byte[]? _tlsKeyBuf;
+
+        private static byte[] EncodeNullTerminated(ReadOnlySpan<char> text, ref byte[]? tlsBuf)
         {
-            if (buffer == null || buffer.Length == 0) return -104; // EZ_ERR_PARAM
-            return NativeEngine.ez_db_get_record(handle, tagId, string.IsNullOrEmpty(tagName) ? null : tagName, buffer, (uint)buffer.Length, includeDeleted);
+            int maxBytes = Encoding.UTF8.GetMaxByteCount(text.Length) + 1;
+            if (tlsBuf == null || tlsBuf.Length < maxBytes)
+            {
+                tlsBuf = new byte[Math.Max(65536, maxBytes * 2)];
+            }
+            int written = Encoding.UTF8.GetBytes(text, tlsBuf);
+            tlsBuf[written] = 0;
+            return tlsBuf;
         }
 
-        public byte[]? GetRecord(ulong handle, uint tagId = 0, string? tagName = null, bool includeDeleted = false)
+        private static byte[] GetDelimBytes(string delim)
         {
-            uint size = GetRecordSize(handle);
-            if (size == 0) return null;
-            byte[] buf = new byte[size];
-            int res = NativeEngine.ez_db_get_record(handle, tagId, string.IsNullOrEmpty(tagName) ? null : tagName, buf, size, includeDeleted);
-            return res == 0 ? buf : null;
+            if (delim == ",") return _commaDelim;
+            if (delim == "|") return _pipeDelim;
+            byte[] arr = new byte[Encoding.UTF8.GetByteCount(delim) + 1];
+            Encoding.UTF8.GetBytes(delim, arr);
+            return arr;
         }
 
-        public int SeekByTag(ulong handle, string tagName, string key) => 
-            NativeEngine.ez_db_seek_by_tag(handle, tagName, key);
+        public unsafe int GetRecord(ulong handle, byte[] buffer, uint tagId = 0, string? tagName = null, bool includeDeleted = false)
+        {
+            if (buffer == null || buffer.Length == 0) return -106;
+            fixed (byte* pBuf = buffer)
+            {
+                if (string.IsNullOrEmpty(tagName))
+                {
+                    return NativeEngine.ez_db_get_record(handle, tagId, null, pBuf, (uint)buffer.Length, includeDeleted);
+                }
+                byte[] tagBuf = EncodeNullTerminated(tagName.AsSpan(), ref _tlsTagBuf);
+                fixed (byte* pTag = tagBuf)
+                {
+                    return NativeEngine.ez_db_get_record(handle, tagId, pTag, pBuf, (uint)buffer.Length, includeDeleted);
+                }
+            }
+        }
 
-        public int SeekByTagId(ulong handle, uint tagId, string key) => 
-            NativeEngine.ez_db_seek_by_tag_id(handle, tagId, key);
+        public unsafe int SeekByTag(ulong handle, string tagName, string key)
+        {
+            byte[] tagBuf = EncodeNullTerminated(tagName.AsSpan(), ref _tlsTagBuf);
+            byte[] keyBuf = EncodeNullTerminated(key.AsSpan(), ref _tlsKeyBuf);
+            fixed (byte* pTag = tagBuf)
+            fixed (byte* pKey = keyBuf)
+            {
+                return NativeEngine.ez_db_seek_by_tag(handle, pTag, pKey);
+            }
+        }
 
-        public int Locate(ulong handle, string fieldName, IntPtr targetValue, bool partialMatch = false) => 
-            NativeEngine.ez_db_locate(handle, fieldName, targetValue, partialMatch);
+        public unsafe int SeekByTagId(ulong handle, uint tagId, string key)
+        {
+            byte[] keyBuf = EncodeNullTerminated(key.AsSpan(), ref _tlsKeyBuf);
+            fixed (byte* pKey = keyBuf)
+            {
+                return NativeEngine.ez_db_seek_by_tag_id(handle, tagId, pKey);
+            }
+        }
 
-        public int Append(ulong handle, string csvPayload, uint recCount = 1, string delim = ",") => 
-            NativeEngine.ez_db_append(handle, csvPayload, recCount, delim);
+        public unsafe int Append(ulong handle, string csvPayload, uint recCount = 1, string delim = ",")
+        {
+            byte[] dataBuf = EncodeNullTerminated(csvPayload.AsSpan(), ref _tlsPayloadBuf);
+            byte[] delimBuf = GetDelimBytes(delim);
+            fixed (byte* pData = dataBuf)
+            fixed (byte* pDelim = delimBuf)
+            {
+                return NativeEngine.ez_db_append(handle, pData, recCount, pDelim);
+            }
+        }
 
-        public int Insert(ulong handle, string csvPayload, uint recCount = 1, string delim = ",") => 
-            NativeEngine.ez_db_insert(handle, csvPayload, recCount, delim);
+        public unsafe int Insert(ulong handle, string csvPayload, uint recCount = 1, string delim = ",")
+        {
+            byte[] dataBuf = EncodeNullTerminated(csvPayload.AsSpan(), ref _tlsPayloadBuf);
+            byte[] delimBuf = GetDelimBytes(delim);
+            fixed (byte* pData = dataBuf)
+            fixed (byte* pDelim = delimBuf)
+            {
+                return NativeEngine.ez_db_insert(handle, pData, recCount, pDelim);
+            }
+        }
 
-        public int RowReplace(ulong handle, ulong rowId, string csvPayload, string delim = ",") => 
-            NativeEngine.ez_db_row_replace(handle, rowId, csvPayload, delim);
-
+        public unsafe int RowReplace(ulong handle, ulong rowId, string csvPayload, string delim = ",")
+        {
+            byte[] dataBuf = EncodeNullTerminated(csvPayload.AsSpan(), ref _tlsPayloadBuf);
+            byte[] delimBuf = GetDelimBytes(delim);
+            fixed (byte* pData = dataBuf)
+            fixed (byte* pDelim = delimBuf)
+            {
+                return NativeEngine.ez_db_row_replace(handle, rowId, pData, pDelim);
+            }
+        }
+        
         public int Replace(ulong handle, ulong rowId, string fieldName, IntPtr val) => 
             NativeEngine.ez_db_replace(handle, rowId, fieldName, val);
 
@@ -663,5 +751,35 @@ namespace EzDbEngine
 
         public int QuantDecompressF32(byte[] inPacked, float minVal, float maxVal, uint dim, float[] outVec) => 
             NativeEngine.ez_quant_decompress_4bit_f32(inPacked, minVal, maxVal, dim, outVec);
+        
+        public int GetBlobData(ulong handle, ulong rowId, string fieldName, uint sequence, byte[] outBuf, out uint actualLen)
+        {
+            actualLen = 0;
+            if (handle == 0 || rowId == 0 || string.IsNullOrEmpty(fieldName) || outBuf == null || outBuf.Length == 0)
+            {
+                return -106; // EZ_ERR_PARAM
+            }
+            return NativeEngine.ez_db_get_blob_data(handle, rowId, fieldName, sequence, outBuf, (uint)outBuf.Length, out actualLen);
+        }
+
+        public byte[]? GetBlobData(ulong handle, ulong rowId, string fieldName, uint sequence = 0, uint maxBufSize = 4 * 1024 * 1024)
+        {
+            if (handle == 0 || rowId == 0 || string.IsNullOrEmpty(fieldName) || maxBufSize == 0) return null;
+            byte[] buf = new byte[maxBufSize];
+            int res = NativeEngine.ez_db_get_blob_data(handle, rowId, fieldName, sequence, buf, maxBufSize, out uint actualLen);
+            if (res != 0) return null;
+            if (actualLen == 0) return Array.Empty<byte>();
+            if (actualLen == maxBufSize) return buf;
+
+            byte[] trimmed = new byte[actualLen];
+            Array.Copy(buf, trimmed, actualLen);
+            return trimmed;
+        }
+
+        public int GetBlobDataByPtr(ulong handle, ref EZ_BLOB_PTR blobPtr, byte[] outBuf)
+        {
+            if (handle == 0 || outBuf == null || outBuf.Length == 0) return -106; // EZ_ERR_PARAM
+            return NativeEngine.ez_db_get_blob_data_by_ptr(handle, ref blobPtr, outBuf, (uint)outBuf.Length);
+        }
     }
 }

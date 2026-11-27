@@ -44,6 +44,35 @@ class EzDbAdapter {
         this.engine.commit(h);
         return this.engine.getRecordCount(h);
     }
+
+    getBlobData(tableName, rowId, fieldName, sequence = 0, maxBufSize = 4 * 1024 * 1024) {
+        const h = this.getHandle(tableName);
+        return this.engine.getBlobData(h, rowId, fieldName, sequence, maxBufSize);
+    }
+
+    getBlobDataByPtr(tableName, blobPtr) {
+        const h = this.getHandle(tableName);
+        return this.engine.getBlobDataByPtr(h, blobPtr);
+    }
+
+    quantCompressF32To4Bit(inVec) {
+        const vec = inVec instanceof Float32Array ? inVec : Float32Array.from(inVec);
+        const dim = vec.length;
+        if (dim === 0 || (dim & (dim - 1)) !== 0) return null;
+
+        const res = this.engine.quantCompressF32(vec, dim);
+        return res.success ? { packed: res.packed, minVal: res.min, maxVal: res.max } : null;
+    }
+
+    quantDecompress4BitToF32(inPacked, minVal, maxVal, dim) {
+        if (!inPacked || dim <= 0 || (dim & (dim - 1)) !== 0 || inPacked.length < (dim >> 1)) {
+            return null;
+        }
+
+        const res = this.engine.quantDecompressF32(inPacked, minVal, maxVal, dim);
+        return res.success ? res.vec : null;
+    }
+    
 }
 
 module.exports = EzDbAdapter;

@@ -18,6 +18,10 @@ echo "Linux/macOS CLI Build Completed Successfully!"
 
 cd ..
 
+# Clean up residual test database artifacts before deploying binaries
+echo "Cleaning residual test database artifacts..."
+rm -f *.ebf *.edx *.erl *.tmp *.dup
+
 # If the CMakeLists.txt file does not specify a centralized output path, the migration logic will be preserved.
 cp -f "$BUILD_DIR/bin/ez_shell" . 2>/dev/null || true
 cp -f "$BUILD_DIR/bin/ez_test_agent" . 2>/dev/null || true

@@ -217,10 +217,16 @@ EZ_STATUS EzDBEngine::commit(u64 handle) {
     return ez_db_commit(handle);
 }
 
-EZ_STATUS EzDBEngine::get_blob_data(u64 handle, const EZ_BLOB_PTR* blob_ptr, void* out_buf, uint32_t out_buf_size) {
+EZ_STATUS EzDBEngine::get_blob_data(u64 handle, uint64_t row_id, const std::string& field_name, uint32_t sequence, void* out_buf, uint32_t out_buf_size, uint32_t* out_actual_len) {
+    if (handle == 0 || row_id == 0) return EZ_ERR_INVALID_HANDLE;
+    if (field_name.empty() || !out_buf || out_buf_size == 0) return EZ_ERR_PARAM;
+    return ::ez_db_get_blob_data(handle, row_id, field_name.c_str(), sequence, out_buf, out_buf_size, out_actual_len);
+}
+
+EZ_STATUS EzDBEngine::get_blob_data_ptr(u64 handle, const EZ_BLOB_PTR* blob_ptr, void* out_buf, uint32_t out_buf_size) {
     if (handle == 0) return EZ_ERR_INVALID_HANDLE;
     if (!blob_ptr || !out_buf) return EZ_ERR_PARAM;
-    return ez_db_get_blob_data(handle, blob_ptr, out_buf, out_buf_size);
+    return ::ez_db_get_blob_data_by_ptr(handle, blob_ptr, out_buf, out_buf_size);
 }
 
 // --- Group D: Index Maintenance ---

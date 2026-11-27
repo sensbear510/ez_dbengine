@@ -2153,9 +2153,8 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
                                   return false;
                                 },
                                 child: ListView.builder(
-                                  controller: m_scrollControllerVertical,
+                                  scrollCacheExtent: ScrollCacheExtent.pixels(600.0), controller: m_scrollControllerVertical,
                                   itemExtent: 36.0,
-                                  cacheExtent: 600.0,
                                   itemCount: iTotalRecords,
                                   itemBuilder: (BuildContext context, int iRowIndex) {
                                     return _buildRowDataCellsOnly(

@@ -20,6 +20,10 @@ copy /y "bin\Debug\ez_shell.exe" "..\"
 copy /y "bin\Debug\ez_test_agent.exe" "..\"
 
 cd ..
+
+echo Cleaning residual test database artifacts...
+del /q /f "*.ebf" "*.edx" "*.erl" "*.tmp" "*.dup" "*.log">nul 2>&1
+
 echo -----------------------------------------------
 echo Windows CLI Build Completed Successfully!
 goto :end

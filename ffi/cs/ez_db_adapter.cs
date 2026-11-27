@@ -46,5 +46,48 @@ namespace EzDbEngine
             _engine.Commit(h);
             return _engine.GetRecordCount(h);
         }
+
+        public byte[]? GetBlobData(string tableName, ulong rowId, string fieldName, uint sequence = 0, uint maxBufSize = 4 * 1024 * 1024)
+        {
+            ulong h = GetHandle(tableName);
+            return _engine.GetBlobData(h, rowId, fieldName, sequence, maxBufSize);
+        }
+
+        public byte[]? GetBlobDataByPtr(string tableName, EZ_BLOB_PTR blobPtr)
+        {
+            ulong h = GetHandle(tableName);
+            if (blobPtr.logical_length == 0) return Array.Empty<byte>();
+
+            byte[] buf = new byte[blobPtr.logical_length];
+            int st = _engine.GetBlobDataByPtr(h, ref blobPtr, buf);
+            return st == 0 ? buf : null;
+        }
+
+        public (byte[] Packed, float MinVal, float MaxVal)? QuantCompressF32To4Bit(float[] inVec)
+        {
+            if (inVec == null || inVec.Length == 0) return null;
+            uint dim = (uint)inVec.Length;
+            if ((dim & (dim - 1)) != 0) return null;
+
+            byte[] packed = new byte[dim / 2];
+            float minVal = 0f;
+            float maxVal = 0f;
+
+            int st = _engine.QuantCompressF32(inVec, dim, packed, ref minVal, ref maxVal);
+            return st == 0 ? (packed, minVal, maxVal) : null;
+        }
+
+        public float[]? QuantDecompress4BitToF32(byte[] inPacked, float minVal, float maxVal, uint dim)
+        {
+            if (inPacked == null || dim == 0 || (dim & (dim - 1)) != 0 || inPacked.Length < (dim / 2))
+            {
+                return null;
+            }
+
+            float[] outVec = new float[dim];
+            int st = _engine.QuantDecompressF32(inPacked, minVal, maxVal, dim, outVec);
+            return st == 0 ? outVec : null;
+        }
+
     }
 }

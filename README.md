@@ -5,7 +5,7 @@
 ![Architecture](https://img.shields.io/badge/Arch-64--bit-critical.svg)
 ![FFI Support](https://img.shields.io/badge/FFI-C%2B%2B%20%7C%20C%23%20%7C%20Rust%20%7C%20Python%20%7C%20Node.js%20%7C%20PHP%20%7C%20Flutter-brightgreen.svg)
 
-**ez_dbengine** is a lightweight, high-performance database engine built with C. Engineered for bare-metal I/O throughput and seamless cross-platform FFI integration (such as Flutter/Dart, Python, and more), it is purpose-built for edge AI data processing and high-concurrency, lock-free backend workloads.
+**ez_dbengine** is a lightweight, C-based database engine. Built on a high-concurrency, high-performance architecture, it leverages lock-free atomic operations and native OS async I/O (io_uring / IOCP) to maximize hardware bandwidth.
 
 ---
 
@@ -31,6 +31,13 @@ Visual Management Suite: Complete with ezDBUtility GUI and interactive ez_Shell 
 
 ---
 
+## 🏗️ System Architecture
+
+![ez_dbengine 0.9 System Architecture](./docs/ebf_architecture05.png)
+
+> **Figure 1**: `ez_dbengine` physical storage and asynchronous I/O engine architecture. It illustrates the end-to-end data pipeline from front-end FFI bindings (Flutter/Python/Rust) to the core 16 WorkArea slots, dispatching through a 64-slot Ring Buffer to platform-native async I/O (`io_uring` / `IOCP` / `POSIX`).
+
+---
 
 ## 🎨 ezDBUtility (DBU) Visual Management Suite
 

@@ -137,6 +137,15 @@ const native = {
     // Group C: Data Access & Atomic Mutations (data uses const char * to guarantee null-terminated UTF-8)
     getRecord: lib.func('int ez_db_get_record(uint64_t h, uint32_t tag_id, const char *tag_name, _Out_ uint8_t *buffer, uint32_t buffer_size, bool include_deleted)'),
     getRecordVector: lib.func('int ez_db_get_record_vector(uint64_t h, uint32_t tag_id, const char *tag_name, _Out_ void *out_struct_array, _Inout_ uint32_t *p_count, uint32_t struct_size, bool strip_str, bool include_deleted)'),
+    // =========================================================================
+    // 1. Zero-Copy Buffer & Single-Key Native Bindings (Add to native Group C)
+    // =========================================================================
+    dbseekByTagSingle: lib.func('int ez_db_seek_by_tag(uint64_t h, const char *tag_name, const char *key)'),
+    dbseekByTagIdSingle: lib.func('int ez_db_seek_by_tag_id(uint64_t h, uint32_t tag_id, const char *key)'),
+    dbappendRaw: lib.func('int ez_db_append(uint64_t h, const uint8_t *data, uint32_t rec_count, const uint8_t *delim)'),
+    dbinsertRaw: lib.func('int ez_db_insert(uint64_t h, const uint8_t *data, uint32_t rec_count, const uint8_t *delim)'),
+    dbrowreplaceRaw: lib.func('int ez_db_row_replace(uint64_t h, uint64_t row_id, const uint8_t *data, const uint8_t *delim)'),
+
     dbseekByTag: lib.func('int ez_db_seek_by_tag(uint64_t h, const char *tag_name, ...)'),
     dbseekByTagId: lib.func('int ez_db_seek_by_tag_id(uint64_t h, uint32_t tag_id, ...)'),
     dbseekByTagArray: lib.func('int ez_db_seek_by_tag_array(uint64_t h, const char *tag_name, const void **values)'),
@@ -152,7 +161,8 @@ const native = {
     dbpack: lib.func('int ez_db_pack(uint64_t h, const char *path)'),
     dbzap: lib.func('int ez_db_zap(uint64_t h)'),
     dbcommit: lib.func('int ez_db_commit(uint64_t h)'),
-    dbGetBlobData: lib.func('int ez_db_get_blob_data(uint64_t h, const EZ_BLOB_PTR *blob_ptr, _Out_ void *out_buf, uint32_t out_buf_size)'),
+    dbGetBlobData: lib.func('int ez_db_get_blob_data(uint64_t h, uint64_t row_id, const char *fieldname, uint32_t sequence, _Out_ uint8_t *out_buf, uint32_t out_buf_size, _Out_ uint32_t *out_actual_len)'),
+    dbGetBlobDataByPtr: lib.func('int ez_db_get_blob_data_by_ptr(uint64_t h, const EZ_BLOB_PTR *blob_ptr, _Out_ uint8_t *out_buf, uint32_t out_buf_size)'),
 
     // Group D: Index Maintenance
     dbcreateIndex: lib.func('int ez_db_create_index(uint64_t h, const char *tag_name, const char *fields_str, bool is_unique)'),
@@ -192,12 +202,34 @@ const native = {
 // 3. High-Level Stateless Singleton Driver (EzDbEngine Stateless Singleton)
 // =========================================================================
 
+const COMMA_DELIM_BUF = Buffer.from(',\0');
+const PIPE_DELIM_BUF = Buffer.from('|\0');
+
 class EzDbEngine {
     static #instance = null;
 
     constructor() {
         if (EzDbEngine.#instance) return EzDbEngine.#instance;
+        this._writeScratch = Buffer.allocUnsafe(65536);
+        this._readScratch = Buffer.allocUnsafe(65536);
+        this._recSizeCache = new Map();
         EzDbEngine.#instance = this;
+    }
+
+    _encodeToScratch(str) {
+        const byteLen = Buffer.byteLength(str, 'utf8');
+        if (byteLen + 1 > this._writeScratch.length) {
+            this._writeScratch = Buffer.allocUnsafe((byteLen + 1) * 2);
+        }
+        const written = this._writeScratch.write(str, 0, byteLen, 'utf8');
+        this._writeScratch[written] = 0;
+        return this._writeScratch;
+    }
+
+    _resolveDelimBuf(delimiter) {
+        if (delimiter === ',') return COMMA_DELIM_BUF;
+        if (delimiter === '|') return PIPE_DELIM_BUF;
+        return Buffer.from(`${delimiter}\0`, 'utf8');
     }
 
     static getInstance() {
@@ -325,7 +357,12 @@ class EzDbEngine {
     }
 
     getRecordSize(handle) {
-        return native.dbRecsize(handle);
+        let sz = this._recSizeCache.get(handle);
+        if (sz === undefined) {
+            sz = native.dbRecsize(handle);
+            if (sz > 0) this._recSizeCache.set(handle, sz);
+        }
+        return sz;
     }
 
     getRecordCount(handle) {
@@ -336,17 +373,20 @@ class EzDbEngine {
     getRecord(handle, includeDeleted = false, tagId = 0, tagName = null) {
         const recSize = this.getRecordSize(handle);
         if (recSize <= 0) return null;
-        const buffer = Buffer.alloc(recSize);
-        const status = native.getRecord(handle, tagId, tagName, buffer, recSize, includeDeleted);
-        return status === 0 ? buffer : null;
+        if (recSize > this._readScratch.length) {
+            this._readScratch = Buffer.allocUnsafe(recSize * 2);
+        }
+        const status = native.getRecord(handle, tagId, tagName, this._readScratch, recSize, includeDeleted);
+        if (status !== 0) return null;
+        return Buffer.from(this._readScratch.subarray(0, recSize));
     }
 
     seekByTag(handle, tagName, key) {
-        return native.dbseekByTagArray(handle, tagName, [key, null]) === 0;
+        return native.dbseekByTagSingle(handle, tagName, key) === 0;
     }
 
     seekByTagId(handle, tagId, key) {
-        return native.dbseekByTagIdArray(handle, tagId, [key, null]) === 0;
+        return native.dbseekByTagIdSingle(handle, tagId, key) === 0;
     }
 
     seekByTagArray(handle, tagName, keys) {
@@ -362,15 +402,18 @@ class EzDbEngine {
     }
 
     append(handle, line, count = 1, delimiter = ',') {
-        return native.dbappend(handle, line, count, delimiter);
+        const buf = Buffer.isBuffer(line) ? line : this._encodeToScratch(line);
+        return native.dbappendRaw(handle, buf, count, this._resolveDelimBuf(delimiter));
     }
 
     insert(handle, line, count = 1, delimiter = ',') {
-        return native.dbinsert(handle, line, count, delimiter);
+        const buf = Buffer.isBuffer(line) ? line : this._encodeToScratch(line);
+        return native.dbinsertRaw(handle, buf, count, this._resolveDelimBuf(delimiter));
     }
 
     rowReplace(handle, rowId, line, delimiter = ',') {
-        return native.dbrowreplace(handle, BigInt(rowId), line, delimiter);
+        const buf = Buffer.isBuffer(line) ? line : this._encodeToScratch(line);
+        return native.dbrowreplaceRaw(handle, BigInt(rowId), buf, this._resolveDelimBuf(delimiter));
     }
 
     replace(handle, rowId, fieldName, value) {
@@ -399,6 +442,38 @@ class EzDbEngine {
 
     commit(handle) {
         return native.dbcommit(handle);
+    }
+
+    getBlobData(handle, rowId, fieldName, sequence = 0, maxBufSize = 4 * 1024 * 1024) {
+        if (!handle || !rowId || !fieldName || maxBufSize <= 0) return null;
+
+        const outBuf = Buffer.alloc(maxBufSize);
+        const outActualLen = [0];
+
+        const status = native.dbGetBlobData(
+            handle,
+            BigInt(rowId),
+            fieldName,
+            sequence,
+            outBuf,
+            maxBufSize,
+            outActualLen
+        );
+
+        if (status !== 0) return null;
+
+        const actualLen = outActualLen[0];
+        return actualLen > 0 ? outBuf.subarray(0, actualLen) : Buffer.alloc(0);
+    }
+
+    getBlobDataByPtr(handle, blobPtr) {
+        if (!handle || !blobPtr || !blobPtr.logical_length || blobPtr.logical_length <= 0) {
+            return null;
+        }
+
+        const outBuf = Buffer.alloc(blobPtr.logical_length);
+        const status = native.dbGetBlobDataByPtr(handle, blobPtr, outBuf, blobPtr.logical_length);
+        return status === 0 ? outBuf : null;
     }
 
     // --- Group D: Index Maintenance ---
