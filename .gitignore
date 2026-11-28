@@ -17,6 +17,8 @@ test/build/
 *.dll
 *.so
 *.exe
+*.apk
+*.bin
 *.pdb
 *.exp
 *.ilk
