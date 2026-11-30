@@ -15,6 +15,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -214,6 +215,7 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
         selectedPath = result?.files.single.path;
       } catch (e) {
         ezOutput('FilePicker error: $e');
+        if (!mounted) return;
         // Notify user about file dialog access failure
         EzNotification.showTopPanel(
           context,
@@ -2153,7 +2155,8 @@ class _DesktopMainPageState extends State<DesktopMainPage> {
                                   return false;
                                 },
                                 child: ListView.builder(
-                                  scrollCacheExtent: ScrollCacheExtent.pixels(600.0), controller: m_scrollControllerVertical,
+                                  scrollCacheExtent: const ScrollCacheExtent.pixels(600.0),
+                                  controller: m_scrollControllerVertical,
                                   itemExtent: 36.0,
                                   itemCount: iTotalRecords,
                                   itemBuilder: (BuildContext context, int iRowIndex) {

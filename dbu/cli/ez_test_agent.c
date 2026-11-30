@@ -247,6 +247,64 @@ void test_blob_and_quant_subsystem(void) {
     }
 }
 
+/**
+ * test_schema_evolution_and_reorg
+ * Validates dual-path schema evolution (Fast Path on empty table vs. Reorg Path
+ * on populated table), snapshot backup generation, CSV exception routing,
+ * UNIQUE blank-key filtering, and EDX index rebuild via EZ-Shell commands.
+ */
+void test_schema_evolution_and_reorg(void) {
+    printf("\n=======================================================\n");
+    printf(" [ALTER & REORG AGENT EXEC] Phase: Schema Evolution & CSV Reorg\n");
+    printf("=======================================================\n");
+
+    /* Clean up leftover test files from previous test runs */
+    remove("alter_demo.ebf");
+    remove("alter_demo_idx_code.edx");
+
+    /* 1. Create empty table & unique index, then test Fast Path (total_recs == 0) */
+    run_test_step("A-1. Create table alter_demo.ebf for schema evolution test",
+                  "CREATE TABLE alter_demo.ebf (code C(6), amount N(10,2), legacy_note C(16))");
+    run_test_step("A-2. Open alter_demo.ebf", "USE alter_demo.ebf");
+    run_test_step("A-3. Create UNIQUE index idx_code on code",
+                  "CREATE INDEX idx_code ON alter_demo (code) UNIQUE");
+
+    /* Fast Path: Table has 0 records -> atomic header FDT update only (add dept C(8)) */
+    run_test_step("A-4. Fast Path ALTER on empty table (add column dept C(8))",
+                  "ALTER TABLE alter_demo.ebf (code C(6), amount N(10,2), legacy_note C(16), dept C(8))");
+    run_test_step("A-5. Verify updated schema on empty table (SHOW SCHEMA)", "SHOW SCHEMA");
+
+    /* 2. Populate test records covering compatible, dropped-field data, and blank unique key */
+    /* Row 1: Compatible record (legacy_note is empty -> should survive reorg) */
+    run_test_step("A-6. Append compatible record C001 (empty legacy_note)",
+                  "APPEND \"C001,1200.50,,SALES\"");
+    /* Row 2: Dropped field has non-empty value -> must export to _reorg_<datetime>.csv */
+    run_test_step("A-7. Append record C002 with non-empty legacy_note (triggers CSV export)",
+                  "APPEND \"C002,3400.00,OLD_MEMO_DATA,ENG\"");
+    /* Row 3: Blank UNIQUE key -> must be rejected from .ebf and exported to CSV */
+    run_test_step("A-8. Append record with blank code key (triggers UNIQUE blank-key CSV export)",
+                  "APPEND \",999.00,,HR\"");
+    /* Row 4: Compatible record for widened key & index rebuild verification */
+    run_test_step("A-9. Append compatible record C004",
+                  "APPEND \"C004,5800.75,,OPS\"");
+    run_test_step("A-10. Commit initial 4 records to disk", "COMMIT");
+    run_test_step("A-11. Verify record count is 4 before Reorg (TOTAL)", "TOTAL");
+
+    /* 3. Reorg Path: Widen code C(6)->C(12), drop legacy_note, add status C(4), with BACKUP */
+    run_test_step("A-12. Reorg Path ALTER with snapshot BACKUP (widen code, drop legacy_note, add status)",
+                  "ALTER TABLE alter_demo.ebf (code C(12), amount N(10,2), dept C(8), status C(4)) BACKUP");
+
+    /* 4. Verify post-reorg schema, retained record count (2 rows), and rebuilt EDX index */
+    run_test_step("A-13. Verify post-reorg schema layout (SHOW SCHEMA)", "SHOW SCHEMA");
+    run_test_step("A-14. Verify retained active record count is 2 (TOTAL)", "TOTAL");
+    run_test_step("A-15. Verify rebuilt index metadata (SHOW TAGS)", "SHOW TAGS");
+    run_test_step("A-16. Seek C004 via rebuilt index idx_code", "SEEK idx_code C004");
+    run_test_step("A-17. Verify FOUND flag after reorg index seek", "FOUND");
+    run_test_step("A-18. Inspect retained record C004 (SHOW RECORD)", "SHOW RECORD");
+
+    run_test_step("A-19. Close alter_demo.ebf", "CLOSE alter_demo.ebf");
+}
+
 int main(void) {
     printf("\n  +---------------------------------------------------+\n");
     printf("  | EZ-Shell Comprehensive CLI Command Test Agent     |\n");
@@ -398,6 +456,9 @@ int main(void) {
 
     // Execution of 64KB Inline BLOB, Sidecar ZBF, and Quantization tests
     test_blob_and_quant_subsystem();
+    
+    // Execution of Dual-Path Schema Evolution (ALTER TABLE) & CSV Reorg tests
+    test_schema_evolution_and_reorg();
     
     /* ============================================================================================== */
     /* PHASE 11: System Cleanup and Safe Exit                                                         */

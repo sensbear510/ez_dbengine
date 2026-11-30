@@ -1123,7 +1123,7 @@ static void cmd_alter_table(const char* args) {
         return;
     }
     if (!args || *args == '\0') {
-        printf("    -> Usage: ALTER TABLE <filename.ebf> (<new_columns...>)\n");
+        printf("    -> Usage: ALTER TABLE <filename.ebf> (<new_columns...>) [BACKUP] [EXPORT_KEPT]\n");
         return;
     }
     ShellWorkArea* slot = &g_work_areas[g_current_slot];
@@ -1142,7 +1142,6 @@ static void cmd_alter_table(const char* args) {
     memset(map, 0, sizeof(map));
     int f_count = 0;
 
-    /* ✅ Replace with this block inside cmd_create_table() */
     char* token = strtok(cols_buf, ",");
     while (token && f_count < 94) {
         trim_spaces(token);
@@ -1179,13 +1178,33 @@ static void cmd_alter_table(const char* args) {
         return;
     }
 
+    /* Parse optional trailing flags after ')' */
     EZ_MIGRATE_REPORT report;
     memset(&report, 0, sizeof(EZ_MIGRATE_REPORT));
+    if (strstr(p_close, "BACKUP") != NULL || strstr(p_close, "backup") != NULL) {
+        report.status |= 0x01; /* EZ_ALTER_FLAG_PERSIST_BACKUP */
+    }
+    if (strstr(p_close, "EXPORT_KEPT") != NULL || strstr(p_close, "export_kept") != NULL) {
+        report.status |= 0x02; /* EZ_ALTER_FLAG_EXPORT_KEPT */
+    }
+
     int st = ez.ez_db_alter(slot->handle, slot->filename, map, &report);
     if (st == 0) {
+        /* Reset active tag order if the active tag was dropped during schema evolution */
+        if (slot->active_tag_id > 0) {
+            const EZ_TAG_INFO* tags = ez.ez_db_get_tags(slot->handle);
+            if (!tags || tags[slot->active_tag_id - 1].tag_name[0] == '\0') {
+                slot->active_tag_id = 0;
+                slot->active_tag_name[0] = '\0';
+            }
+        }
         printf("  [Success] Table schema altered successfully.\n");
+        if (report.message[0] != '\0') {
+            printf("    -> Report: %s\n", report.message);
+        }
     } else {
-        printf("  [Error] Failed to alter table. Error code: %d\n", st);
+        printf("  [Error] Failed to alter table. Error code: %d (%s)\n",
+               st, ez.ez_errstr ? ez.ez_errstr(st) : "Unknown");
     }
 }
 
@@ -1613,6 +1632,8 @@ typedef struct {
 } CommandEntry;
 
 static CommandEntry g_cmd_table[] = {
+    {"CREATE TABLE", cmd_create_table,     "Create a new EBF table (CREATE TABLE test.ebf (id N(8), ...))"},
+    {"ALTER TABLE",  cmd_alter_table,      "Alter table schema (ALTER TABLE test.ebf (...) [BACKUP] [EXPORT_KEPT])"},    
     {"USE",          cmd_use,              "Open and select an EBF database (USE test.ebf)"},
     {"OPEN",         cmd_use,              "Open and select an EBF database (USE test.ebf)"},
     {"SELECT",       cmd_select,           "Switch active database by slot Id or Filename"},
